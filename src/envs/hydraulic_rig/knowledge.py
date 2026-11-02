@@ -1,5 +1,6 @@
-"""Static knowledge the causal-diagnosis server serves: the channel-to-component associations, the failure-mode codes of the
-hydraulic rig, and the asset description (docs/hydraulic_rig/causal-diagnosis-server.md).
+"""Static knowledge of the hydraulic rig: the channel-to-component associations, the failure-mode codes and the asset
+description (docs/hydraulic_rig/environment.md). The action server serves it through get_failure_modes and
+get_asset_profile, and the diagnostics server reads it for its codes and channels.
 
 INDICATES: a channel indicates a component when it, or the virtual sensor served as CE, CP or SE, is among the component's
 most correlated features in Helwig et al. 2015, Table II (p. 3), with SE taken as the table's system efficiency; the
