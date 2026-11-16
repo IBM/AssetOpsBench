@@ -203,16 +203,6 @@ class MemoryCouchClient:
             raise CouchError("database request failed (HTTP 403)") from exc
         return {"ok": True, "id": doc["_id"], "rev": rev}
 
-    async def delete(self, doc_id, rev):
-        database = self._database()
-        current = database.docs.get(doc_id)
-        if current is None:
-            raise CouchError("database request failed (HTTP 404)")
-        if current["_rev"] != rev:
-            raise CouchError("database request failed (HTTP 409)")
-        del database.docs[doc_id]
-        return {"ok": True, "id": doc_id, "rev": rev}
-
     async def find(self, selector, *, fields=None, sort=None, limit=200, skip=0):
         try:
             return _find(self._database(), selector, fields=fields or None, sort=sort or None, limit=limit, skip=skip)

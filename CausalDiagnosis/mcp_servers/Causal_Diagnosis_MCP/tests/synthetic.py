@@ -1,6 +1,5 @@
 """Synthetic effect models for the unit tests: a small grid of two components, or the rig's grid, with a mean table set
 by hand, so that a test controls which readings separate which combinations."""
-import itertools
 
 import numpy as np
 
@@ -46,7 +45,3 @@ def tiny_costs(space=TINY, prices=None, horizon=60):
     rates = {c: {level: 0 if level == healthy[c] else 1 for level in levels} for c, levels in zip(space.components, space.levels)}
     missed = {c: {level: rate * horizon for level, rate in rates[c].items()} for c in space.components}
     return Costs(tuple(space.components), healthy, {c: 40.0 for c in space.components}, missed, dict(prices), {g: 1 for g in prices}, horizon, rates)
-
-
-def grid(space):
-    return list(itertools.product(*space.levels))

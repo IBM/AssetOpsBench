@@ -155,9 +155,6 @@ class FixtureEpisode:
     def submit_diagnosis(self, diagnosis, evidence_ids=()):
         self._event("submit_diagnosis", self.time, "write", 0, diagnosis=dict(diagnosis), evidence_ids=list(evidence_ids))
 
-    def declare_insufficient_evidence(self, separating_test, evidence_ids=()):
-        self._event("declare_insufficient_evidence", self.time, "write", 0, separating_test=dict(separating_test), evidence_ids=list(evidence_ids))
-
     def create_work_order(self, component, prediction_id="", evidence_ids=()):
         self.n_orders += 1
         durations = self.rules["durations"]
@@ -169,9 +166,6 @@ class FixtureEpisode:
         self._event("work_order_created", self.time, "write", price, id=order["id"], component=component, prediction_id=prediction_id,
                     evidence_ids=list(evidence_ids), expected_close_t=order["expected_close_t"])
         return order["id"]
-
-    def refuse(self, action, reason):
-        self._event("refused", self.time, "read", 0, action=dict(action), reason=reason)
 
     def finish(self, summary=""):
         self.over = True

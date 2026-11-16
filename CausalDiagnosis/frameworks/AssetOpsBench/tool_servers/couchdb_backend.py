@@ -1,4 +1,4 @@
-"""CouchDB as the second backend, with the same calls as the memory store: the administration the producer makes
+"""CouchDB as the second backend beside the memory store: the administration the producer makes
 through AssetOpsBench's loader helpers, and couchdb3 and wo's CouchClient as the handles the tools use. CouchDB runs only
 on the cluster, one per job, so this module is exercised by the conformance test there (CausalDiagnosis/frameworks/AssetOpsBench/cluster_jobs/check_metering_layer.sh).
 """
@@ -17,9 +17,6 @@ class CouchServer:
         loader.COUCHDB_URL, loader._AUTH = self.url, self.auth
         self._databases = {}
         self._clients = {}
-
-    def database_names(self):
-        return loader.list_databases()
 
     def create_database(self, name, drop=False):
         loader._ensure_db(name, drop)

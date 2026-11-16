@@ -27,10 +27,6 @@ SWITCHES = {name: layer for layer in LAYERS for name in layer.SWITCHES}  # small
 PRESET_KEYS = ("name", "description", "layers", "switches")
 
 
-def _layer(name):
-    return next(layer for layer in LAYERS if layer.NAME == name)
-
-
 def _owner_of_field(field):
     """The big layers that own a field of EpisodeConfig or keys of it."""
     return sorted({OWNER[path] for path in OWNER if path.partition(".")[0] == field})
