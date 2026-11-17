@@ -10,7 +10,8 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_a
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Plan, Step, check_plan, rule_plan
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import orientation_turn, planning_turn, summary_turn, system_prompt
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import OPTIONAL_KIND_TOOLS, AobSurface, RigSurface
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import OPTIONAL_KIND_TOOLS, RigSurface
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AobSurface
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import layer_2_real_time as real_time
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import world  # noqa: F401  the recorded cycles, a fixture
