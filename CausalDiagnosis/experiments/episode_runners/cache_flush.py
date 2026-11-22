@@ -5,6 +5,7 @@ flush does not remove.
 
 The harness calls it after the last reply of the episode before has returned. SGLang flushes only when its scheduler is idle;
 with ?timeout it waits that long for idle and answers 400 otherwise, and on any answer but 200 the episode must not start."""
+import json
 import re
 import time
 import urllib.error
@@ -44,10 +45,25 @@ def engine_load(base_url, api_key=None, timeout_s=HEALTH_TIMEOUT_S):
     return load
 
 
+def cache_report(base_url, api_key=None, timeout_s=HEALTH_TIMEOUT_S):
+    """Whether the server reports the cached prompt tokens of a reply by SGLang's rule, enable_cache_report of its GET /server_info
+    (SGLang v0.5.19, the route that engine_record.py reads), under which a reply that reused no cached token carries no count: True
+    or False, and None when the route gives no such answer, as vLLM's server and a router give none. The answer holds the server's
+    key and paths, so the one value alone is kept."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(_root(base_url) + "/server_info", headers=_headers(api_key)),
+                                    timeout=timeout_s) as answer:
+            value = json.loads(answer.read().decode("utf-8")).get("enable_cache_report")
+    except Exception:  # a server without the route, or with an answer that is no JSON object, reports nothing here
+        return None
+    return value if isinstance(value, bool) else None
+
+
 def flush_before_episode(base_url, api_key=None, timeout_s=HEALTH_TIMEOUT_S):
     """POST /flush_cache?timeout=timeout_s and require 200. Returns {flush_seconds, status, running, queued,
     first_request_cached_tokens}; the last is None here and the harness writes the cached tokens of the episode's first model
-    request into it, which must be 0. Raises CacheNotFlushed on 400 or on any other answer."""
+    request into it, which must be 0, and the server's cache_report beside it, which must be true. Raises CacheNotFlushed on 400
+    or on any other answer."""
     url = f"{_root(base_url)}/flush_cache?timeout={timeout_s}"
     started = time.perf_counter()
     try:
