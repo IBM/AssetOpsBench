@@ -449,17 +449,42 @@ def test_other_list_rules_turn_answers_that_need_them_into_candidates_and_flip_n
                     assert other["candidates"] and all(c[:12] in " ".join(other["reasons"]) for c in other["candidates"])
 
 
+def framework_declarations():
+    """{path: [loads, lists]} of the declaration file of every framework: loads tells whether a run of the episode driver may load
+    the declaration, read from what it declares and never from the name of its folder (it assigns a field of utils/frameworks.py
+    other than COMMANDS, which the command line alone reads, and LISTS, or its LISTS name a list whose files enter the identity of
+    a run, code_identity.compared_lists), and lists are the lists in which tree_files() puts the file."""
+    from CausalDiagnosis.experiments.run_verification.run_identity_file_lists import FRAMEWORK_ROOT
+    from CausalDiagnosis.utils import frameworks
+
+    run_fields = [field for field in frameworks.KNOWN_FIELDS if field not in (frameworks.COMMAND_FIELD, frameworks.LIST_FIELD)]
+    identity = set(ledger.code_identity.compared_lists())
+    places = {}
+    for name in frameworks.frameworks():
+        loads = any(frameworks.declaration(name).get(field) for field in run_fields) or bool(identity & set(frameworks.lists(name)))
+        path = f"{FRAMEWORK_ROOT}{name}/{frameworks.DECLARATION}"
+        places[path] = [loads, list(ledger.code_identity.file_lists(path))]
+    return places
+
+
+def misplaced(declarations):
+    """The declarations of framework_declarations() whose place disagrees with whether a run may load them: one that a run may load
+    and that lies outside the harness list, and one that no run loads and that lies in it."""
+    return {path: place for path, place in declarations.items() if place[0] != (place[1] == ["harness"])}
+
+
 def test_the_code_that_decides_a_list_lies_in_the_harness_list():
     """The ground of the comparison of harness lists: the functions that put a path in a list (tree_files, lists_of, excluded,
     skipped, role_of, identity_lists) and every function, class and constant they reach are defined in modules of the harness list,
-    and so is the declaration file of every framework, which utils/frameworks.py reads as text and never imports. Other modules
-    that the import of the ledger loads, such as those of the list episode, decide no list."""
+    and so is the declaration file of every framework that a run may load (framework_declarations), which utils/frameworks.py
+    reads as text and never imports, while a declaration that no run loads lies outside it, so that an edit of a file that no run
+    loads moves no run identity. Other modules that the import of the ledger loads, such as those of the list episode, decide no
+    list."""
     import ast
     import inspect
     import types
 
     from CausalDiagnosis.experiments.run_verification import run_identity_file_lists, upload_manifest
-    from CausalDiagnosis.utils import frameworks
 
     root = ledger.run_data.ROOT.resolve()
 
@@ -493,10 +518,65 @@ def test_the_code_that_decides_a_list_lies_in_the_harness_list():
                     and any((alias.asname or alias.name) in used for alias in node.names)):
                 modules.add(sys.modules[node.module])
     paths = sorted(Path(m.__file__).resolve().relative_to(root).as_posix() for m in modules if in_tree(m))
-    declarations = [f"CausalDiagnosis/frameworks/{name}/{frameworks.DECLARATION}" for name in frameworks.frameworks()]
-    assert declarations and "CausalDiagnosis/experiments/table_definitions/experiment_tables.py" in paths, paths
+    declarations = framework_declarations()
+    assert any(loads for loads, _ in declarations.values()) and "CausalDiagnosis/experiments/table_definitions/experiment_tables.py" in paths, paths
     file_lists = ledger.code_identity.file_lists
-    assert {path: file_lists(path) for path in paths + declarations if file_lists(path) != ("harness",)} == {}
+    assert {path: file_lists(path) for path in paths if file_lists(path) != ("harness",)} == {}
+    assert misplaced(declarations) == {}
+
+
+def test_a_run_loads_a_declaration_by_what_it_declares_and_never_by_the_name_of_its_folder(tmp_path):
+    """Planted declarations, read in a fresh interpreter whose registry reads a folder of them, since the lists of the declarations
+    are read when their module is imported: under the folder name of each framework of the tree, a judge and a list of role bound,
+    which a run may load and which lies outside the harness list; the declaration of each framework of the tree under another
+    folder name, with the verdict and the lists it has under its own; a judge that lists its declaration in the harness list;
+    commands with an episode list, which a run may load; commands with a list of role bound, which no run loads. A second read
+    plants a core rule that puts every declaration in the harness list, which misplaces exactly those that no run loads. A rule
+    that reads the folder name, the fields alone or the lists alone, or a check of one direction alone, fails here."""
+    from CausalDiagnosis.experiments.run_verification.run_identity_file_lists import FRAMEWORK_ROOT
+    from CausalDiagnosis.utils import frameworks
+    from CausalDiagnosis.utils.paths import ROOT
+
+    probe = ("import json, sys\n"
+             "from pathlib import Path\n"
+             "from CausalDiagnosis.utils import frameworks\n"
+             "frameworks.FRAMEWORKS = Path(sys.argv[1])\n"
+             "from CausalDiagnosis.experiments.run_verification import run_identity_file_lists\n"
+             "run_identity_file_lists.CODE_LISTS['harness'] += tuple(sys.argv[2:])\n"
+             "from CausalDiagnosis.experiments.run_verification.tests.test_content_match import framework_declarations\n"
+             "print(json.dumps(framework_declarations()))\n")
+    names = frameworks.frameworks()
+    planted = {"PlantedHarness": 'JUDGES = {"planted_harness": {"protocols": ("single",)}}\nLISTS = {"harness": ("__init__.py",)}\n',
+               "PlantedEpisode": 'COMMANDS = {"ask": "planted.ask"}\nLISTS = {"episode": ("questions/",)}\n',
+               "PlantedCommands": 'COMMANDS = {"ask": "planted.ask"}\nLISTS = {"cluster": ("cluster/",)}\n',
+               **{name: f'JUDGES = {{"planted_{name.lower()}": {{"protocols": ("single",)}}}}\nLISTS = {{"cluster": ("cluster/",)}}\n'
+                  for name in names}}
+    folder = tmp_path / "frameworks"
+    for name, text in planted.items():
+        (folder / name).mkdir(parents=True)
+        (folder / name / frameworks.DECLARATION).write_text(text, encoding="utf-8")
+    for name in names:
+        (folder / f"Planted{name}").symlink_to(frameworks.framework_dir(name), target_is_directory=True)
+
+    def read(*harness_rules):
+        run = subprocess.run([sys.executable, "-B", "-c", probe, str(folder), *harness_rules], cwd=ROOT, capture_output=True, text=True,
+                             check=False, env={**os.environ, "PYTHONPATH": f"{ROOT}:{ROOT / 'src'}"})
+        assert run.returncode == 0, run.stderr[-2000:]
+        return json.loads(run.stdout.strip().splitlines()[-1])
+
+    def path(name):
+        return f"{FRAMEWORK_ROOT}{name}/{frameworks.DECLARATION}"
+
+    own = framework_declarations()
+    expected = {path("PlantedHarness"): [True, ["harness"]], path("PlantedEpisode"): [True, ["framework"]],
+                path("PlantedCommands"): [False, ["framework"]], **{path(name): [True, ["framework"]] for name in names},
+                **{path(f"Planted{name}"): own[path(name)] for name in names}}
+    got = read()
+    assert got == expected
+    assert misplaced(got) == {**{path(name): [True, ["framework"]] for name in ("PlantedEpisode", *names)},
+                              **{path(f"Planted{name}"): own[path(name)] for name in names if path(name) in misplaced(own)}}
+    everywhere = read(f"{FRAMEWORK_ROOT}*/{frameworks.DECLARATION}")
+    assert misplaced(everywhere) == {path: [False, ["harness"]] for path, (loads, _) in expected.items() if not loads}
 
 
 # ----- T8: cost -----
