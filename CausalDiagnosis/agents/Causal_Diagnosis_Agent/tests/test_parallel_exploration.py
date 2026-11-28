@@ -658,12 +658,12 @@ def test_a_batch_on_a_row_that_serves_recorded_cycles_makes_one_ranking_and_veri
 # the most in four combinations that the first two returned candidates leave out; rank 1 is c1 and rank 2 the healthy asset
 SET_MASSES = [{"faulty_set": ["c2", "c3"], "mass": 0.44}, {"faulty_set": ["c1"], "mass": 0.3}, {"faulty_set": [], "mass": 0.26}]
 PLANS_LEFT = [(1, 0.3, ["c1"], "g1", 1), (2, 0.26, [], None, 1)]  # the previews of the two returned candidates
-# the two forms of the line, each before the components it names
+# the form of the line after a refuted plan, before the components it names
 REFUTED_FORM = ("The last repair plan was refuted and no other plan is left, so the advice is to order the repair of the components "
                 "that the ranking still holds as faulty, those of the faulty set with the most mass that hold no open work order and "
                 "lie outside the refuted set: ")
-GENERAL_FORM = ("No candidate plan is left, so the advice is to order the repair of the components that the ranking still holds "
-                "as faulty, those of the faulty set with the most mass that hold no open work order: ")
+# the line after a commitment that was not refuted, while no reading is newer than the diagnosis (advice_lines.unordered_line)
+DIAGNOSED_FORM = "The advice is to order the repair of {names}, which your diagnosis holds faulty and on which no work order of yours stands."
 
 
 def no_plan_profile():
@@ -713,14 +713,15 @@ def test_the_line_names_a_repair_only_when_the_budget_left_pays_it():
     assert still_faulty_lines(board) == [REFUTED_FORM + "c2, c3."]
 
 
-def test_after_a_commitment_with_no_plan_offered_the_advice_names_what_the_ranking_still_holds_as_faulty():
+def test_after_a_commitment_with_no_plan_offered_the_advice_names_what_the_diagnosis_holds_faulty():
     """With the troubleshooting plans hidden no plan is offered: before the commitment the advice acts on rank 1 and names no
-    component, and once the diagnosis is made one line names the components of the faulty set with the most mass."""
+    component, and once the diagnosis is made one line names the components that the diagnosis holds faulty, since no reading is
+    newer than it, and not those of the faulty set with the most mass, whose orders the rule of a work order refuses."""
     board = ranked_board(no_plan_profile(), PLANS_LEFT, flag=False, show_branches=False)
     board.ranking["set_masses"] = SET_MASSES
     assert still_faulty_lines(board) == [] and "Advised repair plan, with no troubleshooting plan shown: act on rank 1, the top candidate." in advice(board)
     board.diagnosis = {"diagnosis": dict(board.candidate(1)["combination"]), "evidence_ids": []}
-    assert repair_options(board) == [] and still_faulty_lines(board) == [GENERAL_FORM + "c2, c3."]
+    assert repair_options(board) == [] and still_faulty_lines(board) == [] and DIAGNOSED_FORM.format(names="c1") in advice(board)
 
 
 def test_while_a_candidate_plan_is_left_the_advice_names_the_plan_and_no_component():

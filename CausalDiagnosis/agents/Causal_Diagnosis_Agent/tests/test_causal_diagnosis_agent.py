@@ -150,6 +150,8 @@ ADVISED = re.compile(r"Advised reads[^:]*: (\w+) x(\d+)")  # the head of the rea
 STILL_TO_READ = re.compile(r"Still to read before a reading on this row, as steps of their own: ([a-z_, ]+)\.")
 MODEL_SOURCES = ("model", "model_cut", "model_retry", "model_repaired")  # the sources of a plan the model wrote
 VERIFYING_READ = {"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}  # after the last close
+READ_PRICES = re.compile(r"^Read prices per cycle: ([^;\n]+)", re.MULTILINE)  # the read prices that the head of the board states
+READ_TOOLS = ("read_sensors", "history")  # the read call on the rig and on AssetOpsBench's servers
 
 
 def _section(prompt, heading):
@@ -230,6 +232,46 @@ def advised_read(prompt):
         return None
     read = {"tool": "read_sensors", "args": {"sensor_group": match.group(1), "cycles": int(match.group(2))}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2]}
     return plan_json([read])
+
+
+def read_of_the_cheapest_group(prompt):
+    """One cycle of the cheapest sensor group by the read prices that the board states, the first name on a tie, the group of
+    Board.cheapest_group."""
+    prices = [part.rsplit(" ", 1) for part in READ_PRICES.search(prompt).group(1).split(", ")]
+    group = min(prices, key=lambda price: (float(price[1]), price[0]))[0]
+    return {"tool": "read_sensors", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []}
+
+
+def _diagnoses_before_a_read(reply):
+    """Whether a plan of the script diagnoses with no read step before the diagnosis."""
+    try:
+        steps = [s.get("tool") for s in json.loads(reply).get("steps") or [] if isinstance(s, dict)]
+    except (ValueError, AttributeError):
+        return False
+    return "submit_diagnosis" in steps and not set(READ_TOOLS) & set(steps[:steps.index("submit_diagnosis")])
+
+
+def reading_first(plans):
+    """plans, with one read of a cycle of the cheapest group in a turn of its own where its plan would diagnose while the board holds
+    no reading and nothing is committed, since a diagnosis needs a reading before it. plans counts its calls without that turn, so
+    its script runs as written after the read, and a plan that reads first passes as it is."""
+    taken = {"reads": 0}
+
+    def planner(prompt, call, *truth):
+        if call == 1:
+            taken["reads"] = 0
+        reply = plans(prompt, call - taken["reads"], *truth)
+        if (not taken["reads"] and "Commitment: none" in prompt and AOB_EVIDENCE_ID.search(prompt) is None
+                and _diagnoses_before_a_read(reply)):
+            taken["reads"] = 1
+            return plan_json([read_of_the_cheapest_group(prompt)])
+        return reply
+    return planner
+
+
+def diagnosis_plan(plans):
+    """The first plan of a plans.json that diagnoses."""
+    return next(p for p in decision_plans(plans) if any(kind_of(s) == "diagnose" for s in p["plan"]["steps"]))
 
 
 def act_now(prompt, call):
@@ -427,12 +469,19 @@ def _in_process(ep_dir, **fake):
         yield servers
 
 
-def _play(tmp_path, planner, options, seed=0, config_name="static", development=False, **fake):
+def _thinking_at(config, think_seconds):
+    """The config in its row's own clock mode, with a cycle of thinking for every think_seconds."""
+    return type(config).from_json(dataclasses.replace(config, think_seconds_per_cycle=think_seconds).to_json())
+
+
+def _play(tmp_path, planner, options, seed=0, config_name="static", development=False, think_seconds=None, **fake):
     """One episode of the causal agent through EpisodeRunner, as main() plays it, with the servers in process; returns the
     episode folder, the row and the recording backend. development plays the first development start of the asset
-    (_on_first_development_start)."""
+    (_on_first_development_start), and think_seconds is the thinking rate where a test sets one."""
     facts_path, cycles, blocks = load_world()
     config_name, config = load_config(config_name)
+    if think_seconds is not None:
+        config = _thinking_at(config, think_seconds)
     if development:
         config = _on_first_development_start(config, blocks)
     backend = RecordingBackend(planner)
@@ -1264,6 +1313,14 @@ def _synthetic_board(read_first=True, branches=True, second=False):
     return board
 
 
+def holding_faulty(board, levels, components):
+    """levels with each of components that it holds healthy moved to the first other level of the profile: a diagnosis that holds
+    faulty the parts a fixture orders, as the order rule asks of a work order."""
+    healthy = board.profile["healthy"]
+    return {c: next(v for v in board.profile["levels"][c] if v != healthy[c]) if c in components and v == healthy[c] else v
+            for c, v in levels.items()}
+
+
 def test_the_parser_takes_the_last_json_object_and_names_schema_errors():
     text = 'First {"follow": 2, "steps": [{"tool": "finish"}]} then the real one:\n{"follow": "1", "why": "x", "steps": [{"tool": "read_sensors", "args": {"sensor_group": "tier2", "cycles": "2"}, "expect": {"top_rank": 1, "top_mass_at_least": "0.8"}}]}'
     plan = parse_plan(text, 6)
@@ -1640,24 +1697,29 @@ def test_the_controller_ranks_before_the_first_planning_turn_and_the_model_reads
 
 
 def test_a_diagnosis_while_the_ranking_says_read_first_runs_with_the_advice_on_the_board(tmp_path):
-    """The evidence guard is advice. A plan that diagnoses while every ranking says read
+    """The evidence guard is advice. After the one reading that a diagnosis needs, a plan that diagnoses while every ranking says read
     first passes the plan check and the controller submits the diagnosis, while the board of that planning turn advises the
-    reads to take before a diagnosis; the controller reads nothing on its own before it."""
+    reads to take before a diagnosis; the controller reads nothing on its own before it, so the reads before the diagnosis are
+    those the model planned."""
     def diagnose_at_once(prompt, call):
         if "Commitment: none" in prompt:
             return plan_json([{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": []}])
         return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
-    ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(diagnose_at_once), {}, force_read_first=99)
+    ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(reading_first(diagnose_at_once)), {}, force_read_first=99)
     verdict = _assert_episode_files(ep_dir, row)
-    first = decision_plans(read_json(ep_dir / "plans.json"))[0]
+    plans = read_json(ep_dir / "plans.json")
+    first = diagnosis_plan(plans)
     assert first["source"] == "model" and first["check_problems"] == [] and [kind_of(s) for s in first["plan"]["steps"]] == ["diagnose"]
-    prompt = next(c["prompt"] for c in backend.calls
-                  if PLANNING_HEADING in c["prompt"] and "Commitment: none" in c["prompt"] and "No profile read yet" not in c["prompt"])
+    prompt = [c["prompt"] for c in backend.calls
+              if PLANNING_HEADING in c["prompt"] and "Commitment: none" in c["prompt"] and "No profile read yet" not in c["prompt"]][-1]
     assert ADVISED.search(prompt) and "before a diagnosis" in _section(prompt, "## Advice of the CausalDiagnosis MCP")
     trajectory = read_json(ep_dir / "trajectory.json")
     tools = [t["tool"] for t in trajectory]
     diagnosis = tools.index("submit_diagnosis")
-    assert "read_sensors" not in tools[:diagnosis] and "refused" not in trajectory[diagnosis]["response"]
+    made = [(t["tool_args"]["sensor_group"], t["tool_args"]["cycles"]) for t in trajectory[:diagnosis] if t["tool"] in READ_TOOLS]
+    planned = [(s["args"]["sensor_group"], s["args"]["cycles"]) for p in decision_plans(plans) if p["index"] < first["index"]
+               for s in p["plan"]["steps"] if kind_of(s) == "read"]
+    assert made == planned and planned and "refused" not in trajectory[diagnosis]["response"], (made, planned)
     ranking = json.loads(next(t for t in reversed(trajectory[:diagnosis]) if t["tool"] == "rank_root_causes")["response"])
     assert ranking["read_first"] is True and verdict["end_reason"] == "finish"
 
@@ -1845,7 +1907,7 @@ def test_the_advice_keeps_the_refuted_set_out_until_a_later_ranking_names_it_fir
     """A refuted plan is recorded and the advice names the cheapest other plan, and the plan check,
     which keeps no rule of the server, no longer refuses a plan that orders the refuted set again."""
     board = _synthetic_board(read_first=False, second=True)
-    board.diagnosis = {"diagnosis": dict(board.candidate(2)["combination"]), "evidence_ids": []}
+    board.diagnosis = {"diagnosis": holding_faulty(board, board.candidate(2)["combination"], ["valve", "pump"]), "evidence_ids": []}
     board.record_refuted(["valve"], "the reading after the last close is inconsistent with the plan's prediction")
 
     def plan(component, prediction):
@@ -1954,7 +2016,7 @@ def _aob_run(tmp_path, config_name, planner, options, seed=0, server=True, start
     if think_seconds is None:
         config = pinned(config)  # the subject of these tests is the agent, not the speed of the machine
     else:  # the row's own clock mode with a thinking rate that no call of a test reaches, so thinking never moves the clock
-        config = type(config).from_json(dataclasses.replace(config, think_seconds_per_cycle=think_seconds).to_json())
+        config = _thinking_at(config, think_seconds)
     if not server:
         config = type(config).from_json(dataclasses.replace(config, diagnostics_server=False).to_json())
     if start is not None:  # a start the test names in place of the draw of the seed
@@ -2991,7 +3053,7 @@ def test_a_read_takes_no_time_where_recorded_cycles_are_served():
                                                               Step("finish")])
     assert board.read_duration(5) == 0 and check_plan(reads, board) == []
     board.status["time"] = 1
-    board.diagnosis = {"diagnosis": dict(board.top()["combination"]), "evidence_ids": []}
+    board.diagnosis = {"diagnosis": holding_faulty(board, board.top()["combination"], ["pump", "valve"]), "evidence_ids": []}  # it orders both
     board.status["budget_left"] = board.plan_price(["pump", "valve"]) + board.read_price("tier1") + board.visit_charge - 1  # a second visit charge exceeds it
     visit = Plan(follow=1, why="x", steps=[Step("create_work_order", {"component": "pump"}),
                                                           Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}),
@@ -3116,11 +3178,11 @@ def own_candidate_plans(rank_of_own):
 def test_with_the_server_a_plan_may_diagnose_a_candidate_of_its_own(tmp_path):
     """The model lists a combination the ranking does not hold and diagnoses its rank, the one after the ranked candidates: the
     diagnosis carries that combination, and the board keeps it among the model's candidates."""
-    ep_dir, row, _backend = _play(tmp_path, ScriptedPlanner(own_candidate_plans(lambda prompt: len(_ranked_rows(prompt)) + 1)), {})
+    ep_dir, row, _backend = _play(tmp_path, ScriptedPlanner(reading_first(own_candidate_plans(lambda prompt: len(_ranked_rows(prompt)) + 1))), {})
     _assert_episode_files(ep_dir, row)
     diagnosis = next(t for t in read_json(ep_dir / "trajectory.json") if t["tool"] == "submit_diagnosis")
     assert {c: diagnosis["tool_args"][c] for c in COMPONENTS} == OWN
-    first = decision_plans(read_json(ep_dir / "plans.json"))[0]
+    first = diagnosis_plan(read_json(ep_dir / "plans.json"))
     assert first["check_problems"] == [] and first["candidates"][-1].get("own") is True and first["candidates"][-1]["combination"] == OWN
     board = read_json(ep_dir / "plans.json")["board"]
     assert [c["combination"] for c in board["candidates"]] == [OWN] and board["diagnosis"] is not None
@@ -3136,7 +3198,7 @@ def test_a_diagnosis_is_possible_when_every_ranking_failed(tmp_path, monkeypatch
             return json.dumps({"error": "the ranking failed"})
         return await call(self, path, tool, args)
     monkeypatch.setattr(InProcessServers, "call", no_ranking)
-    ep_dir, row, _backend = _play(tmp_path, ScriptedPlanner(own_candidate_plans(lambda prompt: 1)), {})
+    ep_dir, row, _backend = _play(tmp_path, ScriptedPlanner(reading_first(own_candidate_plans(lambda prompt: 1))), {})
     assert row["error"] == "", row["error"]  # no ranking stored a prediction, so the episode holds no predictions.json
     trajectory = read_json(ep_dir / "trajectory.json")
     diagnosis = next(t for t in trajectory if t["tool"] == "submit_diagnosis")
@@ -3231,7 +3293,7 @@ def test_a_diagnosis_below_rank_one_without_an_expectation_expects_the_candidate
         if call == 1:
             return plan_json([{"tool": "submit_diagnosis", "args": {"candidate": 2}, "expect": {}, "evidence": []}, finish])
         return plan_json([finish])
-    ep_dir, row, _backend = _play(tmp_path / "cost", ScriptedPlanner(rank_two), {})
+    ep_dir, row, _backend = _play(tmp_path / "cost", ScriptedPlanner(reading_first(rank_two)), {})
     assert row["error"] == "" and "submit_diagnosis" in _tools(ep_dir)
 
 
@@ -3413,9 +3475,9 @@ def test_on_a_start_with_no_fault_the_agent_diagnoses_all_healthy_and_finishes_w
     component at its healthy level, no work order is created, the episode ends with finish, and every planning turn allows a
     plan without a work order."""
     if server:
-        ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(healthy_plans), {}, config_name="healthy_control")
+        ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(reading_first(healthy_plans)), {}, config_name="healthy_control")
     else:
-        ep_dir, row, backend = _play_without_server(tmp_path, lambda prompt, call, truth: healthy_plans(prompt, call), config_name="healthy_control")
+        ep_dir, row, backend = _play_without_server(tmp_path, reading_first(lambda prompt, call, truth: healthy_plans(prompt, call)), config_name="healthy_control")
     assert row["error"] == "", row["error"]
     trajectory = read_json(ep_dir / "trajectory.json")
     diagnosis = next(t for t in trajectory if t["tool"] == "submit_diagnosis")
@@ -3893,10 +3955,43 @@ def _charged(trajectory, start, end):
     return calls, cycles, price
 
 
+def _waits_ended_by_an_alarm(trajectory, start, end):
+    """The wait calls of start to end that alarms alone ended before their timeout, read from the answers of the environment, the receipt
+    of AssetOpsBench's servers or the body of the rig's. A wait returns at the first notification, and Board.completion foresees the moments
+    of the repairs only, so each of these waits is one call that it does not count. A wait that a repair ends in the same cycle, or that
+    reaches its timeout, is none of them."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
+
+    def alarm_alone(call):
+        body, receipt = split_receipt(call["response"])
+        answer = json.loads(body)
+        result = answer.get("result", answer)
+        events = {n["event"] for n in (receipt if receipt is not None else answer).get("notifications") or []}
+        return events == {"alarm"} and result["waited"] < call["tool_args"]["timeout"]
+    return sum(1 for t in trajectory[start:end + 1] if t["tool"] == "wait_for_notification" and alarm_alone(t))
+
+
+@pytest.mark.parametrize("surface", ["rig", "aob"])
+def test_the_waits_an_alarm_cut_short_are_read_from_the_answers_of_either_surface(surface):
+    """Only a wait that alarms alone ended before its timeout counts: a repair moment in the same answer, a wait that reached its timeout
+    and a wait that ended without a notification do not."""
+    def wait(timeout, waited, events):
+        notifications = [{"event": event} for event in events]
+        result = {"time": waited, "waited": waited, "ended_by": "timeout" if events == ["wait_timeout"] else "notification"}
+        answer = {"notifications": notifications, "result": result} if surface == "rig" else result
+        receipt = "" if surface == "rig" else "\n" + json.dumps({"steps_left": 9, "notifications": notifications})
+        return {"tool": "wait_for_notification", "tool_args": {"timeout": timeout}, "response": json.dumps(answer) + receipt}
+    trajectory = [wait(6, 1, ["alarm", "alarm"]), wait(5, 3, ["alarm", "work_order_closed"]), wait(2, 2, ["alarm"]), wait(1, 1, ["wait_timeout"]),
+                  wait(3, 3, [])]
+    assert _waits_ended_by_an_alarm(trajectory, 0, len(trajectory) - 1) == 1
+    assert _waits_ended_by_an_alarm(trajectory, 1, len(trajectory) - 1) == 0
+
+
 def _tail_planner(components_of):
-    """A scripted model that diagnoses rank 1 and orders the components components_of(prompt) gives, then plans exactly the tail
-    that Board.completion names on the board of its turn: the wait to the first cycle that verifies, the read of the
-    verification group and finish. The board of each planning turn is kept by a spy of the plan check."""
+    """A scripted model that, after the one reading a diagnosis needs, diagnoses rank 1 with the components that components_of(prompt)
+    gives held faulty and orders them, then plans exactly the tail that Board.completion names on the board of its turn: the wait to
+    the first cycle that verifies, the read of the verification group and finish. The board of each planning turn is kept by a spy of
+    the plan check."""
     seen = {}
 
     def plans(prompt, call):
@@ -3904,7 +3999,8 @@ def _tail_planner(components_of):
         if not board.committed:
             components = components_of(prompt)
             seen["components"], seen["tail"] = components, board.completion(components, commit=False)
-            steps = [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2] or AOB_EVIDENCE_ID.findall(prompt)[:2]}]
+            steps = [{"tool": "submit_diagnosis", "args": holding_faulty(board, board.candidate(1)["combination"], components), "expect": {},
+                      "evidence": EVIDENCE_ID.findall(prompt)[:2] or AOB_EVIDENCE_ID.findall(prompt)[:2]}]
             # every order asks for an estimate, so each repair carries its own prediction and is verified alone
             steps += [{"tool": "create_work_order", "args": {"component": c}, "expect": {}, "evidence": []} for c in components]
             return plan_json(steps)
@@ -3920,7 +4016,7 @@ def _tail_planner(components_of):
     def spy(plan, board):
         seen["board"] = board
         return check(plan, board)
-    return ScriptedPlanner(plans), seen, spy
+    return ScriptedPlanner(reading_first(plans)), seen, spy
 
 
 @pytest.mark.parametrize("surface, config_name, two", [("rig", "repair_rules", False), ("rig", "timed", False), ("aob", "repair_rules", True),
@@ -3928,8 +4024,9 @@ def _tail_planner(components_of):
 def test_the_completion_of_a_repair_is_what_the_environment_charges(tmp_path, monkeypatch, surface, config_name, two):
     """The environment is the truth: on the rig's action server and on AssetOpsBench's servers, rows with a clock and the base row
     without one, the completion that Board.completion gives before the orders (calls, cycles and price of the orders, the waits
-    and the change summary, the verifying read and finish) is what the environment charged from the first order to finish, and
-    the order reserve of the base row keeps that many calls."""
+    and the change summary, the verifying read and finish) is what the environment charged from the first order to finish, less the
+    waits that alarms alone cut short, which the completion does not predict (_waits_ended_by_an_alarm), and the order reserve of
+    the base row keeps that many calls."""
     planner_args = {}
     if surface == "aob" and two:
         start, faulty = _visit_start(config_name) if config_name != "base" else (None, None)
@@ -3940,7 +4037,7 @@ def test_the_completion_of_a_repair_is_what_the_environment_charges(tmp_path, mo
     planner, seen, spy = _tail_planner(components_of)
     monkeypatch.setattr(controller, "step_problems", spy)
     if surface == "rig":
-        ep_dir, row, _backend = _play(tmp_path, planner, {}, config_name=config_name)
+        ep_dir, row, _backend = _play(tmp_path, planner, {}, config_name=config_name, think_seconds=UNREACHED_THINKING)
     else:
         ep_dir, row, _backend = _aob_run(tmp_path, config_name, planner, {}, **planner_args)
     assert row["error"] == "", row["error"]
@@ -3950,7 +4047,8 @@ def test_the_completion_of_a_repair_is_what_the_environment_charges(tmp_path, mo
     calls, cycles, price = _charged(trajectory, first, end)
     tail = seen["tail"]
     finish_cycles = 0  # finish takes no cycle on these rows
-    assert calls == tail.calls, (calls, tail)
+    alarms = _waits_ended_by_an_alarm(trajectory, first, end)
+    assert calls - alarms == tail.calls, (calls, alarms, tail)
     if cycles is not None:
         assert cycles == tail.cycles + finish_cycles, (cycles, tail)
     if price is not None:
@@ -4010,7 +4108,7 @@ def test_only_a_read_of_a_group_that_indicates_the_repair_verifies_it(server):
     the repaired pump does not verify it, so the finish after it is refused naming the verification group; a read of that group
     passes."""
     board = _modes_board(server)
-    board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
+    board.diagnosis = {"diagnosis": holding_faulty(board, board.profile["healthy"], ["pump"]), "evidence_ids": []}
     assert board.verifies("tier3", ["pump"]) and not board.verifies("tier1", ["pump"]) and board.verification_group(["pump"]) == "tier3"
     order = Step("create_work_order", {"component": "pump"}, {})
 
@@ -4394,7 +4492,7 @@ def test_the_plan_check_charges_one_visit_per_run_of_orders():
     and the second pays its own, and a plan whose first step is an order joins the board's open run and pays none."""
     board = _synthetic_board()
     board.profile = dict(board.profile, prices=dict(board.profile.get("prices") or {}, visit=7))
-    board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
+    board.diagnosis = {"diagnosis": holding_faulty(board, board.profile["healthy"], COMPONENTS[:2]), "evidence_ids": []}
     order = lambda c: Step("create_work_order", {"component": c}, {}, [])  # noqa: E731
     read = Step("read_sensors", {"sensor_group": next(iter(board.profile["sensor_groups"])), "cycles": 1}, {}, [])
     a, b = COMPONENTS[0], COMPONENTS[1]
@@ -4605,9 +4703,10 @@ def _assert_no_claim_of_steps_that_did_not_run(request, record):
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import NOT_RUN_CLOSING
     assert request.endswith(NOT_RUN_CLOSING) and not re.search(r"\bran (step|steps|up to)\b", request), request[-1500:]
     statuses = {n: s["status"] for n, s in enumerate(record["steps"], 1)}
+    behind = "not run" if "surprise" in statuses.values() else "pending"  # the steps behind a surprise stand not run
     table = _section(request, "## Last plan")
     for n, step in enumerate(record["plan"]["steps"], 1):
-        assert re.search(rf"^\| {n} \| {step['tool']} \|.*\| {statuses.get(n, 'pending')} \|$", table, re.MULTILINE), (n, table)
+        assert re.search(rf"^\| {n} \| {step['tool']} \|.*\| {statuses.get(n, behind)} \|$", table, re.MULTILINE), (n, table)
 
 
 def _assert_the_cut_of_the_opening(plans, prompts):
@@ -4905,6 +5004,7 @@ REASON_RULES = {
     "rank {rank} is not among": "no step or follow with a rank outside your candidates",
     "since another commitment already stands": "that differs from the commitment that stands",
     "a declaration counts only when it cites a reading": "no declaration before a reading it can cite",
+    "since a diagnosis needs a reading before it": "no diagnosis before a reading",
     "must precede every work order": "no work order without a prior diagnosis or declaration",
     "is still open at this step": "no work order on a component with an open order",
     "passes on this row": "no wait_for_notification where no clock runs",
@@ -5129,7 +5229,7 @@ def test_equal_notes_on_candidates_that_were_not_kept_stand_once_with_their_coun
 def test_after_a_cut_no_sentence_of_the_next_request_claims_a_step_that_did_not_run(tmp_path):
     """The two cases of a cut plan after the profile: its kept steps all run, and a surprise stops them early. In both the next
     request names the steps that did not run, closes on what the board shows, and claims no step that the record does not show as
-    run; in the second the step that the surprise kept from running stands pending in the table of the last plan."""
+    run; in the second the step that the surprise kept from running stands not run in the table of the last plan."""
     def kept(first_read_expect):
         state = {"first": True}
 

@@ -15,7 +15,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import HANDL
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import branch_prediction_id
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.conftest import rig_surface
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (
-    ADVISED, CAUSAL_SERVER, ESTIMATE, RIG_SERVER, VERIFYING_READ, ScriptedPlanner, _aob_run, _modes_board, _play, _play_without_server,
+    CAUSAL_SERVER, ESTIMATE, RIG_SERVER, VERIFYING_READ, ScriptedPlanner, _aob_run, _modes_board, _play, _play_without_server,
     _synthetic_board, _tools, act_now, act_now_on_assetopsbench, act_now_steps, advised_read, bands_plans, controller, episode_result,
     mode_from_the_records, plan_json, reads_then_acts)
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_standing_steps import PLANS_KEYS
@@ -34,9 +34,9 @@ def _dir(tmp_path, name):
 def test_the_mode_of_the_first_plan_follows_the_rule_of_the_first_step_past_the_opening(tmp_path):
     _ep, test_first, _b = _play(_dir(tmp_path, "reads"), ScriptedPlanner(reads_then_acts), {})
     assert test_first["first_plan_mode"] == "test_first"
-    # control: a first decision that diagnoses first records the tool of that step, not test_first
-    _ep, acting, _b = _play(_dir(tmp_path, "acts"), ScriptedPlanner(lambda prompt, call: plan_json(act_now_steps(prompt))), {})
-    assert acting["first_plan_mode"] == "submit_diagnosis"
+    # control: a first decision that finishes, a step past the opening that observes nothing, records the tool of that step, not test_first
+    _ep, finishing, _b = _play(_dir(tmp_path, "finishes"), ScriptedPlanner(_finishes), {})
+    assert finishing["first_plan_mode"] == "finish"
 
 
 def _reads_first(acting):
@@ -44,14 +44,10 @@ def _reads_first(acting):
     return lambda prompt, call: plan_json([dict(VERIFYING_READ)]) if call == 1 else acting(prompt, call)
 
 
-def _past_the_advice(acting):
-    """acting on a board whose advised reads it does not see, so that its first decision diagnoses."""
-    return lambda prompt, call: acting(ADVISED.sub("", prompt), call)
-
-
-def _before_any_reading(plans):
-    """The bands planner that does not see that nothing was read yet, so that its first decision diagnoses."""
-    return lambda prompt, call, truth: plans(prompt.replace("No reading yet.", ""), call, truth)
+def _finishes(prompt, call, *truth):
+    """A first decision that finishes; a diagnosis needs a reading before it, so a first decision past the opening that observes
+    nothing is a finish."""
+    return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
 
 
 def _without_the_server(folder, row_name, plans):
@@ -73,13 +69,13 @@ def _with_the_server(folder, row_name, acting):
     return _aob_run(folder, row_name, ScriptedPlanner(acting), {})[:2]
 
 
-# the row, whether the diagnostics server is registered, and the planners of a first decision that reads and of one that diagnoses
+# the row, whether the diagnostics server is registered, and the planners of a first decision that reads and of one that finishes
 DRIVER_CASES = {
-    "rig-server": ("rig", True, _reads_first(act_now), _past_the_advice(act_now)),
-    "rig-no-server": ("rig", False, bands_plans(), _before_any_reading(bands_plans())),
-    "aob-base-server": ("base", True, _reads_first(act_now_on_assetopsbench), _past_the_advice(act_now_on_assetopsbench)),
-    "aob-real-time-server": ("real_time", True, _reads_first(act_now_on_assetopsbench), _past_the_advice(act_now_on_assetopsbench)),
-    "aob-real-time-no-server": ("real_time", False, bands_plans(wait=0), _before_any_reading(bands_plans(wait=0))),
+    "rig-server": ("rig", True, _reads_first(act_now), _finishes),
+    "rig-no-server": ("rig", False, bands_plans(), _finishes),
+    "aob-base-server": ("base", True, _reads_first(act_now_on_assetopsbench), _finishes),
+    "aob-real-time-server": ("real_time", True, _reads_first(act_now_on_assetopsbench), _finishes),
+    "aob-real-time-no-server": ("real_time", False, bands_plans(wait=0), _finishes),
 }
 
 
@@ -90,8 +86,8 @@ def test_through_the_driver_the_records_name_tools_and_first_plan_mode_follows_f
     first_plan_mode, recomputed from plans.json and the tool table, equals the recorded value. On the rows whose opening reads the
     time or the extent of the record, a step of that kind comes before the first decision, and the rule skips it as a read of the
     opening (control: a rule that skips only the reads of the facts and of knowledge would record that step's tool). Control: a
-    first decision that diagnoses records submit_diagnosis and not test_first."""
-    row_name, server, reads, diagnoses = DRIVER_CASES[case]
+    first decision that finishes records finish and not test_first."""
+    row_name, server, reads, finishes = DRIVER_CASES[case]
     tables = []
     built = controller.CausalLoopRunner._table
 
@@ -99,7 +95,7 @@ def test_through_the_driver_the_records_name_tools_and_first_plan_mode_follows_f
         built(runner, listing)
         tables.append(runner.table)
 
-    for name, planner, expected in (("reads", reads, "test_first"), ("diagnoses", diagnoses, "submit_diagnosis")):
+    for name, planner, expected in (("reads", reads, "test_first"), ("finishes", finishes, "finish")):
         folder = _dir(tmp_path, name)
         tables.clear()
         with mock.patch.object(controller.CausalLoopRunner, "_table", kept):

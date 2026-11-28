@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import _synthetic_board, mode_of
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import _synthetic_board, holding_faulty, mode_of
 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Plan, Step, check_plan, rule_plan
@@ -139,7 +139,7 @@ def _row_board(world, preset, ours):  # noqa: F811
 @pytest.mark.parametrize("ours", (False, True))
 def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(world, preset, ours):  # noqa: F811
     board = _row_board(world, preset, ours)
-    board.diagnosis = {"diagnosis": dict(board.profile["healthy"]), "evidence_ids": []}
+    board.diagnosis = {"diagnosis": holding_faulty(board, board.profile["healthy"], ["pump"]), "evidence_ids": []}  # the part it orders
     tail = board.completion(["pump"], commit=False)
     group = board.verification_group(board.repaired(["pump"]))
     assert board.verifies(group, ["pump"])

@@ -1,11 +1,16 @@
 from CausalDiagnosis.agents.utils import core_texts
+from CausalDiagnosis.utils.public_rules.visits import NO_CALL_ACTION, keeps_run
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import ReadWalk, profile_level, visit_closes
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS, commitment_text
 from . import plan_schema
 from .plan_schema import internal_candidates
 from .standing import Walked, commitment_of, planned_candidate, requests_of, standing, standing_commitment
+from . import order_rule
+from .order_rule import order_answer
 
 
+# the reason for a diagnose step with no reading before it on the board or in the plan, at the plan check and at the controller
+READING_FIRST = "read a sensor group before this step, since a diagnosis needs a reading before it and none exists yet"
 # the reasons for a step that the row or the run does not offer, each naming the change first; a reply that a schema bound holds no
 # such step, since the schema of a row leaves it out
 UNSERVED_STEP = "leave this step out, since this row serves no {step_name} step"
@@ -91,9 +96,11 @@ def step_problems(plan, board):
     the step cap, the declaration that cites a reading and the read that verifies a repair before finish.
     The plan is walked on a copy of the clock. Before the profile is read it holds only the reads of the opening, the profile
     before the failure modes and no time or extent step, and at most a finish after them, and lists no candidates. A reading waits
-    for the reads its surface needs first, a diagnosis names a candidate of the ranking or, without the server, of the model's
-    own list, whose components and levels the profile holds, a diagnosis or a declaration precedes every order and a second one
-    is refused, an order names a known component without an open order, finish comes after the close of every order and,
+    for the reads its surface needs first, a diagnosis follows a reading (READING_FIRST) and names a candidate of the ranking or,
+    without the server, of the model's own list, whose components and levels the profile holds, a diagnosis or a declaration
+    precedes every order and a second one
+    is refused, an order names a known component without an open order that the agent's own belief holds faulty (order_rule), finish
+    comes after the close of every order and,
     wherever a cycle runs after a close and a read fits, after a read at or after the last close, and the prices, the cycles and
     the tool calls fit the budget, the horizon and the step cap, a reason of those limits naming the first step after which the
     walk passes it. Downtime is not simulated, since it depends on the hidden state; the environment refuses an action the budget
@@ -115,7 +122,8 @@ def step_problems(plan, board):
     candidates = board.candidates(board.as_candidates(own_candidates) if own_candidates and not problems else None)
     of = ("candidates of yours" if not server else "ranked candidates" if len(candidates) == len(board.ranked())
           else "ranked candidates and candidates of yours")
-    read_before = any(i.startswith("obs/") for i in board.known_ids())
+    read_before = board.has_reading()
+    read_ahead = False  # a read step of the plan that does not stand precedes the step, so the belief after it is not known yet
     opened = set(board.opening_done)
     time, money, calls = board.time, 0, 0
     walk = ReadWalk(board)  # the read steps of the plan one after the other, every paid cycle priced once
@@ -135,6 +143,7 @@ def step_problems(plan, board):
     # component -> the cycle its open or planned order closes at (None where the board knows no close), for a second order on it
     open_until = {o["component"]: o.get("expected_close_t") for o in board.open_orders()}
     planned = []
+    placed_at = {}  # component -> the number of the first order step of the plan on it
     totals = []  # the prices, the cycle and the tool calls of the walk before each step, then after the last
     if plan.follow is not None and candidates and plan.follow > len(candidates):
         problems.append(f"follow {plan.follow} is not among the {len(candidates)} {of}")
@@ -146,7 +155,7 @@ def step_problems(plan, board):
         totals.append((money, time, calls))
         name = f"step {i} ({step.tool})"
         given = len(problems)  # a step with a reason on its own form never stands
-        joined, run = run, None  # every step but an order ends the run of orders
+        joined, run = run, None  # every step but an order ends the run of orders, unless the run makes no call for it (_run_through)
         if step.kind in board.unserved:
             problems.append(f"{name}: {UNSERVED_STEP.format(step_name=step.tool)}")
         elif step.kind in plan_schema.OPENING_KINDS:
@@ -161,6 +170,8 @@ def step_problems(plan, board):
                 # a read whose answer holds for the episode calls only for the requests that nothing answered yet
                 fresh = [r for r in requests if not (board.holds_answer(step.kind, r) or [step.kind, r] in walked.answered)]
                 calls += len(fresh) if step.kind in plan_schema.EPISODE_KINDS else len(requests)
+            else:
+                run = _run_through(joined)
             walked.answered += [[step.kind, r] for r in requests]
         elif step.kind == "read":
             group, cycles = step.args["sensor_group"], step.args["cycles"]
@@ -184,16 +195,22 @@ def step_problems(plan, board):
                 if verifying:  # a forward read verifies at its end, where its window has played the cycles to the close
                     verified_by = time + duration if board.forward_read else time
                 calls += 1
-                read_before = True
+                read_before = read_ahead = True
+            else:
+                run = _run_through(joined)
             money += price
             time += duration
         elif step.kind == "diagnose" and step.candidate is None:  # the levels written out under the arguments of the write
             written = {c: step.args[c] for c in components if c in step.args and step.args[c] != profile["healthy"][c]}
             problems += [f"{name}: {reason.split(': ', 1)[1]}" for reason in candidate_problems([{"levels": written, "failure_mode_ids": []}], profile)]
             if len(problems) > given or standing(step, board, walked=walked) is None:
+                if not read_before:
+                    problems.append(f"{name}: {READING_FIRST}")
                 _commit(step, board, walked, committed, None, problems, name)
                 committed = True
                 calls += 1
+            else:
+                run = _run_through(joined)
         elif step.kind == "diagnose":
             rank = step.candidate
             if not candidates and server:
@@ -203,9 +220,13 @@ def step_problems(plan, board):
             elif rank > len(candidates):
                 problems.append(f"{name}: rank {rank} is not among the {len(candidates)} {of}")
             if len(problems) > given or standing(step, board, walked=walked) is None:
+                if not read_before:
+                    problems.append(f"{name}: {READING_FIRST}")
                 _commit(step, board, walked, committed, planned_candidate(step, candidates), problems, name)
                 committed = True
                 calls += 1
+            else:
+                run = _run_through(joined)
         elif step.kind == "declare":
             group = step.args["sensor_group"]
             if group not in groups:
@@ -216,6 +237,8 @@ def step_problems(plan, board):
                 _commit(step, board, walked, committed, None, problems, name)
                 committed = True
                 calls += 1
+            else:
+                run = _run_through(joined)
         elif step.kind == "order":
             component = step.args["component"]
             if component not in components:
@@ -227,7 +250,19 @@ def step_problems(plan, board):
             if close is None or close > time:
                 until = "" if close is None else core_texts.OPEN_REPAIR_UNTIL.format(**KIND_WORDS, close=close)
                 problems.append(f"{name}: {core_texts.OPEN_REPAIR.format(**KIND_WORDS, name=component)}{until}")
+            if len(problems) == given:  # the rule of a work order, asked for a step that no check above refused
+                followed = candidates[plan.follow - 1] if plan.follow is not None and 1 <= plan.follow <= len(candidates) else None
+                walk_state = order_rule.Walk(read_ahead, walked.commitment, dict(placed_at), bool(own_candidates))
+                answer = order_answer(board, component, followed, walk_state)
+                if answer.verdict == order_rule.REFUSED:
+                    problems.append(f"{name}: {answer.reason}")
+                if answer.verdict != order_rule.WARRANTED and answer.reason is not None:
+                    # an order that the rule refuses, on the board or on the walk's own state behind a read, will not run: it adds no
+                    # price, no visit charge and no call, and leaves the run of orders as it was
+                    run = joined
+                    continue
             planned.append(component)
+            placed_at.setdefault(component, i)
             money += board.order_price(component)  # the reading that verifies the repair is a read step of its own
             if joined is None:
                 money += board.visit_charge
@@ -246,6 +281,7 @@ def step_problems(plan, board):
         elif step.kind == "changes":  # the change summary, a counted call that is free and takes no time
             calls += 1
         elif step.kind == "recall":  # free: no call, no price, no cycle
+            run = _run_through(joined)
             group, (first, last) = step.args.get("series"), step.args["observations"]
             groups_named = [group] if group else sorted({row["sensor_group"] for row in board.collapsed_rows})
             if not board.recall_offered:
@@ -257,6 +293,8 @@ def step_problems(plan, board):
                 calls += 1
                 state, value = board.state_writes[step.tool]
                 walked.states[state] = value
+            else:
+                run = _run_through(joined)
         elif step.kind == "finish":
             known = closes()
             late = [c for c in known if c > time]
@@ -277,6 +315,12 @@ def step_problems(plan, board):
     own(len(plan.steps))
     totals.append((money, time, calls))
     return list(zip(owners, problems)) + [(None, reason) for reason in _limit_problems(plan, board, totals)]
+
+
+def _run_through(joined):
+    """The run of orders after a step for which the run makes no call of the environment, a step that stands or a recall: the public
+    rule of the visits keeps the run open through a step without a call (keeps_run)."""
+    return joined if keeps_run(NO_CALL_ACTION) else None
 
 
 def _commit(step, board, walked, committed, want, problems, name):

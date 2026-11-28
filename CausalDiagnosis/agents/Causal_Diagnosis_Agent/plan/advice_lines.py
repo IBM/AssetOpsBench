@@ -1,5 +1,6 @@
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import n_cycles
-from . import repair_budget, read_advice
+from . import order_rule, repair_budget, read_advice
+from .standing import standing_commitment
 
 
 def advice(board):
@@ -7,9 +8,10 @@ def advice(board):
     rule's backtracking used to bind: while nothing is committed and the ranking says read first, the reads to take
     before a diagnosis, as the arm of Ag7 proposes them, or a declaration when none fits; before the commitment, the repair plan to
     act on, the rank the server advises or rank 1 without advice; after a refuted plan, with
-    backtracking on (Ag8), the cheapest other plan; after a commitment with no candidate plan left (repair_options), the last
-    plan refuted or none offered, the components that the ranking still holds as faulty outside the last refuted set, when the
-    budget left pays their repair. None of it binds the model, the plan check holds none of it."""
+    backtracking on (Ag8), the cheapest other plan; after a refuted commitment with no candidate plan left (repair_options), the
+    components that the ranking still holds as faulty outside the last refuted set, when the budget left pays their repair; after
+    a commitment that was not refuted, the components that the agent's belief holds faulty and that hold no standing work order
+    (unordered_line). None of it binds the model, the plan check holds none of it."""
     lines = []
     if board.ranking is None:
         return lines
@@ -43,7 +45,7 @@ def advice(board):
         if refuted and options:
             lines.append(f"The last repair plan was refuted, so the advice is to repair rank {options[0][1]}, the cheapest other "
                          "plan, and not the refuted set until a later ranking names it first.")
-        elif not options:
+        elif not options and board.refuted_last:
             # what the latest ranking still holds as faulty is its faulty set with the most mass, which the server sums over every
             # combination of the set, so the line holds for any asset and does not move with top_k; a component whose work order is
             # open is left out, since the environment refuses a second order on it, and so is a component of the last refuted set,
@@ -57,6 +59,31 @@ def advice(board):
                              + ", so the advice is to order the repair of the components that the ranking still holds as faulty, those "
                              "of the faulty set with the most mass that hold no open work order"
                              + (" and lie outside the refuted set" if refuted else "") + f": {', '.join(still_faulty)}.")
+    if board.committed and not board.refuted_last:
+        lines += unordered_line(board)
     if server:
         lines.append(f"Advice of the server: {server['text']}")
     return lines
+
+
+def unordered_line(board):
+    """After a commitment that was not refuted, the line on what is still unrepaired: the components that the agent's belief holds
+    faulty and that hold no standing work order, by the clauses of the rule of a work order (order_rule), those of the diagnosis while
+    no reading is newer than it, else those of the faulty set with the most mass with the best rank of the ranking whose candidate
+    holds every one of them faulty now. No line where none is left, where no candidate holds them or where the budget left does not
+    pay their repair, so that the line never names an order that the rule or the plan check refuses."""
+    kind, value = standing_commitment(board)
+    placed = board.standing_orders()
+    if kind == "diagnose" and not order_rule.newer_reading(board):
+        faulty = [c for c in board.faulty_set(value) if c not in placed]
+        if faulty and board.completion(faulty).price <= board.budget_left:
+            return [f"The advice is to order the repair of {', '.join(faulty)}, which your diagnosis holds faulty and on which no work order "
+                    "of yours stands."]
+        return []
+    faulty = [c for c in board.top_set()[0] if c not in placed]
+    rank = next((c["rank"] for c in board.ranked() if set(faulty) <= set(board.faulty_set(c.get("current_combination") or c["combination"]))), None)
+    if not faulty or rank is None or board.completion(faulty).price > board.budget_left:
+        return []
+    since = "you declared insufficient evidence" if kind == "declare" else "a reading is newer than your diagnosis"
+    return [f"The advice is to order the repair of {', '.join(faulty)}, the faulty set with the most mass less the components on which a "
+            f"work order of yours stands, following rank {rank}, which holds them faulty now, since {since}."]

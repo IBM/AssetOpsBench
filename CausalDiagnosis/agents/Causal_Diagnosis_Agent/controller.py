@@ -13,7 +13,9 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.readers import expectati
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_parser import ALARM
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import branch_prediction_id, troubleshooting_plan_fields
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_check import NOT_COLLAPSED, second_commitment
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_check import NOT_COLLAPSED, READING_FIRST, second_commitment
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import order_rule
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.order_rule import order_answer
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.standing import standing_commitment
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import earlier_turns_turn, orientation_turn, planning_turn, summary_turn
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import CAUSAL_SERVER, RigSurface, not_json
@@ -383,8 +385,8 @@ class CausalLoopRunner:
     async def _execute(self, record):
         """The steps of a plan in order. A run of consecutive read steps is one batch (_read_batch), and one step with the switch
         off; a read step that stands when the run is formed is handled alone (_stand_read), so a batch is a run of steps that each
-        made a call. The board is compacted after every other step and every batch, and the first surprise stops the plan. The
-        standing steps are kept for the next planning turn."""
+        made a call. The board is compacted after every other step and every batch, and the first surprise stops the plan, whose
+        steps behind it the board shows as not run. The standing steps are kept for the next planning turn."""
         steps = [Step(**s) for s in record.plan["steps"]]
         calls_before = sum(1 for t in self.trajectory if t.server in self.surface.action_servers)
         k = 1
@@ -412,6 +414,8 @@ class CausalLoopRunner:
                 record.surprise = surprise
                 self.surprises.append(surprise)
                 self.board.surprises.append(surprise)
+                for later in self.board.plan["steps"][k - 1 + len(outcomes):]:  # the steps behind the stop, which the plan does not reach
+                    later["status"] = "not run"
                 break
             k += len(outcomes)
         self._stood = [(number, s["tool"], s["note"]) for number, s in enumerate(record.steps, 1) if s["status"] == "standing"] or None
@@ -667,11 +671,13 @@ class CausalLoopRunner:
         held = self._held_commitment(step, record, observed)
         if held is not None:
             return held
+        if not board.has_reading():  # the read the walk counted was refused, failed or served nothing
+            return self._fail(step, READING_FIRST, observed)
         # the diagnosis states the condition now, scored at the cycle of the write (version 7), so it submits the current combination
         env = await self._act("diagnose", levels=submitted_levels(board, want), evidence=self._evidence(step.evidence, extra))
         if "refused" in env:
             return self._fail(step, f"the diagnosis was refused: {env['refused']}", observed)
-        board.diagnosis = env["result"]
+        board.diagnosis, board.commitment_observations = env["result"], board.observations
         return self._done(step, observed)
 
     async def _diagnose_levels(self, step, record):
@@ -685,10 +691,12 @@ class CausalLoopRunner:
         held = self._held_commitment(step, record)
         if held is not None:
             return held
+        if not board.has_reading():
+            return self._fail(step, READING_FIRST)
         env = await self._act("diagnose", levels=levels, evidence=self._evidence(step.evidence, extra))
         if "refused" in env:
             return self._fail(step, f"the diagnosis was refused: {env['refused']}")
-        board.diagnosis = env["result"]
+        board.diagnosis, board.commitment_observations = env["result"], board.observations
         return self._done(step)
 
     async def _declare(self, step, record, k):
@@ -709,7 +717,7 @@ class CausalLoopRunner:
         env = await self._act("declare", sensor_group=step.args["sensor_group"], cycles=step.args["cycles"], evidence=evidence)
         if "refused" in env:
             return self._fail(step, f"the declaration was refused: {env['refused']}")
-        board.declaration = env["result"]
+        board.declaration, board.commitment_observations = env["result"], board.observations
         return self._done(step)
 
     def _held_commitment(self, step, record, observed=None):
@@ -732,6 +740,12 @@ class CausalLoopRunner:
         board = self.board
         if not board.committed:  # guard: no order without a prior diagnosis or declaration
             return self._fail(step, GUARD_COMMIT_FIRST)
+        component, follow = step.args["component"], record.plan.get("follow")
+        if self.server and not board.ranking_is_current() and order_rule.needs_belief(board, component):
+            await self._rank()  # the followed candidate is read on the ranking that is current at the step
+        answer = order_answer(board, component, board.candidate(follow) if follow is not None else None)
+        if answer.verdict == order_rule.REFUSED:  # the rule of a work order, before any call
+            return self._fail(step, answer.reason)
         if not self.server:
             # no prediction exists without the server: the orders of one plan form one repair plan, keyed by the plan, which the read
             # after its last close verifies on the normal ranges
@@ -741,7 +755,6 @@ class CausalLoopRunner:
                 return self._fail(step, f"the work order was refused: {env['refused']}")
             board.add_order(env["result"], f"plan {record.index}")
             return self._done(step, {"work_order": env["result"]["work_order"]["id"]})
-        component = step.args["component"]
         prediction_id = self._warrant(record, component)  # the fill warrant of the write (change 9 of the plan page)
         if prediction_id == ESTIMATE or prediction_id not in board.predictions:  # guard: no order without a prediction
             estimate = await self._diag("estimate", action=f"replace:{component}")

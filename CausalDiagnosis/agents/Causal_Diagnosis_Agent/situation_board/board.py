@@ -39,6 +39,11 @@ FORWARD_READ = "read {group} for {cycles}, whose window plays past the close"
 ALL_VERIFIED = "Every work order has closed and every repair is verified, the latest consistent: no wait or read is pending, and a finish step ends the episode."
 # the same line with the diagnostics server, whose latest verdicts must also be confirmed by the belief after the reading
 ALL_CONFIRMED = "Every work order has closed and every repair is verified, the latest confirmed: no wait or read is pending, and a finish step ends the episode."
+# where the first candidates of the ranking hold equal mass as the reply states it: the sentence of the ranking, and the sentence of the
+# troubleshooting plans, whose own mass column is the mass of a faulty set and can differ between the rows of a tie
+TIED_RANKING = "The first {n} candidates hold equal mass, so none is ahead of the others and their order carries no information."
+TIED_PLANS = "The candidates of the ranking tie, so these plans are in no order of evidence."
+STANDING_ORDER_MARK = "; your work order {id} on it is {status}"  # a repair step whose component holds a standing order of the agent's
 
 
 def call_text(kind, request):
@@ -128,6 +133,7 @@ class Board:
     parallel: bool = True  # the schedule of the candidate plans and the batch of consecutive read steps (candidate_plan_schedule.py)
     batches: list = field(default_factory=list)  # per run of consecutive read steps: the plan, its first step, the reads made, the rankings made
     candidates_seen: int = 0  # the observations at which the model listed its latest candidates, after which a reading serves their tests
+    commitment_observations: int = None  # the observations at the write of the commitment, after which a reading is newer than it (plan.order_rule)
     noun: str = "asset"  # the noun of the asset in the texts of the board, which the surface gets from the asset's text (tools/)
     reads_take_time: bool = True  # a read plays the cycles it reads on this surface, so it takes their declared duration (tools/)
     failure_modes_each: bool = True  # one read of the failure modes with the component left empty stands for every component (the key each of its row)
@@ -827,6 +833,15 @@ class Board:
     def open_orders(self):
         return [o for o in self.orders.values() if o["status"] != "closed"]
 
+    def standing_orders(self):
+        """{component: identifier} of the work orders of the agent's that stand: open, or closed while no refutation stands."""
+        return {o["component"]: o["id"] for o in self.orders.values() if o["status"] != "closed" or not self.refuted_last}
+
+    def has_reading(self):
+        """Whether the board holds a reading, an observation among the identifiers it has seen, which a diagnosis and a declaration
+        need before them; the reads of the opening, an alarm and a recall are no readings."""
+        return any(i.startswith("obs/") for i in self.known_ids())
+
     def known_ids(self):
         """The evidence identifiers the verifier accepts for what this board has seen."""
         ids = {row["evidence_id"] for row in self.evidence} | set(self.absorbed_ids)
@@ -845,7 +860,8 @@ class Board:
         """The board as the driver records it beside the plans: everything but the profile and the evidence rows, which the
         released evidence of the episode already holds."""
         return {"status": copy.deepcopy(self.status), "observations": self.observations, "ranking_basis": list(self.ranking_basis or ()),
-                "diagnosis": self.diagnosis, "declaration": self.declaration, "orders": copy.deepcopy(self.orders),
+                "diagnosis": self.diagnosis, "declaration": self.declaration, "commitment_observations": self.commitment_observations,
+                "orders": copy.deepcopy(self.orders),
                 "predictions": copy.deepcopy(self.predictions), "verifications": copy.deepcopy(self.verifications), "alarms": list(self.alarms),
                 "closed_orders": list(self.closed_orders), "differential": list(self.differential), "notes": list(self.notes),
                 "end_reason": self.end_reason, "fix_history": list(self.fix_history), "refuted": copy.deepcopy(self.refuted),
@@ -1364,8 +1380,9 @@ class Board:
                  ", ".join(f["code"] for f in c["faults"] if f.get("code")) or "none", text_formatting.fmt(c["probability"]))
                 for c in r.get("candidates", [])]
         states = f" over {r['n_states']} states" if r.get("n_states") is not None else ""
+        tied = self._tied_lead()
         lines = [f"## Ranking ({r.get('ranking_model')}, {r.get('n_candidates')} candidate combinations{states}, top {len(rows)} shown{belief}){current}",
-                 text_formatting.table(["rank", "combination", "failure modes", "mass"], rows),
+                 text_formatting.table(["rank", "combination", "failure modes", "mass"], rows), *([TIED_RANKING.format(n=tied)] if tied > 1 else []),
                  "Failure mode identifiers have the form fmea/" + self._fmea_source() + "/<code>. A diagnosis submits the combination of the candidate it names."]
         test = self.separating_test()
         decision = (f"Decision fields ({'E10' if self.earlier_rule() is not None else 'the rule of the server'}): read_first "
@@ -1385,6 +1402,11 @@ class Board:
         if now:
             lines.append("Fault probability per component now: " + ", ".join(f"{c} {text_formatting.fmt(p)}" for c, p in now.items()) + ".")
         return "\n".join(lines)
+
+    def _tied_lead(self):
+        """The number of leading candidates of the ranking that hold the mass of the first, as the reply states it; 0 without one."""
+        masses = [c.get("probability") for c in (self.ranking or {}).get("candidates", [])]
+        return next((i for i, mass in enumerate(masses) if mass != masses[0]), len(masses))
 
     def _fmea_source(self):
         for mode in self.failure_modes:
@@ -1410,7 +1432,8 @@ class Board:
             plan_id = troubleshooting_plan_fields.plan_prediction_id(b)
             plan = "; ".join(f"{i['component']}" + ("" if plan_id else f": {i.get('prediction_id') or 'no prediction'}")
                              + f" (price {text_formatting.fmt(i.get('part_price', 0) + i.get('repair_charge', 0))}, closes after "
-                             f"{i.get('lead_time', 0) + i.get('repair_downtime', 0)} cycles)" for i in troubleshooting_plan_fields.repair_steps(b)) or "none"
+                             f"{i.get('lead_time', 0) + i.get('repair_downtime', 0)} cycles{self._order_mark(i['component'])})"
+                             for i in troubleshooting_plan_fields.repair_steps(b)) or "none"
             if plan_id and troubleshooting_plan_fields.repair_steps(b):
                 plan += f"; every order of the plan cites {plan_id}; one visit charge {text_formatting.fmt(self.visit_charge)}"
             outcome = b.get("predicted_outcome") or {}
@@ -1422,7 +1445,12 @@ class Board:
                   "predicted recovery if acted", "predicted loss if acted", "predicted loss if tested", "predicted cost to restored act now / test first"]
         return ("## Troubleshooting plans (the server walked each candidate forward; every work order of a repair plan cites the plan's prediction id, "
                 "which one reading after the last order closed verifies)\n"
-                + text_formatting.table(header, rows))
+                + text_formatting.table(header, rows) + (f"\n{TIED_PLANS}" if self._tied_lead() > 1 else ""))
+
+    def _order_mark(self, component):
+        """The mark of a repair step whose component holds a standing work order of the agent's, with its identifier and status."""
+        order = self.orders.get(self.standing_orders().get(component))
+        return "" if order is None else STANDING_ORDER_MARK.format(id=order["id"], status=order["status"])
 
     def _render_timeline(self):
         events = [(a["first_t"], f"alarm alarm/{a['first_t']}/{a['channel']}: the channel {self.statistic} left its normal range") for a in self.alarms]

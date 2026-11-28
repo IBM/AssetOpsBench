@@ -12,7 +12,7 @@ from llm.base import LLMResult
 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (
     CAUSAL_SERVER, HIDDEN, METERED_SERVERS, ORDER_ROW, RIG_SERVER, EpisodeRunner, RecordingBackend, ScriptedPlanner, _in_process,
-    _section, _visit_start, advised_read, load_config, load_world, plan_json, run_episodes)
+    _section, _visit_start, advised_read, load_config, load_world, plan_json, reading_first, run_episodes)
 from CausalDiagnosis.agents.utils.tool_answers import json_object
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
 from CausalDiagnosis.utils.json_files import read_json
@@ -36,8 +36,8 @@ class ThinkingPlanner(ScriptedPlanner):
 
 
 def _plans(component, level, server, seen):
-    """Diagnose and order the component, then one idle turn, then one read, then read and finish; seen collects the boards of the
-    turns after the idle one."""
+    """Diagnose and order the component, after the reads the board advises or the one reading a diagnosis needs, then one idle turn,
+    then one read, then read and finish; seen collects the boards of the turns after the idle one."""
     state = {"idle": False}
 
     def plans(prompt, call):
@@ -71,7 +71,7 @@ def _run(tmp_path, surface, server):
                                                         diagnostics_server=server).to_json())
     durations = config.durations
     seen = []
-    planner = ThinkingPlanner(_plans(component, level, server, seen), durations["lead_time"][component] + durations["repair_downtime"][component] + 3)
+    planner = ThinkingPlanner(reading_first(_plans(component, level, server, seen)), durations["lead_time"][component] + durations["repair_downtime"][component] + 3)
     backend = RecordingBackend(planner)
     options = {"branches": True, "single_hypothesis": False, "plan_length": None, "expectations": True, "rule_only": False}
     ep_dir = tmp_path / "seed000000"
