@@ -5,8 +5,11 @@
 
 serve starts the explorer for every run folder under --runs on http://127.0.0.1:N/. export writes the page of one episode as
 one HTML file with its style, script and data inline and no network reference, never into the run folder and never inside
-the fork. --hidden, off by default, adds the hidden side (the true combination, the verdict, the hidden log and losses) for a
-person who reads the page on their own machine; the page opens with that side switched off all the same.
+the fork. The page also holds the one JSON file that its Download raw JSON button saves (raw_download.py). Every text of the page
+has its machine paths and the machine name shortened, as the Files tab shortens its copy of a file. --hidden, off by default,
+adds the hidden side (the true combination, the verdict, the hidden log and losses, and in that JSON file every file of the folder
+that the page does not show) for a person who reads the page on their own machine; the page opens with that side switched off
+all the same.
 """
 import argparse
 import json
@@ -36,10 +39,13 @@ def export(episode, out_file, hidden=False):
     refuse_page_output(target)
     if target.is_relative_to(folder.parent):
         raise SystemExit(f"{target} lies inside the run folder, whose files the run ledger hashes")
-    from . import data  # here and not at module level, so the module also loads by its path alone, as a script does
+    from . import data, raw_download  # here and not at module level, so the module also loads by its path alone, as a script does
     with tempfile.TemporaryDirectory(prefix="explorer_export_") as tmp:
         data.build(folder, Path(tmp), hidden=hidden)
         files = _files(Path(tmp), hidden)
+    # a page that may be passed on carries no machine path or machine name in any text it embeds, the hidden side with the option included
+    files = {url: data.shorten_paths(text, folder.parent) for url, text in files.items()}
+    files["download.json"] = raw_download.bundle_text(folder.parent, folder, hidden, shorten=True)  # shortened file by file, before it is parsed
     # the JSON element may hold any text but its own closing tag
     payload = json.dumps(files).replace("</", "<\\/")
     html = (STATIC / "index.html").read_text()

@@ -4,8 +4,11 @@ AssetOpsBench's servers and on the token clock with a made-up count of generated
 with a planner without a model, demo_1 without the CausalDiagnosis MCP, and the rig when its data file is present. The tests assert relations between the pages and the run
 folders, never a recorded value: no hidden value, launcher or lock file reaches the public side, the hidden side needs the
 flag, no path leaves the runs folder, a missing file stays missing, the follow marks agree with the measures of
-mcp_metrics.py, the frontend names no asset, the exported page needs no network, and no file of a run folder changes."""
+mcp_metrics.py, the frontend names no asset, the exported page needs no network, no file of a run folder changes, and the
+download of an episode folder holds every file that a route may send and no byte of the hidden side without the flag."""
+import base64
 import functools
+import gzip
 import hashlib
 import http.client
 import importlib.util
@@ -21,6 +24,7 @@ import threading
 import time
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -38,7 +42,7 @@ from CausalDiagnosis.agents.utils import idle_hook as idle
 from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.tests.conftest import PORTS as LAYER_PORTS, mount_port, write_port_records, write_recordings
-from CausalDiagnosis.episode_viewer.explorer import cli, data, server
+from CausalDiagnosis.episode_viewer.explorer import cli, data, raw_download, server
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS
@@ -230,9 +234,15 @@ def shows(value, text):
     return value in numbers_in(text)
 
 
+# the files on the public list that hold nothing of the hidden side, which no text of this module may assume: a hidden value that stands
+# in one of them is a leak, so hidden_values does not take them as public text
+DECLARED_PUBLIC = ("trace.jsonl", transcript.RAW_NAME, "aob_documents.json")
+
+
 def hidden_values(episode):
     """The distinctive values of the hidden side of an episode (hidden/*.json, the ledger outside its public keys, the
-    score columns outside the public ones) that no public file of the folder and no public key of the ledger also holds."""
+    score columns outside the public ones) that no public file of the folder, those of DECLARED_PUBLIC apart, and no public key of
+    the ledger also holds."""
     run_dir = episode.parent
     found = set()
     for p in sorted((episode / "hidden").glob("*.json")):
@@ -248,7 +258,7 @@ def hidden_values(episode):
     for row in csv.DictReader(open(run_dir / "scores.csv")):
         found.update(v for k, v in row.items() if k not in data.PUBLIC_SCORE_COLUMNS and v)
     public = "".join(p.read_text(errors="replace") for p in sorted(episode.iterdir())
-                     if p.is_file() and p.name in data.PUBLIC_EPISODE_FILES)
+                     if p.is_file() and p.name in data.PUBLIC_EPISODE_FILES and p.name not in DECLARED_PUBLIC)
     public += "".join((run_dir / n).read_text() for n in data.PUBLIC_RUN_FILES if (run_dir / n).exists())
     # the public keys of the ledger reach the page by design, such as an event that names a generated table and its SHA-256
     public += json.dumps({k: v for k, v in ledger.items() if k in data.LEDGER_PUBLIC_KEYS})
@@ -399,15 +409,17 @@ def test_launchers_and_locks_are_never_served(played, serve, tmp_path):
             listed = {f["name"] for f in payload["episode"]["files"]["ep"]}
             if hidden:
                 listed |= {f["name"] for f in json.loads((tmp_path / f"{name}_{hidden}" / "hidden.json").read_text())["files"]["ep"]}
+            bundle = json.loads(get(address, page_path(episode) + "download.json")[1])["files"]
             for n in kept_out:
                 assert n not in listed and not any(n in f for f in listed), (name, n)
-                for path in (f"data/files/ep/{n}", f"data/hidden_files/ep/{n}", n):
+                assert n not in bundle, (name, hidden, n)
+                for path in (f"data/files/ep/{n}", f"data/hidden_files/ep/{n}", n, f"download/ep/{n}"):
                     assert get(address, page_path(episode) + path)[0] == 404, (name, hidden, path)
             # the private file of the job beside the run's files
             assert (episode.parent / "job.json").exists(), name
             run_listed = {f["name"] for f in payload["episode"]["files"]["run"]}
             assert "job.json" not in run_listed, name
-            for path in ("data/files/run/job.json", "data/hidden_files/run/job.json"):
+            for path in ("data/files/run/job.json", "data/hidden_files/run/job.json", "download/run/job.json"):
                 assert get(address, page_path(episode) + path)[0] == 404, (name, hidden, path)
 
 
@@ -445,7 +457,8 @@ def test_paths_outside_the_runs_folder_are_refused(played, serve, tmp_path):
         run, ep = episode.parent.name, episode.name
         for path in ("/e/../x/", f"/e/{run}/../{run}/{ep}/", "/e/%2e%2e/%2e%2e/", f"/e/{run}/{ep}/data/..%2F..%2Frun.json",
                      f"/e/{run}/{ep}/data/%2Fetc%2Fhosts", "/etc/hosts", f"/e/{run}/{ep}/data/files/..%2F..%2F..%2Fledger.json",
-                     f"/e/{run}/{ep}/..%2F{ep}/data/data.json", "/e/.hidden/x/"):
+                     f"/e/{run}/{ep}/..%2F{ep}/data/data.json", "/e/.hidden/x/", f"/e/{run}/{ep}/download/ep/..%2F..%2Fjob.json",
+                     f"/e/{run}/{ep}/download/run/..%2F..%2Fjob.json"):
             status, body = get(address, path)
             assert status == 404 and b"outside" not in body, (path, status)
     address = serve(linked, hidden=False)
@@ -454,6 +467,10 @@ def test_paths_outside_the_runs_folder_are_refused(played, serve, tmp_path):
     status, body = get(address, f"/e/real_run/{episode.name}/data/data.json")
     assert status == 200 and "report.md" not in [f["name"] for f in json.loads(body)["episode"]["files"]["ep"]]
     assert get(address, f"/e/real_run/{episode.name}/data/files/ep/report.md")[0] == 404
+    assert get(address, f"/e/away_run/{episode.name}/download.json")[0] == 404
+    status, body = get(address, f"/e/real_run/{episode.name}/download.json")
+    assert status == 200 and "report.md" not in json.loads(body)["files"] and b"outside the runs folder" not in body
+    assert get(address, f"/e/real_run/{episode.name}/download/ep/report.md")[0] == 404
     for verb in ("POST", "PUT", "DELETE"):
         conn = http.client.HTTPConnection(*address, timeout=30)
         conn.request(verb, f"/e/real_run/{episode.name}/")
@@ -598,7 +615,7 @@ def test_page_strings_name_the_mcp_in_full():
     bare = re.compile(r"(?<!CausalDiagnosis )\bMCP\b|(?i:diagnostics server)")
     strings = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`|\'(?:[^\'\\\n]|\\.)*\'')
     for path in (STATIC / "app.js", STATIC / "index.html", DRIVERS / "explorer" / "data.py", DRIVERS / "explorer" / "cli.py",
-                 DRIVERS / "explorer" / "server.py", DRIVERS / "explorer" / "shots.py"):
+                 DRIVERS / "explorer" / "server.py", DRIVERS / "explorer" / "shots.py", DRIVERS / "explorer" / "raw_download.py"):
         text = path.read_text()
         if path.suffix == ".html":
             hits = bare.findall(re.sub(r"<!--.*?-->", "", text, flags=re.S))
@@ -633,7 +650,8 @@ def test_frontend_names_no_asset():
     by a plain word (press, fan) may stand in the page's own sentences, as any word may."""
     names = asset_names()
     assert {"hyd_1", BENCH, DEMO} <= names
-    for path in sorted(STATIC.iterdir()) + [DRIVERS / "explorer" / "data.py", DRIVERS / "explorer" / "server.py", DRIVERS / "explorer" / "cli.py"]:
+    for path in sorted(STATIC.iterdir()) + [DRIVERS / "explorer" / "data.py", DRIVERS / "explorer" / "server.py", DRIVERS / "explorer" / "cli.py",
+                                            DRIVERS / "explorer" / "raw_download.py"]:
         text = path.read_text()
         quoted = [n for n in names if re.search(r"[\"'`]" + re.escape(n) + r"[\"'`]", text)]
         coded = [n for n in names if re.search(r"[\d_]", n) and re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", text)]
@@ -949,10 +967,24 @@ def made_up(payload, how):
                        "cut_probe": probe if how == "probe_failed" else None,
                        "cache_flush": {"flush_seconds": 0.5, "status": 200, "first_request_cached_tokens": 0, "started_at": 1.0},
                        "episode_ended_at": 2.0}
+    elif how == "closes_released_only":
+        # the shape of an episode whose orders closed while the agent's turns called no tool: no answer carries an execution or a
+        # close, the released events alone hold them, the agent asked for no comparison and never called finish, and the
+        # episode ran to the time limit
+        assert any(x["event"] == "work_order_closed" for x in e["events"]), "the fixture closed no order, so the case would prove nothing"
+        for c in calls:
+            c["notifications"] = [n for n in c.get("notifications") or [] if n.get("event") not in ("work_order_executed", "work_order_closed")]
+            if c["tool"] == "verify_outcome":  # a comparison that came back without a status, so the summary names none
+                c["answer"] = {k: v for k, v in c["answer"].items() if k != "status"}
+        assert calls[-1]["tool"] == "finish" and sum(c["tool"] == "finish" for c in calls) == 1, [c["tool"] for c in calls]
+        e["calls"] = calls[:-1]
+        e["events"] = [x for x in e["events"] if x["event"] not in ("finish", "end")] + [dict((end or [{}])[0], event="end", reason="horizon")]
     elif how in ("max_steps", "horizon", "budget"):
         k = find("verify_outcome")
         e["calls"] = calls[:k]
         e["events"] = [x for x in e["events"] if x["event"] not in ("finish", "work_order_closed", "end")] + [dict((end or [{}])[0], event="end", reason=how)]
+        if "order_events" in e:  # the closes of the released record go with the released events
+            e["order_events"] = [o for o in e["order_events"] if o["event"] != "work_order_closed"]
     return d
 
 
@@ -973,10 +1005,18 @@ def facts(payload):
                      if c["tool"] in mcp_metrics.order_tools() and not c.get("refused")})
     check = [c for c in calls if c["tool"] == "verify_outcome" and (c.get("answer") or {}).get("status")]
     end = [x for x in e.get("events") or [] if x["event"] == "end"]
+    # the cycle each order closed: the released events first, the notifications of the answers where those hold none
+    ids = {(c["answer"].get("result") or {}).get("work_order", {}).get("id") or (c["answer"].get("result") or {}).get("work_order", {}).get("wonum")
+           for c in calls if isinstance(c.get("answer"), dict) and isinstance(c["answer"].get("result"), dict) and c["answer"]["result"].get("work_order")} - {None}
+    closed = {}
+    for x in [*({"id": o.get("id"), "t": o.get("t_start")} for o in e.get("events") or [] if o["event"] == "work_order_closed"),
+              *({"id": n["id"], "t": n["t"]} for c in calls for n in c.get("notifications") or [] if n.get("event") == "work_order_closed")]:
+        closed.setdefault(x["id"], x["t"])
     return {"top": bad(ranks[-1]["answer"]["candidates"][0]["combination"]) if ranks else None,
             "named": bad(decide["args"]) if decide and decide["tool"] == "submit_diagnosis" else None,
             "declared": bool(decide) and decide["tool"] == "declare_insufficient_evidence", "deviated": bool(decide) and decide.get("follow") == "deviated",
             "orders": orders, "check": check[-1]["answer"] if check else None, "end": end[-1].get("reason") if end else None,
+            "done": max(closed[i] for i in ids) if ids and ids <= set(closed) else None, "finished": any(c["tool"] == "finish" for c in calls),
             "clock": rules.get("clock_mode") or "declared", "durations": rules.get("durations") or {},
             "run": next(r for r in payload["runs"] if r["folder"] == e["run"])}
 
@@ -992,7 +1032,7 @@ def test_plain_sentences_are_true_for_every_episode(played, serve, tmp_path):
         url = "http://%s:%d" % address + page_path(episode)
         payloads[name] = json.loads(get(address, page_path(episode) + "data/data.json")[1])
         cases[name] = {"url": url, "data": None}
-    for how in ("matched", "not_matched", "declared", "no_repair", "max_steps", "horizon", "budget", "generation_time", "instant", "model_agent", "all_listed",
+    for how in ("matched", "not_matched", "declared", "no_repair", "max_steps", "horizon", "budget", "closes_released_only", "generation_time", "instant", "model_agent", "all_listed",
                 "no_call", "thinking", "wall_cut", "priced_no_durations", "prices_no_budget", "free_no_budget",
                 "older_ranking", "probe_failed", "cut_no_probe", "flush_no_cut", "no_call_after_reads"):
         name = f"made-up from bench_priced: {how}"
@@ -1038,6 +1078,14 @@ def test_plain_sentences_are_true_for_every_episode(played, serve, tmp_path):
         # the end: a limit is named exactly when the episode ended by one
         limits = {"max_steps": "stopped at the step limit", "horizon": "stopped at the time limit", "budget": "ran out of budget", "failure": "stopped by a failure"}
         assert [t for t in chips if t in limits.values()] == ([limits[f["end"]]] if f["end"] in limits else []), (name, chips)
+        # an end is no verdict, which the verifier alone gives, so its label is drawn neutral
+        assert all(cls == "f-end" for cls, t in page["summary"]["chips"] if t in limits.values()), (name, page["summary"]["chips"])
+        if f["end"] == "horizon":
+            assert ("did not call finish" in s) == (not f["finished"]) and "before the agent finished" not in s, (name, s)
+        # the repair: done in the cycle of the last close, read from the released events as from the answers
+        if f["orders"] and c is None:
+            assert (f"The repair was done in cycle {f['done']}," in s) == (f["done"] is not None), (name, s, f["done"])
+            assert ("was not done by the end" in s) == (f["done"] is None and "do not say when" not in s), (name, s)
         # the line for causes a ranking leaves out: the count and the summed chance of its own more_candidates, and none
         # where it leaves none out or does not say
         ranked = {r["n"]: r for r in payloads[name]["episode"]["rankings"]}
@@ -1551,7 +1599,7 @@ with sync_playwright() as p:
         def route(to):
             pg.evaluate("(h) => { location.hash = h; }", to); pg.wait_for_function("(h) => location.hash === h", arg=to); pg.wait_for_timeout(300)
         pg.goto(url + f"#/ep/{folder}/{episode}/decision/1"); pg.wait_for_selector(".ovb-step"); pg.wait_for_timeout(300)
-        row = {"facts": pg.inner_text(".ep-head .facts"), "player": pg.evaluate("() => playerWords(ep())"), "decision": pg.inner_text("#app")}
+        row = {"facts": pg.inner_text(".ep-head .facts"), "ids": pg.inner_text(".ep-head .ep-ids"), "player": pg.evaluate("() => playerWords(ep())"), "decision": pg.inner_text("#app")}
         route(f"#/run/{folder}")
         row["title"] = pg.evaluate("() => (document.querySelector('h1.page-title') || {}).textContent || null")
         row["links"] = pg.evaluate("() => [...document.querySelectorAll('#app a[href^=\"#/ep/\"]')].map((a) => decodeURIComponent(a.getAttribute('href')))")
@@ -1595,7 +1643,9 @@ def test_the_page_of_a_renamed_run_folder_keeps_the_facts_of_its_run(played, ser
     assert not result["errors"], result["errors"]
     for folder in folders:
         page = result["pages"][folder]
-        assert f"agent {run.get('agent_label') or run['agent']}" in page["facts"] and f"setting {run['config_name']}" in page["facts"], (folder, page["facts"])
+        setting = run["config_name"].replace("_", " ")
+        assert f"setting {setting[0].upper()}{setting[1:]}" in page["facts"], (folder, page["facts"])
+        assert f"run folder {folder}" in page["ids"] and f"agent {run.get('agent_label') or run['agent']}" in page["ids"] and f"setting {run['config_name']}" in page["ids"], (folder, page["ids"])
         assert "undefined" not in page["facts"] + page["player"] and "has no CausalDiagnosis MCP" not in page["decision"], (folder, page["facts"], page["player"])
         assert page["title"] == run["label"] and page["links"] and all(h.startswith(f"#/ep/{folder}/") for h in page["links"]), (folder, page["title"], page["links"])
         assert page["here"] == {f: int(f == folder) for f in folders}, (folder, page["here"])
@@ -1612,3 +1662,763 @@ def test_the_wall_clock_rows_hold_one_with_the_seconds_left_out_for_outside_call
     assert with_mcp["outside_seconds"] > 0 and "outside_seconds" not in bare
     assert data.clock_of(episodes["bench_real_time"])["outside_seconds"] == with_mcp["outside_seconds"]
     assert data.clock_of(episodes["bench_real_time_bare"])["outside_seconds"] is None
+
+
+# ----- the released record: closes, cycles and the components of orders -----
+def test_the_released_events_give_the_closes_the_cycles_and_the_order_components(played, played_no_call, tmp_path):
+    """Every execution and close of a work order that an episode released stands in order_events, also where no answer carries its
+    notification, as when the closes land on turns without a tool; every stepped call and every turn without a tool takes the
+    cycle its released step event ran at; every call of an order tool is of the kind orders and names the component of its
+    released event, whatever surface served it. The control copy strips every execution and close from the answers, and the
+    released record still gives them all."""
+    _, episodes, _ = played
+    surfaces = set()
+    for name, episode in [*episodes.items(), ("bench_no_call", played_no_call)]:
+        events = json.loads((episode / "released.json").read_text()).get("events") or []
+        by_step = {}
+        for x in events:
+            if x.get("step") is not None:
+                by_step.setdefault(x["step"], []).append(x)
+        e = build(episode, tmp_path / name)["episode"]
+        assert [(o["event"], o["id"], o["t"]) for o in e["order_events"]] == [
+            (x["event"], x.get("id"), x.get("t_start")) for x in events if x.get("event") in data.ORDER_EVENTS], name
+        for c in e["calls"]:
+            if c["stepped"] and by_step.get(c["env_step"]):
+                assert c["cycle"] == min(x["t_start"] for x in by_step[c["env_step"]]), (name, c["n"], c["cycle"])
+            assert (c["kind"] == "orders") == (c["tool"] in mcp_metrics.order_tools()), (name, c["n"], c["tool"], c["kind"])
+            if c["kind"] == "orders" and not c.get("refused"):
+                created = [x for x in by_step.get(c["env_step"], []) if x["event"] == "work_order_created"]
+                assert created and c["component"] == created[0]["component"], (name, c["n"])
+                surfaces.add(c["tool"])
+        for x in e["idle_steps"]:
+            if by_step.get(x["env_step"]):
+                assert x["time"] == min(y["t_start"] for y in by_step[x["env_step"]]), (name, x)
+    assert len(surfaces) >= 2, surfaces  # the order tool of the rig and one of AssetOpsBench's servers were both read
+    source = episodes["bench_priced"]
+    copy = tmp_path / "stripped" / source.parent.name
+    shutil.copytree(source.parent, copy)
+    folder = copy / source.name
+    rows = json.loads((folder / "trajectory.json").read_text())
+    stripped = 0
+    for row in rows:
+        answer = data.parse_answer(row.get("response"))
+        if isinstance(answer, dict) and isinstance(answer.get("notifications"), list):
+            kept = [n for n in answer["notifications"] if n.get("event") not in data.ORDER_EVENTS]
+            stripped += len(answer["notifications"]) - len(kept)
+            row["response"] = json.dumps(dict(answer, notifications=kept))
+    (folder / "trajectory.json").write_text(json.dumps(rows))
+    e = build(folder, tmp_path / "stripped_out")["episode"]
+    closes = {o["id"] for o in e["order_events"] if o["event"] == "work_order_closed"}
+    created = {(c["answer"].get("result") or {}).get("work_order", {}).get("id") for c in e["calls"] if c["kind"] == "orders" and not c.get("refused")}
+    assert stripped and created and created <= closes, (stripped, created, closes)
+    assert not any(n.get("event") in data.ORDER_EVENTS for c in e["calls"] for n in c.get("notifications") or []), "the copy kept a notification"
+
+
+def test_an_order_named_by_its_child_asset_follows_the_plan_by_its_booked_component():
+    """An order of AssetOpsBench's servers names a child asset and no component, so its mark reads the component the engine booked
+    for it (the field component that episode_calls takes from the released event): a run of such orders equal to the plan of the
+    first branch followed the advice and one off the plan after a step went against it, as mcp_metrics.plan_followed says for
+    the same components. The names are made up."""
+    order = next((t for t in sorted(mcp_metrics.order_tools()) if t != mcp_metrics.ORDER_ACTION), None)
+    assert order, "no tool surface binds a tool of its own to the order action, so the test would prove nothing"
+    rank = {"candidates": [{"combination": {"a": 1, "b": 0}}], "branches": [{"repair_plan": {"steps": [{"component": "a"}, {"component": "b"}]}}]}
+
+    def call(n, tool, args, kind, component=None, stepped=True, answer=None):
+        return {"n": n, "tool": tool, "args": args, "kind": kind, "stepped": stepped, "price": 1, "answer": answer or {}, "error": None,
+                "refused": None} | ({"component": component} if component else {})
+    calls = [call(1, mcp_metrics.RANK, {}, "advice", stepped=False, answer=rank),
+             call(2, order, {"asset_num": "made_up_a"}, "orders", "a"),
+             call(3, order, {"asset_num": "made_up_b"}, "orders", "b"),
+             call(4, "wait_for_notification", {}, "time"),
+             call(5, order, {"asset_num": "made_up_a"}, "orders", "a")]
+    data.follow_marks(calls, {"components": ["a", "b"]})
+    assert {c["n"]: c["follow"] for c in calls} == {1: None, 2: "followed", 3: "followed", 4: "no advice", 5: "deviated"}
+    assert mcp_metrics.plan_followed({"a", "b"}, rank) is True and mcp_metrics.plan_followed({"a"}, rank) is False
+
+
+# ----- the default view, the Steps tab and the header -----
+STEPS_SCRIPT = r'''
+import json, re, sys
+from playwright.sync_api import sync_playwright
+cases = json.loads(open(sys.argv[1]).read())
+TUPLE = re.compile(r"\(\d+(?:, \d+)+\)\s+\d\.\d+")
+CARD = "(i) => { const c = document.querySelectorAll('.cards .card')[i]; return c ? c : null; }"
+out, errors = {}, []
+with sync_playwright() as p:
+    try:
+        b = p.chromium.launch()
+    except Exception:  # the browser this playwright bundles is not installed: the Chrome of the machine
+        b = p.chromium.launch(channel="chrome")
+    for name, case in cases.items():
+        pg = b.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+        pg.on("pageerror", lambda e: errors.append(f"{name}: {e}"))
+        state = lambda: pg.evaluate("() => [location.hash, document.querySelector('.step-title').textContent, document.querySelector('[role=tab][aria-selected=true]').id]")
+        go = lambda h: (pg.evaluate("(h) => { location.hash = h; }", h), pg.wait_for_timeout(120))
+        pg.goto(case["url"]); pg.wait_for_selector(".step-title"); pg.wait_for_timeout(300)
+        run, ep = pg.evaluate("() => [ep().run, ep().id]")
+        row = {"hashless": state(), "tabs": pg.evaluate("() => [...document.querySelectorAll('[role=tab]')].map((t) => t.id)")}
+        # the short deep link on load, the arrow keys and a change of the address, on the default tab
+        pg.goto(case["url"] + "#step-2"); pg.wait_for_selector(".step-title"); pg.wait_for_timeout(300)
+        if case.get("hidden"):
+            pg.click("#hidden-toggle"); pg.wait_for_function("() => document.body.classList.contains('show-hidden')"); pg.wait_for_timeout(300)
+        row["load"] = state()
+        pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(150); row["right"] = state()
+        go("#step-1"); pg.wait_for_timeout(150); row["hashchange"] = state()
+        row["badge"] = pg.evaluate("() => { const v = document.querySelector('.tl-top .vbadge'); return [v.textContent, !!v.closest('.hidden-side')]; }")
+        row["head"] = pg.evaluate("() => ({ title: document.querySelector('.ep-title').textContent, facts: document.querySelector('.ep-head .facts').textContent, ids: document.querySelector('.ep-ids').textContent })")
+        row["shown_hidden"] = pg.evaluate("() => [...document.querySelectorAll('#app .hidden-side')].filter((e) => e.getClientRects().length > 0).length")
+        # the record panel saves the records of the step it shows
+        with pg.expect_download() as d:
+            pg.click("#raw-inspector .insp-dl")
+        row["panel_download"] = [d.value.suggested_filename, json.loads(open(d.value.path()).read())]
+        n = pg.evaluate("() => ep().calls.length")
+        default, cards = {}, {}
+        for k in range(1, n + 1):
+            go(f"#step-{k}")
+            default[k] = pg.evaluate("""() => { const cs = document.querySelectorAll('.cards .card'), knew = cs[0], did = cs[2], got = cs[3];
+              return { title: document.querySelector('.step-title').textContent,
+                       bar: (knew.querySelector('.tb-bar') || { getAttribute: () => null }).getAttribute('aria-label'),
+                       badge: (did.querySelector('.badge') || {}).textContent || null,
+                       cells: [...got.querySelectorAll('.st-table tbody tr:first-child td')].map((td) => td.textContent),
+                       text: got.textContent }; }""")
+            default[k]["tuple"] = bool(TUPLE.search(default[k]["text"]))
+            del default[k]["text"]
+        row["default"] = default
+        # the Steps tab, the fifth, by its own route
+        go(f"#/ep/{run}/{ep}/steps/2"); pg.wait_for_selector(".st-card")
+        row["steps_load"] = state()
+        pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(150); row["steps_right"] = state()
+        row["list"] = pg.evaluate("() => [...document.querySelectorAll('.st-phase')].map((s) => [s.querySelector('h3').firstChild.textContent, [...s.querySelectorAll('.st-item')].map((a) => [+a.querySelector('.st-n').textContent, !!a.querySelector('.st-dev'), a.querySelector('.st-cyc').textContent])])")
+        for k in range(1, n + 1):
+            go(f"#/ep/{run}/{ep}/steps/{k}")
+            t = pg.evaluate("() => document.querySelector('.st-card').textContent")
+            cards[k] = bool(TUPLE.search(t))
+        row["cards_tuple"] = cards
+        # at the last step the current item stands inside the visible box of the list
+        row["in_view"] = pg.evaluate("() => { const l = document.querySelector('.st-list'), c = l.querySelector('.st-item[aria-current]'); const a = l.getBoundingClientRect(), b = c.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; }")
+        go(f"#/ep/{run}/{ep}/steps/1")
+        pg.click(".st-card .face-seg button:has-text('Raw')"); pg.wait_for_timeout(150)
+        row["raw"] = pg.evaluate("() => document.querySelectorAll('.st-card .raw-face .rawrec').length")
+        pg.click(".st-card .face-seg button:has-text('Plain')"); pg.wait_for_timeout(150)
+        with pg.expect_download() as d:
+            pg.click(".st-actions button:has-text('Download')")
+        row["download"] = [d.value.suggested_filename, json.loads(open(d.value.path()).read())]
+        out[name] = row
+        pg.close()
+    b.close()
+print(json.dumps({"pages": out, "errors": errors}))
+'''
+
+
+def expected_phases(e):
+    """The phase of every step by the rule of the page (stepPhases of app.js): look up before the first step that reads recorded
+    cycles, asks the CausalDiagnosis MCP, decides or orders, diagnose up to the diagnosis or the declaration, repair from the step
+    after it, or from the first work order where that comes first, up to the last work order, verify after it."""
+    ok = lambda c: not c.get("refused") and not c.get("error")  # noqa: E731
+    first = next((c["n"] for c in e["calls"] if readings_served(c) or c.get("served_obs") or c["kind"] in ("advice", "decide", "orders")), None)
+    decided = next((c["n"] for c in e["calls"] if ok(c) and c["tool"] in ("submit_diagnosis", "declare_insufficient_evidence")), None)
+    orders = [c["n"] for c in e["calls"] if c["kind"] == "orders" and ok(c)]
+    repair_from = (decided + 1 if decided is not None and decided < orders[0] else orders[0]) if orders else None
+    return {c["n"]: "Look up" if first is None or c["n"] < first else "Diagnose" if repair_from is None or c["n"] < repair_from
+            else "Repair" if c["n"] <= orders[-1] else "Verify" for c in e["calls"]}
+
+
+def test_the_default_view_holds_the_step_panel_and_the_steps_tab_moves_by_step(played, serve, tmp_path):
+    """The page keeps its layout, with What the agent knew and did as the first tab and the default and Steps as the fifth tab.
+    #step-N opens step N on load and on a change of the address, the arrow keys move by one step, the step
+    header names the step in words with its phase and the cycle it ran at, the card of what the agent knew draws the thinking bar
+    on every step that charged thinking, the card of what it did marks a step that followed or went against the advice, the card
+    of what came back reads a ranking as a table by part with no raw tuple, the verdict badge beside the summary shows the
+    verifier's verdict only with the ground truth shown, and the record panel saves the records of the step it shows. The Steps
+    tab lists every step once in order under the phases of the rule, with the cycle each step ran at and a mark exactly on the
+    steps that went against the advice, keeps the current step in view, and its Raw face and Download give the step's records. An
+    exported page works the same, and the header names the seed, the player and the setting in words and keeps the folders and ids
+    on a line of their own."""
+    python = browser_python()
+    if python is None:
+        pytest.skip("needs playwright with a browser, in this interpreter or the one EXPLORER_BROWSER_PYTHON names")
+    runs, episodes, _ = played
+    public, people = serve(runs, hidden=False), serve(runs, hidden=True)
+    names = ["bench_priced", "bench_aob_base", TOKEN_PLAY[0], CAUSAL_PLAY[0]]
+    cases = {name: {"url": "http://%s:%d" % public + page_path(episodes[name])} for name in names}
+    cases["people"] = {"url": "http://%s:%d" % people + page_path(episodes["bench_priced"]), "hidden": True}
+    cases["exported"] = {"url": cli.export(episodes["bench_priced"], tmp_path / "page.html").as_uri()}
+    (tmp_path / "cases.json").write_text(json.dumps(cases))
+    script = tmp_path / "steps.py"
+    script.write_text(STEPS_SCRIPT)
+    done = subprocess.run([python, str(script), str(tmp_path / "cases.json")], capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert not result["errors"], result["errors"]
+    source = {**{n: episodes[n] for n in names}, "people": episodes["bench_priced"], "exported": episodes["bench_priced"]}
+    follow_words = {"followed": "followed the advice", "deviated": "went against the advice"}
+    for name, page in result["pages"].items():
+        episode = source[name]
+        e = build(episode, tmp_path / f"data_{name}")["episode"]
+        n = len(e["calls"])
+        run = json.loads((episode.parent / "run.json").read_text())
+        route = f"#/ep/{episode.parent.name}/{episode.name}"
+        assert page["tabs"] == ["tab-decision", "tab-graph", "tab-readings", "tab-raw", "tab-steps"], (name, page["tabs"])
+        assert page["hashless"][0] == f"{route}/reasoning/1" and page["hashless"][2] == "tab-decision", (name, page["hashless"])
+        assert page["load"][0] == "#step-2" and f"Step 2 of {n}" in page["load"][1] and page["load"][2] == "tab-decision", (name, page["load"])
+        assert page["right"][0] == f"{route}/decision/3" and f"Step 3 of {n}" in page["right"][1], (name, page["right"])
+        assert page["hashchange"][0] == "#step-1" and f"Step 1 of {n}" in page["hashchange"][1] and page["hashchange"][2] == "tab-decision", (name, page["hashchange"])
+        phases = expected_phases(e)
+        for c in e["calls"]:
+            step = page["default"][str(c["n"])]
+            assert f"{phases[c['n']].lower()}, cycle {c['cycle']}" in step["title"] and not step["tuple"], (name, c["n"], step["title"])
+            thinks = e["rules"].get("clock_mode") in ("generation_time", "generated_tokens") and c["think_seconds"] is not None
+            assert (step["bar"] is not None) == thinks, (name, c["n"], step["bar"])
+            if thinks:
+                assert f"make {plural(c['think_cycles'], 'cycle')}" in step["bar"], (name, c["n"], step["bar"])
+                per = e["think_seconds_per_cycle"]
+                assert c["think_seconds"] + c["think_carried_in"] == pytest.approx(c["think_cycles"] * per + c["think_carried_out"]), (name, c["n"])
+            if c["kind"] != "advice" and c.get("follow") in follow_words:
+                assert step["badge"] == follow_words[c["follow"]], (name, c["n"], step["badge"])
+            if c["tool"] == mcp_metrics.RANK and isinstance(c["answer"].get("candidates"), list) and c["answer"]["candidates"]:
+                top = c["answer"]["candidates"][0]
+                assert step["cells"] and step["cells"][-1].endswith("%"), (name, c["n"], step)
+                assert step["cells"][:-1] == [str(top["combination"][k]) + (" faulty" if top["combination"][k] != e["rules"]["healthy"][k] else "")
+                                              for k in e["rules"]["components"]], (name, c["n"], step["cells"])
+        filename, record = page["panel_download"]
+        trajectory = json.loads((episode / "trajectory.json").read_text())
+        assert filename == f"{episode.parent.name}__{episode.name}__step-1.json" and record["step"] == 1, (name, filename)
+        assert record["trajectory.json"]["tool"] == trajectory[0]["tool"] and record["trajectory.json"]["tool_args"] == trajectory[0]["tool_args"], name
+        assert page["steps_load"][0] == f"{route}/steps/2" and page["steps_load"][2] == "tab-steps", (name, page["steps_load"])
+        assert page["steps_right"][0] == f"{route}/steps/3" and f"Step 3 of {n}" in page["steps_right"][1], (name, page["steps_right"])
+        listed = [(phase, k) for phase, items in page["list"] for k, _dev, _cyc in items]
+        assert [k for _p, k in listed] == list(range(1, n + 1)) and all(phases[k] == phase for phase, k in listed), (name, listed, phases)
+        marks = {k: dev for _p, items in page["list"] for k, dev, _cyc in items}
+        assert marks == {c["n"]: c["follow"] == "deviated" for c in e["calls"]}, (name, marks)
+        cycles = {k: cyc for _p, items in page["list"] for k, _dev, cyc in items}
+        assert cycles == {c["n"]: f"cycle {c['cycle']}" for c in e["calls"]}, (name, cycles)
+        assert not any(page["cards_tuple"].values()) and page["raw"] >= 1 and page["in_view"], (name, page["raw"], page["in_view"])
+        filename, record = page["download"]
+        assert filename == f"{episode.parent.name}__{episode.name}__step-1.json" and record["trajectory.json"]["tool"] == trajectory[0]["tool"], (name, filename)
+        if name == "people":
+            verdict = json.loads((episode / "hidden" / "verdict.json").read_text())
+            want = "passed" if verdict["pass"] else f"failed, {str(verdict['failure_class']).replace('_', ' ')}"
+            assert page["badge"] == [f"verifier: {want}", True], (name, page["badge"])
+        else:
+            assert page["badge"] == ["verdict: ground truth hidden", False] and page["shown_hidden"] == 0, (name, page["badge"])
+        head = page["head"]
+        setting = run["config_name"].replace("_", " ")
+        assert head["title"].startswith(f"Seed {e['seed']}") and f"setting {setting[0].upper()}{setting[1:]}" in head["facts"], (name, head)
+        assert run["config_name"] not in head["facts"] or "_" not in run["config_name"], (name, head["facts"])
+        assert all(x in head["ids"] for x in (f"run folder {episode.parent.name}", f"episode folder {episode.name}", f"clock mode {e['rules']['clock_mode']}")), (name, head["ids"])
+
+
+# ----- the raw download: every file of the episode folder in full, and one file as it lies on disk -----
+def fetch(address, path, method="GET"):
+    """(status, headers, body) of a request with the path sent as written."""
+    conn = http.client.HTTPConnection(*address, timeout=60)
+    conn.request(method, path)
+    resp = conn.getresponse()
+    body, headers = resp.read(), dict(resp.getheaders())
+    conn.close()
+    return resp.status, headers, body
+
+
+def folder_files(episode):
+    """{path relative to the episode folder: file} of every regular file below it, by a walk of this test's own."""
+    return {p.relative_to(episode).as_posix(): p for p in sorted(Path(episode).rglob("*")) if p.is_file() and not p.is_symlink()}
+
+
+def never_read(relative):
+    """Whether a file of an episode folder is one that no route reads, with the hidden option or without: the private launch file, a
+    lock file, a launcher, bytecode, and any name that starts with a dot. The rule is written out here, apart from raw_download."""
+    parts = relative.split("/")
+    return (parts[-1] == "launch_private.json" or parts[-1].endswith((".lock", "_server.py")) or "__pycache__" in parts
+            or any(part.startswith(".") for part in parts))
+
+
+def expected_files(episode, hidden):
+    """The files that the download of an episode must carry: with the hidden option every file that is read at all, without it the
+    files the page shows."""
+    shown = set(data.PUBLIC_EPISODE_FILES) | {f"{episode.parent.name}-{episode.name}.json"}
+    return {rel: path for rel, path in folder_files(episode).items() if not never_read(rel) and (hidden or rel in shown)}
+
+
+def value_on_disk(path, shorten_for=None):
+    """What the download must hold for a file, read from the bytes of the file: its JSON, the parsed lines of a .jsonl file, or its
+    text, a .gz file as the file it holds. With a run folder as shorten_for, the machine paths of the text are shortened first."""
+    raw, name = path.read_bytes(), path.name
+    if name.endswith(".gz"):
+        raw, name = gzip.decompress(raw), name[:-3]
+    text = raw.decode("utf-8")
+    if shorten_for is not None:
+        text = data.shorten_paths(text, shorten_for)
+    if name.endswith(".json"):
+        return json.loads(text)
+    if name.endswith(".jsonl"):
+        return [json.loads(line) for line in text.split("\n") if line.strip()]
+    return text
+
+
+def test_the_download_holds_every_file_of_the_folder_that_a_route_may_send(played, serve):
+    """download.json is the episode folder in one JSON file: every file that no route refuses, each as its JSON, its parsed lines or
+    its text, in the order of the sorted paths. Without the hidden option it holds the files the page shows and not a byte of the
+    hidden side; with it, every other file of the folder as well, but never a launcher, a lock file or the private launch file. The
+    expectation is read from the folder by a walk of the test's own, and every fixture holds files of each class."""
+    runs, episodes, _ = played
+    addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
+    carried_public, carried_hidden, omitted = set(), set(), set()
+    for name, episode in episodes.items():
+        disk = folder_files(episode)
+        assert {"launch_private.json", "hidden/log.json"} <= set(disk) and any(n.endswith(".lock") for n in disk) \
+            and any(n.endswith("_server.py") for n in disk), f"{name}: the folder lacks a class of file, so the test would prove nothing"
+        for hidden, address in addresses.items():
+            status, headers, body = fetch(address, page_path(episode) + "download.json")
+            assert status == 200 and headers["Content-Type"] == "application/json", (name, hidden, status)
+            assert headers["Content-Disposition"].startswith(f'attachment; filename="{episode.parent.name}__{episode.name}.json"'), headers
+            bundle = json.loads(body)
+            assert list(bundle) == ["run", "episode", "files"] and (bundle["run"], bundle["episode"]) == (episode.parent.name, episode.name)
+            want = expected_files(episode, hidden)
+            assert list(bundle["files"]) == sorted(want), (name, hidden, sorted(set(bundle["files"]) ^ set(want)))
+            for rel, path in want.items():
+                assert bundle["files"][rel] == value_on_disk(path), (name, hidden, rel)
+            if hidden:
+                carried_hidden |= set(want)
+            else:
+                carried_public |= set(want)
+                omitted |= set(disk) - set(want)
+                secrets = hidden_values(episode)
+                assert secrets, f"{name}: the hidden side holds no distinctive value, so the test would prove nothing"
+                texts = [body.decode(), "\n".join(map(str, leaves(bundle["files"])))]
+                leaked = [v for v in secrets if any(shows(v, text) for text in texts)]
+                assert not leaked, (name, sorted(map(str, leaked))[:5])
+    # the three files of DECLARED_PUBLIC go to every download, the folder hidden/ to the hidden option alone
+    hidden_only = {"hidden/verdict.json", "hidden/log.json"}
+    assert set(DECLARED_PUBLIC) <= carried_public and hidden_only <= carried_hidden and hidden_only <= omitted, \
+        (sorted(set(DECLARED_PUBLIC) - carried_public), sorted(hidden_only - carried_hidden), sorted(hidden_only - omitted))
+
+
+def test_the_three_files_that_the_public_side_lists_hold_no_value_of_the_hidden_side(played):
+    """trace.jsonl, the raw answers of the CausalDiagnosis MCP and aob_documents.json stand on the public list, so a value of the hidden
+    side that stands in one of them is a leak, and hidden_values does not count them as public text. None of them holds one in the
+    fixtures, and the fixtures play every one of them."""
+    _, episodes, _ = played
+    assert set(DECLARED_PUBLIC) <= data.PUBLIC_EPISODE_FILES
+    seen = set()
+    for name, episode in episodes.items():
+        secrets = hidden_values(episode)
+        for fname in DECLARED_PUBLIC:
+            if (episode / fname).exists():
+                seen.add(fname)
+                text = json.dumps(value_on_disk(episode / fname))
+                leaked = [v for v in secrets if shows(v, text)]
+                assert not leaked, (name, fname, sorted(map(str, leaked))[:5])
+    assert seen == set(DECLARED_PUBLIC), seen
+
+
+def test_the_public_download_carries_the_three_files_and_nothing_under_hidden_or_attempt1(played, serve, tmp_path):
+    """Without the hidden option the page lists trace.jsonl, the raw answers (as their decompressed lines, with the name of the gzip
+    file that Download saves) and aob_documents.json, and the download carries the three, while nothing under hidden/ or under
+    attempt1/, the set-aside attempt with its own hidden/, is listed, downloaded or sent. With the option the download holds both
+    folders but never a launcher or the private launch file inside them. The folder is a copy of a played episode with the
+    documents of the AOB fixture and a made-up attempt1/."""
+    runs, episodes, _ = played
+    source = episodes["bench_priced"]
+    copy = tmp_path / "runs" / source.parent.name
+    shutil.copytree(source.parent, copy)
+    folder = copy / source.name
+    shutil.copy(episodes["bench_aob_base"] / "aob_documents.json", folder / "aob_documents.json")
+    (folder / "attempt1" / "hidden").mkdir(parents=True)
+    for rel in ("trace.jsonl", "aob_documents.json", "trajectory.json", "hidden/log.json", "hidden/verdict.json", "launch_private.json"):
+        shutil.copy(folder / rel, folder / "attempt1" / rel)
+    (folder / "attempt1" / "task_server.py").write_text("made up\n")
+    public, people = serve(tmp_path / "runs", hidden=False), serve(tmp_path / "runs", hidden=True)
+    route = page_path(folder)
+    three = {"trace.jsonl", transcript.RAW_NAME, "aob_documents.json"}
+    files = json.loads(fetch(public, route + "download.json")[2])["files"]
+    assert three <= set(files) and not [rel for rel in files if rel.startswith(("hidden/", "attempt1/"))], sorted(files)
+    for rel in three:
+        assert files[rel] == value_on_disk(folder / rel), rel
+        status, _, body = fetch(public, route + "download/ep/" + rel)
+        assert status == 200 and body == (folder / rel).read_bytes(), rel
+    for rel in ("hidden/log.json", "attempt1/trace.jsonl", "attempt1/aob_documents.json", "attempt1/trajectory.json", "attempt1/hidden/log.json"):
+        assert fetch(public, route + "download/ep/" + rel)[0] == 404, rel
+    carried = json.loads(fetch(people, route + "download.json")[2])["files"]
+    assert {"hidden/log.json", "attempt1/hidden/log.json", "attempt1/hidden/verdict.json", "attempt1/trace.jsonl", "attempt1/aob_documents.json",
+            "attempt1/trajectory.json"} <= set(carried), sorted(carried)
+    assert not {"attempt1/launch_private.json", "attempt1/task_server.py", "launch_private.json"} & set(carried), sorted(carried)
+    # the page lists the three, the raw answers as lines beside the file they come from, and nothing of the two folders
+    payload = json.loads(fetch(public, route + "data/data.json")[2])
+    rows = {f["name"]: f for f in payload["episode"]["files"]["ep"]}
+    assert {"trace.jsonl", "aob_documents.json", "raw_answers.jsonl"} <= set(rows) and rows["raw_answers.jsonl"]["disk"] == transcript.RAW_NAME, sorted(rows)
+    assert not [name for name in rows if name.startswith(("hidden", "attempt1"))] and not any("disk" in row for name, row in rows.items() if name != "raw_answers.jsonl")
+    for name, rel in (("trace.jsonl", "trace.jsonl"), ("aob_documents.json", "aob_documents.json")):
+        shown = fetch(public, route + "data/files/ep/" + name)[2].decode()
+        assert shown == data.shorten_paths((folder / rel).read_text(), folder.parent), name
+    lines = fetch(public, route + "data/files/ep/raw_answers.jsonl")[2].decode()
+    assert lines == data.shorten_paths(gzip.decompress((folder / transcript.RAW_NAME).read_bytes()).decode(), folder.parent)
+    parsed = [json.loads(line) for line in lines.split("\n") if line.strip()]
+    assert parsed and len(parsed) == len(value_on_disk(folder / transcript.RAW_NAME))
+    assert fetch(public, route + "data/files/ep/" + transcript.RAW_NAME)[0] == 404
+    for path in (route + "data/files/ep/attempt1/trace.jsonl", route + "data/hidden_files/ep/attempt1/trace.jsonl", route + "data/files/ep/hidden/log.json"):
+        assert fetch(public, path)[0] == 404, path
+    # no value of the hidden side stands in what the public side sends of this folder
+    secrets = hidden_values(folder)
+    sent = "".join(fetch(public, route + "data/files/ep/" + name)[2].decode() for name in rows)
+    assert secrets and not [v for v in secrets if shows(v, sent)]
+
+
+def test_a_file_downloads_as_it_lies_on_disk(played, serve):
+    """download/ep/<path> and download/run/<name> send the bytes of the file in the folder, with a Content-Disposition that names it,
+    for the files the download carries and no others: a file of the hidden side, the scores and the ledger of the run only with the
+    hidden option, and a launcher, a lock file, the private launch file, the job file and the reduced copies of the page never."""
+    runs, episodes, _ = played
+    addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
+    for name, episode in episodes.items():
+        run_dir, disk = episode.parent, folder_files(episode)
+        for hidden, address in addresses.items():
+            where = page_path(episode) + "download/"
+            want = expected_files(episode, hidden)
+            for rel in disk:
+                status, headers, body = fetch(address, where + "ep/" + quote(rel))
+                if rel in want:
+                    assert status == 200 and body == disk[rel].read_bytes(), (name, hidden, rel, status)
+                    assert headers["Content-Disposition"].startswith("attachment; filename="), (name, rel)
+                else:
+                    assert status == 404, (name, hidden, rel, status)
+            for fname, gated in (("run.json", False), ("summary.md", False), ("scores.csv", True), ("ledger.json", True)):
+                status, headers, body = fetch(address, where + "run/" + fname)
+                if gated and not hidden:
+                    assert status == 404, (name, fname)
+                else:
+                    assert status == 200 and body == (run_dir / fname).read_bytes(), (name, hidden, fname, status)
+            assert (run_dir / "job.json").exists(), name
+            for route in ("run/job.json", "run/scores.public.csv", "run/ledger.public.json", "run/seed000000", "ep/hidden", "ep/nothing.json", "other/run.json"):
+                assert fetch(address, where + route)[0] == 404, (name, hidden, route)
+
+
+def test_download_routes_refuse_paths_outside_the_folder_and_answer_get_and_head_alone(played, serve, tmp_path):
+    """Like the routes of the page: a path that leaves the folder, a symbolic link to a file or to a folder, a run that is a link
+    out of the runs folder and a name that starts with a dot are refused, with the hidden option and without. The download of a run
+    folder whose files are links holds none of them. HEAD answers the headers of the GET, POST and the like answer 405."""
+    runs, episodes, _ = played
+    episode = episodes["bench_priced"]
+    outside = tmp_path / "outside"
+    (outside / "folder").mkdir(parents=True)
+    (outside / "secret.txt").write_text("outside the runs folder")
+    (outside / "folder" / "inside.json").write_text('{"made_up": "outside the runs folder"}')
+    shutil.copytree(episode.parent, outside / episode.parent.name)
+    linked = tmp_path / "linked_runs"
+    shutil.copytree(episode.parent, linked / "real_run")
+    (linked / "away_run").symlink_to(outside / episode.parent.name, target_is_directory=True)
+    folder = linked / "real_run" / episode.name
+    (folder / "report.md").unlink()
+    (folder / "report.md").symlink_to(outside / "secret.txt")
+    (folder / "linked_folder").symlink_to(outside / "folder", target_is_directory=True)
+    (folder / "hidden" / "escape.json").symlink_to(outside / "secret.txt")
+    run, ep = "real_run", episode.name
+    for hidden in (False, True):
+        address = serve(linked, hidden=hidden)
+        status, headers, body = fetch(address, f"/e/{run}/{ep}/download.json")
+        bundle = json.loads(body)
+        assert status == 200 and b"outside the runs folder" not in body and "trajectory.json" in bundle["files"], (hidden, status)
+        assert not {"report.md", "linked_folder/inside.json", "hidden/escape.json"} & set(bundle["files"]), (hidden, sorted(bundle["files"]))
+        for rel in ("report.md", "linked_folder/inside.json", "hidden/escape.json"):
+            status, _, body = fetch(address, f"/e/{run}/{ep}/download/ep/{rel}")
+            assert status == 404 and b"outside" not in body, (hidden, rel)
+        for path in (f"/e/{run}/{ep}/download/ep/..%2F..%2Fjob.json", f"/e/{run}/{ep}/download/ep/../job.json",
+                     f"/e/{run}/{ep}/download/ep/%2e%2e/%2e%2e/ledger.json", f"/e/{run}/{ep}/download/run/..%2F{ep}%2Ftrajectory.json",
+                     f"/e/{run}/{ep}/download/run/%2Fetc%2Fhosts", f"/e/{run}/{ep}/download/ep//etc/hosts",
+                     f"/e/{run}/{ep}/download/ep/hidden/..%2F..%2Fledger.json", f"/e/{run}/{ep}/download/ep/.hidden",
+                     f"/e/{run}/{ep}/download/ep/hidden/.hidden", f"/e/{run}/{ep}/download/ep/", f"/e/{run}/{ep}/download/",
+                     f"/e/{run}/{ep}/download.json/x", f"/e/{run}/{ep}/download.json%2F..%2Fdata", f"/e/{run}/{ep}/download/ep",
+                     "/e/../x/download.json", "/e/.hidden/x/download.json", f"/e/away_run/{ep}/download.json",
+                     f"/e/away_run/{ep}/download/ep/trajectory.json"):
+            status, _, body = fetch(address, path)
+            assert status == 404 and b"outside" not in body, (hidden, path, status)
+        # HEAD sends the headers of the GET and no body, and no verb that writes is answered
+        for path in ("download.json", "download/ep/trajectory.json", "download/run/run.json"):
+            got = fetch(address, f"/e/{run}/{ep}/{path}")
+            head = fetch(address, f"/e/{run}/{ep}/{path}", "HEAD")
+            assert head[0] == got[0] == 200 and head[2] == b"", (hidden, path)
+            assert int(head[1]["Content-Length"]) == len(got[2]) and head[1]["Content-Disposition"] == got[1]["Content-Disposition"], (hidden, path)
+        for verb in ("POST", "PUT", "DELETE", "PATCH"):
+            assert fetch(address, f"/e/{run}/{ep}/download.json", verb)[0] == 405, (hidden, verb)
+
+
+def embedded_files(page):
+    """The files that an exported page holds inline, by the URL the page asks for them."""
+    found = re.search(r'<script type="application/json" id="explorer-data">(.*?)</script>', Path(page).read_text(), re.S)
+    return json.loads(found.group(1))
+
+
+def test_the_exported_page_holds_the_download_with_the_machine_paths_shortened(played, serve, tmp_path):
+    """The page that export writes holds download.json inline, as one string: the files that the server sends for the same episode and
+    the same hidden option, with every machine path and the machine name shortened in every file, the hidden side included, as the
+    Files tab shortens its copy of a file, while the server keeps them. No text that the page embeds holds a machine path."""
+    runs, episodes, _ = played
+    addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
+    ellipsis, kept = chr(0x2026), False
+    for name, episode in episodes.items():
+        for hidden in ((False, True) if name in ("bench_priced", "bench_causal", "bench_aob_base") else (False,)):
+            page = cli.export(episode, tmp_path / f"{name}_{hidden}.html", hidden=hidden)
+            embedded = embedded_files(page)
+            inline = embedded["download.json"]
+            assert isinstance(inline, str), name
+            served = fetch(addresses[hidden], page_path(episode) + "download.json")[2].decode()
+            kept = kept or bool(data.ABS_PATH.search(served))
+            files, sent = json.loads(inline), json.loads(served)
+            assert (files["run"], files["episode"]) == (sent["run"], sent["episode"]) and list(files["files"]) == list(sent["files"]), (name, hidden)
+            for rel, path in expected_files(episode, hidden).items():
+                assert files["files"][rel] == value_on_disk(path, episode.parent), (name, hidden, rel)
+            assert any(rel.startswith("hidden/") for rel in files["files"]) == hidden, (name, hidden)
+            carrying = {url: data.ABS_PATH.search(text).group(0) for url, text in embedded.items() if data.ABS_PATH.search(text)}
+            assert not carrying, (name, hidden, carrying)
+            hosts = [v for v in leaves_of_key(files["files"], "host") if isinstance(v, str)]
+            assert all(v == ellipsis + " (machine name left out)" for v in hosts), (name, hosts)
+    assert kept, "no download of the server holds a machine path, so the test would prove nothing"
+
+
+def leaves_of_key(value, key):
+    """Every value that a dict anywhere inside a JSON value holds under that key."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k == key:
+                yield v
+            yield from leaves_of_key(v, key)
+    elif isinstance(value, list):
+        for v in value:
+            yield from leaves_of_key(v, key)
+
+
+def test_the_value_of_a_file_in_the_download(tmp_path):
+    """The value of a file is its JSON, its parsed lines or its text, a .gz file as the file it holds. A file that does not read as
+    its name says stands as its text, so no file fails the download, and a file that is no UTF-8 text stands as base64, so no
+    file is left out. Every file here is made up."""
+    def made(name, content):
+        (tmp_path / name).write_bytes(content if isinstance(content, bytes) else content.encode())
+        return raw_download.value_of(tmp_path / name)
+    line_separator, byte_order_mark = chr(0x2028), chr(0xFEFF)
+    assert made("a.json", '{"a": [1, 2.5, "x"]}') == {"a": [1, 2.5, "x"]}
+    assert made("b.jsonl", '{"n": 1}\n\n{"n": 2}\r\n') == [{"n": 1}, {"n": 2}]
+    assert made("c.jsonl", '{"s": "one' + line_separator + 'two"}\n{"n": 2}\n') == [{"s": "one" + line_separator + "two"}, {"n": 2}]  # only a newline ends a line
+    assert made("empty.jsonl", "") == [] and made("empty.json", "") == "" and made("empty.txt", "") == ""
+    for name, text in (("cut.json", '{"a": [1, 2'), ("nan.json", '{"a": NaN}'), ("inf.json", '{"a": [1, -Infinity]}'), ("big.json", '{"a": 1e999}'),
+                       ("bom.json", byte_order_mark + "{}"), ("bad.jsonl", '{"n": 1}\n{"n": \n'), ("text.txt", "a\r\nb\r\n"), ("report.md", "# a\n")):
+        assert made(name, text) == text, name
+    assert made("d.jsonl.gz", gzip.compress(b'{"n": 1}\n') + gzip.compress(b'{"n": 2}\n')) == [{"n": 1}, {"n": 2}]  # one member per call
+    assert made("e.json.gz", gzip.compress(b'{"n": 1}')) == {"n": 1}
+    broken = b"\x1f\x8bnot a gzip file"
+    assert made("f.jsonl.gz", broken) == {"base64": base64.b64encode(broken).decode()}
+    binary = bytes(range(256))
+    assert made("g.bin", binary) == {"base64": base64.b64encode(binary).decode()}
+    assert made("h.json", b'{"a": "\xff"}') == {"base64": base64.b64encode(b'{"a": "\xff"}').decode()}
+    # the whole bundle stays valid JSON for any other reader: no NaN, no Infinity
+    folder = tmp_path / "episode"
+    folder.mkdir()
+    (folder / "nan.json").write_text('{"a": NaN}')
+    assert json.loads(raw_download.bundle_text(tmp_path, folder, True), parse_constant=lambda c: pytest.fail(c))["files"] == {"nan.json": '{"a": NaN}'}
+
+
+def test_a_shortened_download_shortens_every_file(tmp_path):
+    """With shorten, the machine paths and the machine name of every file, the hidden side included, are shortened as the Files tab
+    shortens its copy of a file, a path under the run folder to its place in the run folder and any other to its last part. Without it
+    every file stands as it lies. Every file here is made up."""
+    ellipsis = chr(0x2026)
+    run = tmp_path / "run_x"
+    folder = run / "seed000001"
+    (folder / "hidden").mkdir(parents=True)
+    text = json.dumps({"cmd": f"{run}/seed000001/x.json /opt/made_up/work/model.bin", "host": "a-machine", "n": 1})
+    (folder / "transcript.jsonl").write_text(text + "\n")
+    (folder / "trace.jsonl").write_text(text + "\n")
+    (folder / "answer.txt").write_text("at /tmp/made_up/answer.txt\n")
+    (folder / "hidden" / "s.0.stderr").write_text("at /tmp/made_up/err.log\n")
+    kept = json.loads(raw_download.bundle_text(run, folder, True))["files"]
+    short = json.loads(raw_download.bundle_text(run, folder, True, shorten=True))["files"]
+    shortened = [{"cmd": f"seed000001/x.json {ellipsis}/model.bin", "host": f"{ellipsis} (machine name left out)", "n": 1}]
+    assert kept["transcript.jsonl"] == kept["trace.jsonl"] == [json.loads(text)] and kept["answer.txt"] == "at /tmp/made_up/answer.txt\n"
+    assert kept["hidden/s.0.stderr"] == "at /tmp/made_up/err.log\n"
+    assert short["transcript.jsonl"] == short["trace.jsonl"] == shortened
+    assert short["answer.txt"] == f"at {ellipsis}/answer.txt\n" and short["hidden/s.0.stderr"] == f"at {ellipsis}/err.log\n"
+
+
+def test_the_files_of_a_download_by_class(tmp_path):
+    """The enumerator on a made-up folder: the files the page shows go to every download, every other file only with the hidden
+    option, and a link, a dot name, a launcher, a lock file, the private launch file and bytecode never, at any depth."""
+    run = tmp_path / "run_a"
+    folder = run / "seed000001"
+    for rel in ("trajectory.json", "answer.txt", "run_a-seed000001.json", "trace.jsonl", "aob_documents.json", "raw_answers.jsonl.gz", "notes/extra.json",
+                "hidden/log.json", "hidden/s.0.stderr", "hidden/.cache", ".DS_Store", "launch_private.json", "x_server.py", "hidden/y_server.py",
+                "episode.json.lock", "notes/deep/trace.jsonl.lock", "__pycache__/m.pyc", "notes/__pycache__/m.pyc", "other-seed000001.json",
+                "attempt1/trace.jsonl", "attempt1/hidden/log.json", "attempt1/launch_private.json", "attempt1/task_server.py"):
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_text("{}")
+    (folder / "link.json").symlink_to(folder / "answer.txt")
+    (folder / "linked").symlink_to(folder / "notes", target_is_directory=True)
+    for name in ("run.json", "summary.md", "scores.csv", "ledger.json", "job.json"):
+        (run / name).write_text("{}")
+    (run / "ledger_link.json").symlink_to(run / "run.json")
+    shown = ["answer.txt", "aob_documents.json", "raw_answers.jsonl.gz", "run_a-seed000001.json", "trace.jsonl", "trajectory.json"]
+    assert list(raw_download.episode_files(run, folder, False)) == shown
+    assert list(raw_download.episode_files(run, folder, True)) == sorted([*shown, "attempt1/hidden/log.json", "attempt1/trace.jsonl", "hidden/log.json",
+                                                                         "hidden/s.0.stderr", "notes/extra.json", "other-seed000001.json"])
+    assert list(raw_download.run_files(run, False)) == ["run.json", "summary.md"]
+    assert list(raw_download.run_files(run, True)) == ["ledger.json", "run.json", "scores.csv", "summary.md"]
+    assert raw_download.file_of(run, folder, "ep", "notes/extra.json", True) and raw_download.file_of(run, folder, "ep", "notes/extra.json", False) is None
+    assert raw_download.file_of(run, folder, "run", "job.json", True) is None and raw_download.file_of(run, folder, "elsewhere", "answer.txt", True) is None
+
+
+DOWNLOAD_SCRIPT = r'''
+import json, sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+case = json.loads(open(sys.argv[1]).read())
+save = Path(sys.argv[2])
+# a record that folds an array on opening, as the record panel draws it, with and without the clamp on its height
+FOLD = """() => {
+  const make = (big) => {
+    const text = JSON.stringify({ a: Array.from({ length: 12 }, (_, i) => i), b: { c: Array.from({ length: 9 }, (_, i) => ({ k: i })) } }, null, 1);
+    const starts = lineStarts(text);
+    const box = foldable(codeLines(text, starts, 0, starts.length - 1, null, null, 1, true), big);
+    document.body.append(box);
+    return box;
+  };
+  const state = (box) => ({ button: [...box.querySelectorAll('.rr-more')].map((x) => x.textContent), closed: [...box.querySelectorAll('.rr-line')].filter((x) => x._closed).length,
+                            clamped: box.querySelectorAll('.rr-fold.folded').length });
+  const out = {};
+  for (const big of [false, true]) {
+    const box = make(big), before = state(box);
+    box.querySelector('.rr-more').click();
+    out[big ? 'big' : 'small'] = [before, state(box)];
+  }
+  return out;
+}"""
+out, errors = {}, []
+with sync_playwright() as p:
+    try:
+        b = p.chromium.launch()
+    except Exception:  # the browser this playwright bundles is not installed: the Chrome of the machine
+        b = p.chromium.launch(channel="chrome")
+    for name, page in case.items():
+        pg = b.new_page(viewport={"width": 1440, "height": 900})
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(page["url"]); pg.wait_for_selector(".step-title"); pg.wait_for_timeout(300)
+        row = {"title": pg.get_attribute(".dl-raw", "title"), "in_header": pg.evaluate("() => !!document.querySelector('.ep-head .dl-raw')")}
+        row["note"] = pg.evaluate("() => { const n = document.querySelector('.ep-head .dl-note'), b = document.querySelector('.ep-head .dl-raw'); return n ? { text: n.textContent, beside: !!b && b.nextElementSibling === n, visible: n.getClientRects().length > 0 } : null; }")
+        with pg.expect_download() as info:
+            pg.click(".dl-raw")
+        row["name"] = info.value.suggested_filename
+        info.value.save_as(str(save / (name + ".all")))
+        if page.get("hidden"):
+            pg.click("#hidden-toggle"); pg.wait_for_function("() => document.body.classList.contains('show-hidden')"); pg.wait_for_timeout(400)
+        # the Files tab: the link of every file, and the file it saves
+        pg.click("#tab-raw"); pg.wait_for_selector(".fv-head")
+        paths = pg.evaluate("() => [...document.querySelectorAll('.ftree li a')].map((a) => decodeURIComponent(a.getAttribute('href').split('/').pop()))")
+        row["files"] = {}
+        for k, path in enumerate(paths):
+            label = path.replace("ep/", page["episode"] + "/", 1) if path.startswith("ep/") else path.replace("run/", page["run"] + "/", 1)
+            pg.locator(".ftree li a").nth(k).click()
+            pg.wait_for_function("(label) => { const b = document.querySelector('.fv-head b'); return b && b.textContent === label; }", arg=label)
+            links = pg.evaluate("() => [...document.querySelectorAll('.fv-head a.dl-file')].map((a) => a.getAttribute('href'))")
+            entry = {"links": links}
+            if links and path in page.get("save", []):
+                with pg.expect_download() as info:
+                    pg.click(".fv-head a.dl-file")
+                entry["saved_as"] = info.value.suggested_filename
+                entry["saved"] = str(save / (name + ".file" + str(k)))
+                info.value.save_as(entry["saved"])
+            row["files"][path] = entry
+        # the record panel of a step: the link of the file each record comes from
+        pg.evaluate("(h) => { location.hash = h; }", "#/ep/" + page["run"] + "/" + page["episode"] + "/decision/2")
+        pg.wait_for_selector("#raw-inspector .rr-head"); pg.wait_for_timeout(300)
+        row["inspector"] = pg.evaluate("() => [...document.querySelectorAll('#raw-inspector .rr-actions a.dl-file')].map((a) => a.getAttribute('href'))")
+        row["inspector_heads"] = pg.evaluate("() => document.querySelectorAll('#raw-inspector .rr-head').length")
+        if page.get("save") and row["inspector"]:
+            with pg.expect_download() as info:
+                pg.click("#raw-inspector .rr-actions a.dl-file")
+            row["inspector_saved_as"] = info.value.suggested_filename
+            info.value.save_as(str(save / (name + ".inspector")))
+        if page.get("fold"):
+            row["fold"] = pg.evaluate(FOLD)
+        out[name] = row
+        pg.close()
+    b.close()
+print(json.dumps({"pages": out, "errors": errors}))
+'''
+
+
+def test_the_page_saves_the_raw_json_and_each_file(played, serve, tmp_path):
+    """The button in the header of the episode page saves download.json as <run>__<episode>.json. The Files tab and the record panel
+    offer a Download link for every file that has a counterpart on disk, and the link saves that file as it lies there (the raw
+    answers, which the page lists as their lines, as the gzip file), with the hidden option the files of the hidden side too. A page
+    that export wrote saves the JSON it holds inline, says in a line beside the button that machine paths are shortened, and offers
+    no link per file. The tooltip of the button says whether the ground truth is in the file, and a record that opens with a folded
+    array has a button that shows all of it."""
+    python = browser_python()
+    if python is None:
+        pytest.skip("needs playwright with a browser, in this interpreter or the one EXPLORER_BROWSER_PYTHON names")
+    runs, episodes, _ = played
+    episode = episodes["bench_priced"]
+    run_dir, route = episode.parent, page_path(episode)
+    public, people = serve(runs, hidden=False), serve(runs, hidden=True)
+    page_of = lambda address: "http://%s:%d" % address + route  # noqa: E731
+    # headless Chromium under Playwright sent no request for the eleventh file that one page asked it to save, so the test saves a
+    # sample of the files and reads the link of every file
+    keep = [f"ep/{name}" for name in ("trajectory.json", f"{run_dir.name}-{episode.name}.json", "raw_answers.jsonl")] + ["run/run.json"]
+    pages = {"served": {"url": page_of(public), "save": keep, "fold": True},
+             "served_hidden": {"url": page_of(people), "hidden": True, "save": keep + ["ep/hidden/log.json", "run/scores.csv", "run/ledger.json"]},
+             "export": {"url": cli.export(episode, tmp_path / "export.html").as_uri()},
+             "export_hidden": {"url": cli.export(episode, tmp_path / "export_hidden.html", hidden=True).as_uri()}}
+    for page in pages.values():
+        page.update(run=run_dir.name, episode=episode.name)
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    (tmp_path / "pages.json").write_text(json.dumps(pages))
+    script = tmp_path / "download.py"
+    script.write_text(DOWNLOAD_SCRIPT)
+    done = subprocess.run([python, str(script), str(tmp_path / "pages.json"), str(saved)], capture_output=True, text=True, timeout=900)
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert not result["errors"], result["errors"]
+    rows = result["pages"]
+    sent = {"served": fetch(public, route + "download.json")[2], "served_hidden": fetch(people, route + "download.json")[2]}
+    sent["export"], sent["export_hidden"] = (embedded_files(tmp_path / f"{n}.html")["download.json"].encode() for n in ("export", "export_hidden"))
+    # the exported page shortens the machine paths of the files the page shows, which the fixture's transcript holds, and the served file keeps them
+    assert sent["export"] != sent["served"] and sent["export_hidden"] != sent["served_hidden"] and sent["served"] != sent["served_hidden"]
+    assert all(list(json.loads(sent[a])["files"]) == list(json.loads(sent[b])["files"]) for a, b in (("export", "served"), ("export_hidden", "served_hidden")))
+    page_files = json.loads(fetch(public, route + "data/data.json")[2])["episode"]["files"]
+    reduced = {f"run/{f['name']}" for f in page_files["run"] if f.get("reduced")}
+    assert reduced == {"run/scores.public.csv", "run/ledger.public.json"}, reduced
+    disk_of = {f"ep/{f['name']}": f"ep/{f['disk']}" for f in page_files["ep"] if f.get("disk")}  # a file the page lists as lines
+    assert disk_of == {"ep/raw_answers.jsonl": "ep/" + transcript.RAW_NAME}, disk_of
+    for case, row in rows.items():
+        assert row["name"] == f"{run_dir.name}__{episode.name}.json" and row["in_header"], (case, row["name"])
+        line = {"text": "Paths of this machine are shortened in a shared page.", "beside": True, "visible": True}
+        assert row["note"] == (line if case.startswith("export") else None), (case, row["note"])
+        assert (saved / f"{case}.all").read_bytes() == sent[case], case
+        assert "never read" in row["title"], (case, row["title"])
+        assert ("It includes the ground truth" in row["title"]) == case.endswith("_hidden") and ("no ground truth" in row["title"]) != case.endswith("_hidden"), (case, row["title"])
+        listed = set(row["files"])
+        assert (("ep/hidden/log.json" in listed) and ("run/scores.csv" in listed)) == (case == "served_hidden"), (case, sorted(listed))
+        assert {"ep/trajectory.json", "ep/transcript.jsonl", "ep/trace.jsonl", "ep/raw_answers.jsonl", "run/run.json"} <= listed and reduced <= listed, (case, sorted(listed))
+        if case.startswith("export"):
+            assert all(entry["links"] == [] for entry in row["files"].values()) and row["inspector"] == [], case
+            continue
+        for path, entry in row["files"].items():
+            if path in reduced:
+                assert entry["links"] == [], (case, path)
+                continue
+            on_disk = disk_of.get(path, path)
+            assert entry["links"] == ["download/" + "/".join(quote(part, safe="") for part in on_disk.split("/"))], (case, path, entry["links"])
+            if "saved" in entry:
+                disk = episode / on_disk[3:] if on_disk.startswith("ep/") else run_dir / on_disk[4:]
+                assert entry["saved_as"] == disk.name and Path(entry["saved"]).read_bytes() == disk.read_bytes(), (case, path)
+        assert {path for path, entry in row["files"].items() if "saved" in entry} == set(pages[case]["save"]), case
+        assert row["inspector_heads"] and len(row["inspector"]) == row["inspector_heads"] and set(row["inspector"]) <= {"download/ep/trajectory.json", "download/ep/transcript.jsonl", "download/ep/llm_calls.json", "download/ep/released.json", "download/ep/predictions.json", "download/run/run.json"}, (case, row["inspector"])
+        assert row["inspector_saved_as"] == Path(row["inspector"][0]).name, case
+    small, big = rows["served"]["fold"]["small"], rows["served"]["fold"]["big"]
+    assert small[0]["button"] == ["Show all"] and small[0]["closed"] > 0 and small[0]["clamped"] == 0, small
+    assert small[1] == {"button": [], "closed": 0, "clamped": 0}, small
+    assert big[0]["button"] == ["Show all"] and big[0]["closed"] > 0 and big[0]["clamped"] == 1, big
+    assert big[1] == {"button": ["Show less"], "closed": 0, "clamped": 0}, big
+
+
+def test_no_file_of_a_run_folder_changed_by_the_downloads(played):
+    """The downloads read the run folders and write nothing into them, so the files of the runs folder are those the plays wrote."""
+    runs, _, before = played
+    assert tree_md5(runs) == before

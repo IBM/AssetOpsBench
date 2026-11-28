@@ -2,6 +2,7 @@
 
 cli
 data
+raw_download
 recompute
 server
 shots

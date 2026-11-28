@@ -7,9 +7,9 @@ Pages that show one episode or one run to a person who was not there.
 | Part | What it shows |
 | --- | --- |
 | walkthrough | how one episode started, what the agent did step by step, and how the verifier scored it |
-| step-through page | one slide per tool call of an episode, for diagnosing what happened |
+| step-through page | the explorer's page of one episode as one file, one tool call at a time, for diagnosing what happened |
 | run review pack | for one run folder: where it came from, its ledger, its replay check and the walkthrough pages; also the fixed starts that the walkthroughs use (`fixed_starts.json`) |
-| explorer | every run folder under a folder as pages served on 127.0.0.1: the run list, the episode page on one axis of cycles, what the agent knew and did at every step, the graph, the sensor readings and the files; or the page of one episode as one file |
+| explorer | every run folder under a folder as pages served on 127.0.0.1: the run list, the episode page on one axis of cycles, what the agent knew and did at every step, the steps one card at a time, the graph, the sensor readings and the files; or the page of one episode as one file |
 
 ## How to use it
 

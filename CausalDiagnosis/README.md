@@ -118,7 +118,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 | training | `train-lora` | LoRA fine-tuning of the agent model |
 | training | `gepa-prompt-optimization` | the online GEPA loop over one block of prompt text |
 | episode_viewer | `walkthrough` | the illustrated walkthrough of one episode |
-| episode_viewer | `step-through-page` | the step-through page of one episode, one slide per tool call |
+| episode_viewer | `step-through-page` | the explorer's page of one episode as one file, one tool call at a time |
 | episode_viewer | `run-review-pack` | the review pack of a run folder and the fixed starts of the walkthroughs |
 | episode_viewer | `explorer` | the episode explorer on 127.0.0.1, or the page of one episode as one file (serve, export) |
 | episode_viewer | `explorer-shots` | the screenshots of the episode explorer for its docs page, with playwright |

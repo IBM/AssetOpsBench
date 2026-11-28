@@ -14,7 +14,9 @@ const KINDS = {
   orders: { label: "Work orders", glyph: "W" },
   decide: { label: "Diagnosis and finish", glyph: "D" },
 };
-const TABS = [["reasoning", "Timeline"], ["decision", "What the agent knew and did"], ["graph", "Graph"], ["readings", "Sensor readings"], ["raw", "Files"]];
+const TABS = [["reasoning", "Timeline"], ["decision", "What the agent knew and did"], ["graph", "Graph"], ["readings", "Sensor readings"], ["raw", "Files"], ["steps", "Steps"]];
+// the short deep link, the one the step-through page wrote: #step-N opens call N of the trajectory on the tab in view
+const STEP_HASH = /^#step-(\d+)$/;
 const S = { levels: {}, hiddenLevels: {}, data: null, hidden: null, showHidden: false, tab: "decision", step: 1, graphMode: "decision",
             layout: { decision: "lanes", asset: "lanes" }, edgeLabels: false, off: { decision: new Set(["then"]), asset: new Set() },
             pos: {}, view: {}, selected: {}, ovFilter: { outcome: "all", fclass: "all" },
@@ -80,6 +82,47 @@ function getText(url) {
 const TRAJ = "ep/trajectory.json", REL = "ep/released.json";
 function isHiddenFile(path) { return /^ep\/hidden\/|^run\/(scores\.csv|ledger\.json)$/.test(path); }
 function fileUrl(path) { return `data/${isHiddenFile(path) ? "hidden_files" : "files"}/${path}`; }
+/* the raw download (explorer/raw_download.py): the explorer sends every file of the episode folder as it lies on disk under
+   download/<ep or run>/<path>, and all of them as one JSON file at download.json. A page written by export holds that JSON file
+   inline and has no folder to read from, so it offers that one file alone. A copy that the explorer reduced has no file. */
+const NO_RAW = new Set(), RAW_DISK = {};
+function rawLink(path) {
+  if (INLINE || NO_RAW.has(path)) return null;
+  const disk = RAW_DISK[path] || path; // a file that the page lists as its decompressed lines is saved as the run wrote it
+  const href = `download/${disk.split("/").map(encodeURIComponent).join("/")}`;
+  const title = RAW_DISK[path] ? "Save the compressed file the run wrote, as it is on disk, with no path shortened" : "Save this file as it is on disk, with no path shortened";
+  return h("a", { class: "mini dl-file", href, download: disk.split("/").pop(), title }, "Download");
+}
+/* saves one JSON file of that name from a page that holds its content itself: a string is the JSON text, any other value is written as JSON */
+function downloadJSON(name, value) {
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 1);
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = h("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+// the tooltip of the Download button and the line under the title row of a page written with the hidden option end on this one clause
+function hiddenBecause() {
+  return `because ${INLINE ? "this page was written" : "the explorer was started"} with the hidden option, whatever the switch at the top shows.`;
+}
+function rawAllButton() {
+  const name = `${ep().run}__${ep().id}.json`;
+  const holds = S.hiddenServed ? `It includes the ground truth, ${hiddenBecause()}`
+    : "It holds only files with no ground truth in them.";
+  const a = h("a", { class: "btn dl-raw", href: INLINE ? "#" : "download.json", download: name,
+    title: `Save every file of this episode folder in full as ${name}. ${holds} The launchers of the tool servers, lock files and the private launch file are never read.${INLINE ? " Every file in it has the paths on the computer that ran the episode shortened." : ""}` }, "Download raw JSON");
+  if (!INLINE) return a;
+  a.addEventListener("click", (ev) => { ev.preventDefault(); downloadJSON(name, INLINE["download.json"]); });
+  // an exported page is meant to be passed on, so it says beside the button what its JSON file leaves out
+  return h("span", { class: "dl-raw-wrap" }, a, h("span", { class: "dl-note" }, "Paths of this machine are shortened in a shared page."));
+}
+// the switch at the top can hide hidden/ and attempt1/ (ATTEMPT_FOLDER of run_episodes/harness_rule.py) while the download of a page written
+// with the hidden option holds them, so that page says so on a line of its own under the title row
+function hiddenFoldersNote() {
+  return INLINE && S.hiddenServed ? h("p", { class: "dl-note dl-hidden-note" }, `The download holds the hidden folders (hidden/** and attempt1/**), ${hiddenBecause()}`) : null;
+}
 async function loadFiles(paths) {
   await Promise.all(paths.map(async (p) => {
     if (FILES[p] != null) return;
@@ -178,11 +221,19 @@ function fileHref(path, line) {
   if (route.view === "run") return `#/run/${encodeURIComponent(route.run)}/files/${encodeURIComponent(path)}${line ? `/${line}` : ""}`;
   return `#/ep/${encodeURIComponent(ep().run)}/${encodeURIComponent(ep().id)}/raw/${S.step}/${encodeURIComponent(path)}${line ? `/${line}` : ""}`;
 }
+/* a record that the panel shortens, by the height of its box or by an array that opens folded, has a button that shows all of it */
 function foldable(inner, big) {
   const box = h("div", { class: ["rr-fold", big ? "folded" : null] }, inner);
-  if (!big) return box;
+  const folded = () => [...box.querySelectorAll(".rr-line")].filter((row) => row._closed);
+  if (!big && !folded().length) return box;
   const b = h("button", { type: "button", class: "mini rr-more" }, "Show all");
-  b.addEventListener("click", (ev) => { ev.stopPropagation(); const f = box.classList.toggle("folded"); b.textContent = f ? "Show all" : "Show less"; });
+  b.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const all = b.textContent === "Show all";
+    box.classList.toggle("folded", big && !all);
+    if (all) for (const row of folded()) row._fold(false);
+    if (big) b.textContent = all ? "Show less" : "Show all"; else b.remove();
+  });
   return h("div", {}, box, b);
 }
 function rrHead(ref, r) {
@@ -193,7 +244,8 @@ function rrHead(ref, r) {
   return h("div", { class: "rr-head" },
     h("a", { class: "mono rr-file", href: fileHref(ref.f, l0 + 1), title: "Open this file at this line in the Files tab" }, ref.f.replace(/^ep\//, "").replace(/^run\//, "run/")),
     h("span", { class: "rr-pos" }, `${where} of ${lineCount(ref.f)}`),
-    h("span", { class: "rr-size" }, fmtBytes(new TextEncoder().encode(rec).length)), copyButton(() => (r.dec && ref.dOnly ? r.dec.str : rec)));
+    h("span", { class: "rr-size" }, fmtBytes(new TextEncoder().encode(rec).length)),
+    h("span", { class: "rr-actions" }, rawLink(ref.f), copyButton(() => (r.dec && ref.dOnly ? r.dec.str : rec))));
 }
 /* the readable face of a record over its source: fields in words, the source one click away */
 function recordView(ref) {
@@ -269,9 +321,13 @@ function drawInspector() {
   const face = S.inspFace || "readable";
   const faceSw = h("div", { class: "seg small", role: "group", "aria-label": "Plain or raw records" }, [["readable", "Plain"], ["source", "Raw"]].map(([k, t]) =>
     h("button", { type: "button", "aria-pressed": String(face === k), onclick: () => { S.inspFace = k; drawInspector(); } }, t)));
+  const text = () => JSON.stringify(panelRecord(I), null, 1);
   box.replaceChildren(...[
     h("div", { class: "insp-head" },
       h("h2", {}, "Record"), faceSw,
+      h("span", { class: "insp-actions" }, copyButton(text),
+        h("button", { type: "button", class: "mini insp-dl", title: "Download the records this panel shows as one JSON file",
+          onclick: () => downloadJSON(`${ep().run}__${ep().id}__${I.auto ? `step-${S.step}` : "record"}.json`, text()) }, "Download")),
       h("button", { type: "button", class: "mini sheet-toggle", "aria-expanded": String(!!S.sheetOpen), onclick: () => { S.sheetOpen = !S.sheetOpen; drawInspector(); } }, S.sheetOpen ? "Close" : "Open")),
     h("div", { class: "insp-title" }, I.title,
       I.auto ? h("div", { class: "sub" }, "It shows whatever you click on the page, a step, a line of a card, a point of the graph or a cell of a table.")
@@ -279,6 +335,18 @@ function drawInspector() {
     I.note ? h("p", { class: "insp-note" }, I.note) : null,
     h("div", { class: "insp-body" }, views.length ? views : h("p", { class: "nr" }, "No file has a record for this."))].filter(Boolean));
   box.classList.toggle("open", !!S.sheetOpen);
+}
+// what the record panel shows as one JSON value: the step's records (stepRecord), or every record of the selection as its file
+// holds it, a record of the ground truth only while the ground truth is shown
+function panelRecord(I) {
+  if (I.auto) return stepRecord(call(S.step));
+  return { run: ep().run, episode: ep().id, title: I.title, records: I.refs.filter((ref) => S.showHidden || !isHiddenFile(ref.f || "")).map((ref) => {
+    if (ref.inline !== undefined) return { title: ref.title, value: ref.inline };
+    const r = resolveRef(ref), text = r ? r.text.slice(r.start, r.end) : null;
+    let value = text;
+    try { value = JSON.parse(text); } catch (err) { /* a range of lines of a text file stays text */ }
+    return { file: ref.f, path: ref.p || null, lines: ref.l || null, value };
+  }) };
 }
 let tipEl = null;
 function showTip(ev, c) {
@@ -319,21 +387,24 @@ function outside(field, v) {
 }
 function prepare() {
   const e = ep();
+  for (const f of e.files.run) if (f.reduced) NO_RAW.add(`run/${f.name}`);
+  for (const f of e.files.ep) if (f.disk) RAW_DISK[`ep/${f.name}`] = `ep/${f.disk}`;
   const obsByN = Object.fromEntries((e.observations || []).map((o) => [o.n, o]));
   for (const c of e.calls) {
     const res = c.answer && c.answer.result;
-    c.served = res && Array.isArray(res.served) ? res.served.map((x) => ({ ...x, ...(obsByN[x.n] || {}) })) : null;
+    // an answer of AssetOpsBench's servers lists no served readings, so the released event of the read names them (data.py)
+    c.served = res && Array.isArray(res.served) ? res.served.map((x) => ({ ...x, ...(obsByN[x.n] || {}) }))
+      : Array.isArray(c.served_obs) ? c.served_obs.map((n) => obsByN[n]).filter(Boolean) : null;
     c.plan = e.plan[c.n - 1] || null;
   }
   e.obsCall = {};
   for (const c of e.calls) for (const o of c.served || []) e.obsCall[o.n] = c.n;
   e.rankByN = Object.fromEntries(e.rankings.map((r) => [r.n, r]));
-  e.closes = [];
-  for (const c of e.calls) for (const n of c.notifications || []) if (n.event === "work_order_closed") e.closes.push({ t: n.t, call: c.n, id: n.id, component: n.component });
   // a work order of AssetOpsBench's servers names its number and the child asset of a component, and the cycle of its call
   // stands for the cycle it was created in
   e.orders = e.calls.filter((c) => c.answer && c.answer.result && c.answer.result.work_order)
     .map((c) => { const w = c.answer.result.work_order; return { ...w, id: w.id || w.wonum, component: w.component || (e.asset_children || {})[w.assetnum], created_t: w.created_t ?? c.time_before, call: c.n }; });
+  e.closes = orderLives(e).filter((l) => l.close != null).map((l) => ({ t: l.close, call: l.closeCall, id: l.id, component: l.component }));
   e.endTime = e.status ? e.status.time : e.calls.length ? e.calls[e.calls.length - 1].time_after : 0;
   // the line of the transcript that records each call, in call order
   e.trLine = {};
@@ -356,6 +427,8 @@ function plainTask(c) { return (c.plan && c.plan.Task) || c.task || c.tool; }
 
 /* ---------- routing and frame ---------- */
 function parseRoute() {
+  const deep = STEP_HASH.exec(location.hash);
+  if (deep && S.data) return { view: "ep", run: ep().run, ep: ep().id, tab: S.tab, step: +deep[1] || 1, file: null, line: null };
   const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent).filter(Boolean);
   if (parts[0] === "run" && parts[1]) return { view: "run", run: parts[1], file: parts[2] === "files" ? parts[3] : null, line: +parts[4] || null };
   if (parts[0] === "figure" && parts[2]) return { view: "figure", run: parts[1], ep: parts[2], step: +parts[3] || 1 };
@@ -364,14 +437,29 @@ function parseRoute() {
 }
 function go(hash) { if (location.hash !== hash) location.hash = hash; else render(); }
 function epHash(tab = S.tab, step = S.step) { return `#/ep/${encodeURIComponent(ep().run)}/${encodeURIComponent(ep().id)}/${tab}/${step}`; }
+// a run in plain words: its setting and who played it; the folder stays in the title of the crumb and on the line of ids
+function runWords(folder) {
+  const run = runOf(folder);
+  return run ? `${settingWords(run.config_name)}, ${agentWords(run)}` : folder;
+}
+// who played a run: the CausalDiagnosis agent or another design by name, the scripted example, with the model where one played
+function agentWords(run) {
+  const who = run.agent === "causal" ? "CausalDiagnosis agent" : run.agent === "scripted" ? "scripted example" : `${String(run.agent || "unknown").replace(/_/g, " ")} agent`;
+  return run.model ? `${who}, model ${run.model}` : who;
+}
+// the setting of a run by the name of its preset of CausalDiagnosis/configs, in words
+function settingWords(name) { return name ? upFirst(String(name).replace(/_/g, " ")) : NR; }
+// what moves the clock under each clock mode (layers/layer_2_real_time.py)
+const CLOCK_WORDS = { declared: "only actions move the clock", instant: "every step takes one cycle", generation_time: "thinking time moves the clock",
+  generated_tokens: "generated tokens move the clock" };
 function crumbs(route) {
   const c = document.getElementById("crumbs");
   c.replaceChildren();
-  const link = (t, href) => h("a", { href }, t);
+  const link = (t, href, title) => h("a", { href, title }, t);
   const sep = () => " / ";
   c.append(link("Runs", "#/"));
-  if (route.run) append(c, [sep(), route.view === "run" ? h("span", {}, route.run) : link(route.run, `#/run/${encodeURIComponent(route.run)}`)]);
-  if (route.view === "ep") append(c, [sep(), h("span", {}, route.ep)]);
+  if (route.run) append(c, [sep(), route.view === "run" ? h("span", { title: route.run }, runWords(route.run)) : link(runWords(route.run), `#/run/${encodeURIComponent(route.run)}`, route.run)]);
+  if (route.view === "ep") append(c, [sep(), h("span", { title: route.ep }, route.ep === ep().id && ep().seed != null ? `seed ${ep().seed}` : route.ep)]);
 }
 function render() {
   if (!S.prepared) return;
@@ -481,6 +569,183 @@ function tabDecision(c) {
   if (idle) return idleStory(idle);
   return h("div", {}, storyLine(c), h("div", { class: "cards" }, cardKnown(c), cardAdvised(c), cardChosen(c), cardResult(c)));
 }
+/* ---------- Steps tab: one card per step, the steps listed by phase ----------
+   A step is a call of the trajectory, as #step-N names it; a turn without a tool takes no number and shows in the list between
+   the steps it fell between. The phase of a step also stands in the header of the step panel. */
+const PHASES = [["lookup", "Look up"], ["diagnose", "Diagnose"], ["repair", "Repair"], ["verify", "Verify"]];
+const PHASE_WORDS = Object.fromEntries(PHASES.map(([k, t]) => [k, t.toLowerCase()]));
+// the phase of every step, in runs that follow the step order: look up until the first step that reads recorded cycles, asks the
+// CausalDiagnosis MCP, decides or orders; diagnose up to the diagnosis or the declaration; repair from the step after it (or from
+// the first work order, where that comes first) up to the last work order; verify after the last work order. A run without a
+// work order has no repair and no verify
+function stepPhases(e) {
+  const ok = (c) => !c.refused && !c.error;
+  const first = e.calls.find((c) => (c.served && c.served.length) || ["advice", "decide", "orders"].includes(c.kind));
+  const decided = e.calls.find((c) => ok(c) && (c.tool === "submit_diagnosis" || c.tool === "declare_insufficient_evidence"));
+  const orders = e.calls.filter((c) => c.kind === "orders" && ok(c));
+  const lastOrder = orders.length ? orders[orders.length - 1].n : null;
+  const repairFrom = orders.length ? (decided && decided.n < orders[0].n ? decided.n + 1 : orders[0].n) : null;
+  return Object.fromEntries(e.calls.map((c) => [c.n, !first || c.n < first.n ? "lookup" : repairFrom == null || c.n < repairFrom ? "diagnose"
+    : c.n <= lastOrder ? "repair" : "verify"]));
+}
+// a chance in percent with one decimal; a chance below a tenth of a percent, or above 99.9 percent, is shown as that bound
+function pctOne(p) {
+  if (p === null || p === undefined) return NR;
+  if (p > 0 && p < 0.001) return "< 0.1%";
+  if (p < 1 && p > 0.999) return "> 99.9%";
+  return `${(p * 100).toFixed(1).replace(/\.0$/, "")}%`;
+}
+// the levels of every part as one row of a table, a level off the healthy level marked faulty in words and in bold
+function levelCells(comb) {
+  const r = rules();
+  return comps().map((k) => (comb[k] !== r.healthy[k] ? h("td", { class: "lv-bad" }, String(comb[k]), h("span", { class: "vh" }, " faulty"))
+    : h("td", { class: "lv-ok" }, String(comb[k]))));
+}
+function partsHead(first, last) {
+  return h("thead", {}, h("tr", {}, h("th", { scope: "col" }, first), comps().map((k) => h("th", { scope: "col" }, k)), last ? h("th", { scope: "col" }, last) : null));
+}
+// the candidates of a ranking as a small table by part with each chance in percent, and the chance that each part is faulty;
+// null for any other answer, and for a ranking at a level that lists no candidate
+function rankingTable(c) {
+  const a = c.answer || {};
+  if (c.tool !== "rank_root_causes" || c.refused || c.error || !Array.isArray(a.candidates) || !a.candidates.length) return null;
+  const fp = a.current_fault_probability || {};
+  return h("div", { class: "st-scroll" }, h("table", { class: "st-table" },
+    h("caption", {}, `The ${plural(a.candidates.length, "most likely cause")} of ${nCauses(a)}: the level of each part, a faulty level in bold`),
+    partsHead("cause", "chance"),
+    h("tbody", {}, a.candidates.map((x, i) => h("tr", {}, h("th", { scope: "row" }, String(x.rank ?? i + 1)), levelCells(x.combination), h("td", { class: "num" }, pctOne(x.probability)))),
+      Object.keys(fp).length ? h("tr", { class: "st-fp" }, h("th", { scope: "row" }, "chance faulty"), comps().map((k) => h("td", { class: "num" }, pctOne(fp[k]))), h("td", {})) : null)));
+}
+// what came back to the agent at a step: a ranking and a diagnosis as small tables by part, a chance in percent; any other
+// answer in the words of the card What came back
+function toldBlock(c) {
+  const a = c.answer || {};
+  if (c.refused || c.error) return resultSummary(c);
+  if (rankingTable(c)) return [h("p", { class: "lead" }, adviceWords(c)), rankingTable(c), ep().rankByN[c.n] ? notListed(ep().rankByN[c.n]) : null];
+  if (c.tool === "submit_diagnosis" && comps().every((k) => k in (c.args || {}))) {
+    const ids = (c.args.evidence_ids || (a.result || {}).evidence_ids || []);
+    return [h("p", { class: "lead" }, `The diagnosis was recorded, ${causeWords(c.args)}`),
+      h("div", { class: "st-scroll" }, h("table", { class: "st-table" }, h("caption", {}, "The level the agent named for each part, a faulty level in bold"), partsHead("", null),
+        h("tbody", {}, h("tr", {}, h("th", { scope: "row" }, "diagnosed"), levelCells(c.args)), h("tr", { class: "st-fp" }, h("th", { scope: "row" }, "healthy level"), comps().map((k) => h("td", {}, String(rules().healthy[k]))))))),
+      h("p", { class: "note" }, `cited ${plural(Array.isArray(ids) ? ids.length : String(ids).split(",").filter(Boolean).length, "piece")} of evidence`)];
+  }
+  if (c.tool === "estimate_intervention_effect" && a.action) {
+    const kv = (k, v) => [h("dt", {}, k), h("dd", {}, v)];
+    return [h("p", { class: "lead" }, adviceWords(c)), h("dl", { class: "kv" },
+      kv("chance it fixes a fault", pctOne(a.addresses_fault)),
+      kv("chance the machine works again", `${pctOne(a.recovery)}${a.recovery_interval_low != null ? `, between ${pctOne(a.recovery_interval_low)} and ${pctOne(a.recovery_interval_high)}` : ""}`),
+      kv("price", num(a.price)), kv("cycles", a.duration == null ? NR : String(a.duration)), kv("prediction", a.prediction_id || NR))];
+  }
+  if (c.kind === "orders") {
+    const l = orderLives(ep()).find((x) => x.call === c.n);
+    return [...resultSummary(c), l ? h("p", { class: "note" }, l.close != null ? `The repair was done in cycle ${l.close}.` : "The repair was not done by the end of the episode.") : null];
+  }
+  return resultSummary(c);
+}
+// the thinking charged before a step as a bar over the seconds of one cycle each: the seconds carried in from the steps before,
+// this step's seconds, and a tick at every cycle boundary they cross, with the carry of the engine's rule (data.think_carry)
+function thinkBar(c) {
+  const r = rules(), per = ep().think_seconds_per_cycle ?? r.think_seconds_per_cycle;
+  if (!THINKING_MODES.includes(r.clock_mode) || c.think_seconds == null || !(per > 0)) return null;
+  const carried = c.think_carried_in || 0, own = c.think_seconds, total = carried + own, cycles = c.think_cycles || 0;
+  const span = Math.max(1, Math.ceil(total / per)) * per, at = (x) => `${(100 * x) / span}%`;
+  const tokens = r.clock_mode === "generated_tokens" ? ` for ${plural(c.think_tokens || 0, "token")}` : "";
+  const said = `${secs(own)} of thinking${tokens} plus ${secs(carried)} carried in make ${plural(cycles, "cycle")} at ${num(per)} s a cycle, and ${secs(c.think_carried_out)} are carried on`;
+  const piece = (cls, from, width) => { const i = h("i", { class: cls }); i.style.left = at(from); i.style.width = at(width); return i; };
+  const ticks = Array.from({ length: span / per - 1 }, (_, k) => { const b = h("b", { class: "tb-tick" }); b.style.left = at((k + 1) * per); return b; });
+  return h("div", { class: "tb" }, h("div", { class: "tb-bar", role: "img", "aria-label": said }, piece("tb-in", 0, carried), piece("tb-own", carried, own), ticks),
+    h("div", { class: "tb-text" }, h("b", {}, `${secs(own)}${tokens} → ${plural(cycles, "cycle")}`),
+      h("span", { class: "sub" }, ` ${secs(carried)} carried in, ${secs(c.think_carried_out)} carried on, one cycle every ${num(per)} s`)),
+    c.think_rule_cycles != null && c.think_rule_cycles !== cycles ? h("p", { class: "note" }, `The rule of the clock gives ${plural(c.think_rule_cycles, "cycle")}, while episode.json records ${plural(cycles, "cycle")}.`) : null);
+}
+// the arguments of a call as a list of fields; a long list or an object folds under its size
+function argsList(c) {
+  const entries = Object.entries(c.args || {});
+  if (!entries.length) return h("p", { class: "note" }, "no arguments");
+  const val = (v) => (Array.isArray(v) && v.length > 6 ? h("details", {}, h("summary", {}, plural(v.length, "item")), h("div", { class: "mono st-list-v" }, v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ")))
+    : v && typeof v === "object" ? h("details", {}, h("summary", {}, summarize(v)), h("pre", { class: "st-pre" }, JSON.stringify(v, null, 2)))
+    : typeof v === "string" && v.length > 120 ? h("details", {}, h("summary", {}, v.includes(",") ? plural(v.split(",").length, "item") : `${v.length} characters`), h("div", { class: "mono st-list-v" }, v.replace(/,/g, ", ")))
+    : h("span", { class: "mono" }, typeof v === "string" ? v : JSON.stringify(v)));
+  return h("dl", { class: "kv" }, entries.map(([k, v]) => [h("dt", { title: k }, keyWords(k)), h("dd", {}, val(v))]));
+}
+// the step's records in the files of the page, for Copy and Download: its row of trajectory.json, its line of transcript.jsonl and
+// its model message of llm_calls.json, each as the file holds it, with machine paths shortened as in the Files tab
+function stepRecord(c) {
+  const parse = (t) => { try { return JSON.parse(t); } catch (err) { return null; } };
+  const li = ep().trLine[c.n], llm = c.llm_index != null ? (parse(FILES["ep/llm_calls.json"]) || [])[c.llm_index] : undefined;
+  return { run: ep().run, episode: ep().id, step: c.n, "trajectory.json": (parse(FILES[TRAJ]) || [])[c.n - 1] ?? null,
+    "transcript.jsonl": li != null ? parse((FILES["ep/transcript.jsonl"] || "").split("\n")[li]) : null, ...(llm !== undefined ? { "llm_calls.json": llm } : {}) };
+}
+function stepRecordButtons(c) {
+  const text = () => JSON.stringify(stepRecord(c), null, 1);
+  return h("span", { class: "st-actions" }, copyButton(text),
+    h("button", { type: "button", class: "mini", title: "Download this step's records as one JSON file", onclick: () => downloadJSON(`${ep().run}__${ep().id}__step-${c.n}.json`, text()) }, "Download"));
+}
+// the turns without a tool after one step, as one line of the list
+function idleLine(xs) {
+  const t0 = xs[0].time, t1 = xs[xs.length - 1].time;
+  return `${plural(xs.length, "turn")} without a tool, cycle ${t0}${t1 !== t0 ? ` to ${t1}` : ""}`;
+}
+const cycleOf = (c) => (c.cycle ?? c.time_before);
+function stepList(e) {
+  const phase = stepPhases(e), idleAfter = {};
+  for (const x of e.idle_steps || []) (idleAfter[x.after] = idleAfter[x.after] || []).push(x);
+  const groups = PHASES.map(([k, t]) => [t, e.calls.filter((c) => phase[c.n] === k)]).filter(([, cs]) => cs.length);
+  return h("nav", { class: "st-list", "aria-label": "Steps by phase" },
+    idleAfter[0] ? h("p", { class: "st-idle" }, idleLine(idleAfter[0])) : null,
+    groups.map(([t, cs]) => h("section", { class: "st-phase" }, h("h3", {}, t, h("span", { class: "sub" }, cs.length > 1 ? ` steps ${cs[0].n} to ${cs[cs.length - 1].n}` : ` step ${cs[0].n}`)),
+      h("ol", {}, cs.map((c) => [h("li", {}, h("a", { href: `#step-${c.n}`, class: ["st-item", `k-${kindOf(c)}`], "aria-current": c.n === S.step ? "step" : null },
+          h("span", { class: "st-n" }, String(c.n)), h("span", { class: "st-name", title: stepWords(c) }, stepWords(c)), h("span", { class: "st-cyc" }, `cycle ${cycleOf(c)}`),
+          c.follow === "deviated" ? h("span", { class: "st-dev" }, "against the advice") : null)),
+        idleAfter[c.n] ? h("li", { class: "st-idle" }, idleLine(idleAfter[c.n])) : null])))),
+    e.calls.some((c) => c.follow === "deviated") ? h("p", { class: "note" }, "A step marked against the advice went against the advice of the CausalDiagnosis MCP in force at that step.") : null);
+}
+// the verdict of the verifier (hidden/verdict.json), drawn only while the ground truth is shown
+function verdictBadge() {
+  const v = S.showHidden && S.hidden ? S.hidden.verdict : null;
+  if (!S.showHidden || !S.hidden || S.hidden.error) return h("span", { class: "vbadge v-off" }, "verdict: ground truth hidden");
+  const text = !v ? "no verdict in this episode folder" : v.verified === false ? "not verified" : v.pass ? "passed"
+    : `failed, ${String(v.failure_class || "no failure class").replace(/_/g, " ")}`;
+  return hid(h("span", { class: ["vbadge", v && v.pass ? "v-pass" : "v-fail"], title: "the verdict of the verifier, from the hidden state" }, `verifier: ${text}`));
+}
+// one sentence: what the agent named, and which parts were repaired by when, from the released record
+function stepsSentence(e) {
+  const decide = e.calls.find((c) => c.kind === "decide" && !c.refused && (c.tool === "submit_diagnosis" || c.tool === "declare_insufficient_evidence"));
+  const did = decide && decide.tool === "submit_diagnosis" ? `The agent diagnosed ${causeWords(decide.args)}`
+    : decide ? "The agent declared that the evidence was not enough to name a cause" : "The agent named no cause";
+  const lives = orderLives(e), shut = lives.filter((l) => l.close != null), open = lives.filter((l) => l.close == null);
+  const named = (ls, at) => andList(ls.map((l) => `the ${l.component}${at ? ` (cycle ${l.close})` : ""}`));
+  if (!lives.length) return `${did} and ordered no repair.`;
+  const fixed = shut.length ? `${named(shut, true)} ${shut.length === 1 ? "was" : "were"} repaired` : "";
+  const left = open.length ? `the repair of ${named(open, false)} was not done by the end of the episode` : "";
+  return `${did}, and ${[fixed, left].filter(Boolean).join(", while ")}.`;
+}
+function tabSteps(c) {
+  const e = ep(), n = e.calls.length;
+  const go1 = (k, label) => (k >= 1 && k <= n ? h("a", { class: "btn", href: `#step-${k}` }, label(call(k))) : h("span", {}));
+  const plain = [
+    h("p", { class: "lead" }, callSentence(c)),
+    c.kind !== "advice" && c.follow && c.follow !== "no advice" ? h("p", {}, h("span", { class: ["badge", c.follow] }, FOLLOW_WORDS[c.follow]), followReason(c) ? h("span", { class: "note" }, " ", followReason(c)) : null) : null,
+    h("h4", { class: "st-h" }, "What the agent was told"), h("div", { class: "st-told" }, toldBlock(c)),
+    thinkBar(c) ? [h("h4", { class: "st-h" }, "Thinking before this step"), thinkBar(c)] : null,
+    h("h4", { class: "st-h" }, "Arguments"), argsList(c),
+    h("h4", { class: "st-h" }, "After this step"),
+    h("dl", { class: "kv" },
+      h("dt", {}, "cycle"), h("dd", {}, `${cycleOf(c)}${c.cycle_end != null && c.cycle_end > cycleOf(c) ? ` to ${c.cycle_end}` : ""} of ${rules().horizon}`),
+      rules().budget != null ? [h("dt", {}, "budget left"), h("dd", {}, c.budget_after == null ? NR : String(c.budget_after))] : null,
+      h("dt", {}, "steps left"), h("dd", {}, c.steps_left_after == null ? NR : String(c.steps_left_after)),
+      h("dt", {}, "open work orders"), h("dd", {}, Array.isArray(c.open_work_orders) ? (c.open_work_orders.length ? c.open_work_orders.map((w) => `${w.component || w.id} (${String(w.status).replace(/_/g, " ")})`).join(", ") : "none") : "not reported by this server"),
+      h("dt", {}, "answered by"), h("dd", { title: c.server }, SERVER_WORDS[c.server] || c.server)),
+    stepTruth(c)];
+  const raw = () => [h("p", { class: "note" }, "The step's row of trajectory.json, what the agent sent and the answer it received, then its line of transcript.jsonl and its model message."),
+    rawView(rCall(c.n)), rawView(rTranscript(c.n)), rModel(c.n) ? rawView(rModel(c.n)) : h("p", { class: "nr" }, `model message: ${NR}`)];
+  const card = face("step", c.n, `${stepWords(c)}, cycle ${cycleOf(c)}`, ["st-card", `k-${kindOf(c)}`], plain, raw);
+  card.querySelector("h3").append(stepRecordButtons(c));
+  card.append(h("div", { class: "st-foot" }, go1(c.n - 1, (p) => `← ${p.n} ${stepWords(p)}`), go1(c.n + 1, (q) => `${q.n} ${stepWords(q)} →`)));
+  return h("div", { class: "st-wrap" },
+    h("div", { class: "st-top" }, h("p", { class: "st-sentence" }, stepsSentence(e)), verdictBadge()),
+    h("div", { class: "st-body" }, stepList(e), card));
+}
 /* the line of a no_call step: the turn called no tool, so it knew what the step before it knew */
 function idleStory(x) {
   const before = obsBefore(x.after + 1).length;
@@ -512,21 +777,22 @@ function advisedAction(r) {
   if (plan && plan.steps) return `Repair the ${andList(plan.steps.map((x) => x.component))} now (costs ${num(plan.price)}, machine working again after ${plural(plan.cycles_to_restored, "cycle")})`;
   return NR;
 }
-const SERVER_WORDS = { causal_diagnosis: "the CausalDiagnosis MCP", hydraulic_rig: "the machine" };
+// the servers of a run in words; AssetOpsBench's servers by the part of the work they serve
+const SERVER_WORDS = { causal_diagnosis: "the CausalDiagnosis MCP", hydraulic_rig: "the machine", task: "the task server", iot: "the sensor data server",
+  fmsr: "the failure mode server", wo: "the work order server" };
 function barFill(p) { const i = h("i"); i.style.width = `${Math.max(0, Math.min(1, p || 0)) * 100}%`; return i; }
 function followReason(c) {
   const r = c.advice_in_force ? ep().rankByN[c.advice_in_force] : null;
   if (!r || !c.follow || c.follow === "no advice") return null;
   const top = r.candidates[0];
   if (c.kind === "decide") return `The agent named ${causeWords(c.args)}, and the most likely cause was ${causeWords(top.combination)}.`;
-  if (c.kind === "orders") return `The agent ordered a repair of the ${c.args.component}, and the advice was to repair ${andList(((r.top_branch.repair_plan || {}).steps || []).map((s) => `the ${s.component}`)) || "no part"}.`;
+  if (c.kind === "orders") return `The agent ordered a repair of the ${c.component || c.args.component}, and the advice was to repair ${andList(((r.top_branch.repair_plan || {}).steps || []).map((s) => `the ${s.component}`)) || "no part"}.`;
   if (c.kind === "reads") return r.discriminating_test ? `The advice was to read the ${r.discriminating_test.sensor_group} sensors.` : "The advice was to repair now, with no more reading.";
   return null;
 }
 // the answer of one call to the CausalDiagnosis MCP in plain words, from the fields of the answer; the machine message of
 // the answer stays in the record. A tool without a sentence here keeps its message
 const upFirst = (s) => s.replace(/^./, (x) => x.toUpperCase());
-const pctWords = (p) => (p == null ? NR : p > 0 && p < 0.005 ? "below 1%" : p < 1 && p > 0.995 ? "above 99%" : `${Math.round(p * 100)}%`);
 function adviceWords(c) {
   const a = c.answer || {};
   if (c.tool === "get_episode_evidence" && Array.isArray(a.items)) {
@@ -544,11 +810,11 @@ function adviceWords(c) {
     const top = a.candidates[0], k = Math.round(a.effective_hypotheses), n0 = nCauses(a), adv = a.advice || {};
     const left = k <= 1 ? `the other ${plural(n0 - 1, "cause")} are ruled out` : `${k} of ${n0} causes are still possible`;
     const next = adv.action === "read" ? `It advises reading ${groupWords(adv.sensor_group)} for ${count(adv.cycles, "more cycle")} before a diagnosis.` : adv.text ? `Its advice is to ${adv.text}.` : "";
-    return `${upFirst(causeWords(top.combination))} is the most likely cause, chance ${pctWords(top.probability)}, and ${left}. ${next}`.trim();
+    return `${upFirst(causeWords(top.combination))} is the most likely cause, chance ${pctOne(top.probability)}, and ${left}. ${next}`.trim();
   }
   if (c.tool === "estimate_intervention_effect" && a.action) {
     const parts = andList(String(a.action).replace(/^[^:]*:/, "").split(",").map((x) => `the ${x}`));
-    return `A repair of ${parts} would fix a fault with chance ${pctWords(a.addresses_fault)}, at price ${num(a.price)} and ${plural(a.duration, "cycle")}`;
+    return `A repair of ${parts} would fix a fault with chance ${pctOne(a.addresses_fault)}, at price ${num(a.price)} and ${plural(a.duration, "cycle")}`;
   }
   if (c.tool === "verify_outcome") { const row = checkRow(a); if (row) return upFirst(row[2]); }
   return a.message || a.headline || NR;
@@ -559,9 +825,13 @@ function resultSummary(c) {
   if (c.error) return [h("p", { class: "lead result-refused" }, `Failed with ${c.error}`)];
   if (c.served) {
     if (!c.served.length) return [h("p", { class: "lead" }, "The read returned nothing"), h("p", { class: "note" }, res.stopped ? `The machine was stopped for ${plural(res.stopped, "cycle")} of the read, so nothing was recorded.` : "The read returned nothing.")];
-    return [h("p", { class: "lead" }, `${plural(c.served.length, "cycle")} of the ${res.sensor_group} sensors came back`), h("ul", {}, c.served.map(obsLine))];
+    return [h("p", { class: "lead" }, `${plural(c.served.length, "cycle")} of the ${res.sensor_group || c.served[0].sensor_group} sensors came back`), h("ul", {}, c.served.map(obsLine))];
   }
-  if (res && res.work_order) { const w = res.work_order; return [h("p", { class: "lead" }, `Work order ${w.id} for the ${w.component} opened, the repair should be done at cycle ${w.expected_close_t}`)]; }
+  if (res && res.work_order) {
+    // an order of AssetOpsBench's servers names its number and a child asset and states no close
+    const w = res.work_order;
+    return [h("p", { class: "lead" }, `Work order ${w.id || w.wonum} for the ${c.component || w.component} opened${w.expected_close_t != null ? `, the repair should be done at cycle ${w.expected_close_t}` : ""}`)];
+  }
   if (res && res.diagnosis) return [h("p", { class: "lead" }, `The diagnosis was recorded, ${causeWords(res.diagnosis)}`), h("p", { class: "note" }, `evidence cited ${(res.evidence_ids || []).length ? res.evidence_ids.join(", ") : "none"}`)];
   if (c.kind === "advice") return [h("p", { class: "lead" }, adviceWords(c))];
   if (res && "waited" in res) return [h("p", { class: "lead" }, `Waited ${plural(res.waited, "cycle")}, to cycle ${res.time}, until ${String(res.ended_by).replace(/_/g, " ")}`)];
@@ -683,18 +953,22 @@ function viewEpisode() {
   const e = ep(), r = rules(), run = runOf(e.run) || {};
   const c = call(S.step);
   const fact = (k, v, ref) => { const el = h("span", {}, `${k} `, h("b", {}, String(v))); return ref ? srcable(el, k, [ref]) : el; };
+  // plain labels first; the folder names and the ids of the run, its setting and its clock mode on a line of details below
+  const id = (k, v) => h("span", {}, `${k} `, h("code", {}, String(v ?? NR)));
   const head = h("div", { class: "ep-head" },
     h("div", {},
-      h("h1", { class: "ep-title" }, `Episode ${e.id} `, h("span", { class: "mono" }, `seed ${e.seed}`)),
-      h("div", { class: "facts" }, fact("agent", run.agent_label || run.agent, { f: "run/run.json", p: ["agent_label"] }),
-        fact("setting", run.config_name, { f: "run/run.json", p: ["config_name"] }), fact("how time passes", r.clock_mode, rRules("clock_mode")),
+      h("div", { class: "ep-titlebar" }, h("h1", { class: "ep-title" }, `Seed ${e.seed ?? NR}`, h("span", { class: "ep-who" }, agentWords(run))), rawAllButton()),
+      hiddenFoldersNote(),
+      h("div", { class: "facts" },
+        fact("setting", settingWords(run.config_name), { f: "run/run.json", p: ["config_name"] }), fact("how time passes", CLOCK_WORDS[r.clock_mode] || r.clock_mode, rRules("clock_mode")),
         fact("budget", r.budget ?? "none", rRules("budget")), fact("time limit", `${r.horizon} cycles`, rRules("horizon")), fact("step limit", r.max_steps, rRules("max_steps")),
         fact("steps", e.calls.length, { f: TRAJ, p: [] }),
-        fact("ended", e.status ? `at cycle ${e.status.time}${e.status.budget_left != null ? ` with ${e.status.budget_left} of the budget left` : ""}` : NR, e.status ? { f: REL, p: ["status"] } : null))),
+        fact("ended", e.status ? `at cycle ${e.status.time}${e.status.budget_left != null ? ` with ${e.status.budget_left} of the budget left` : ""}` : NR, e.status ? { f: REL, p: ["status"] } : null)),
+      h("p", { class: "ep-ids" }, id("run folder", e.run), id("episode folder", e.id), id("setting", run.config_name), id("clock mode", r.clock_mode), id("agent", run.agent_label || run.agent))),
     h("details", { class: "task" }, h("summary", {}, "Task description the agent received"), h("pre", {}, e.task_description || NR)));
   // the page top: the step list beside the calls and spending lanes (navStrip)
   const tabList = TABS.filter(([k]) => k !== "reasoning");
-  if (!tabList.some(([k]) => k === S.tab)) S.tab = tabList[0][0];
+  if (!tabList.some(([k]) => k === S.tab)) S.tab = "decision";
   const M = rankingCalls().length ? storyModel() : null;
   const strip = navStrip(M);
   const tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Views of the step" },
@@ -703,20 +977,25 @@ function viewEpisode() {
   const route = parseRoute();
   const main = h("section", { class: "panel" },
     h("div", { class: "stepbar" },
-      h("div", { class: "step-title" }, kindDot(c.kind), `Step ${c.n} of ${e.calls.length}`, h("code", {}, c.tool),
-        h("span", { class: "sub" }, `cycle ${c.time_before}${c.cycles ? ` → ${c.time_after}` : ""}`)),
+      // the step in plain words, its phase and the cycle it ran at; the tool's name stays in the title of the name
+      h("div", { class: "step-title" }, kindDot(c.kind), `Step ${c.n} of ${e.calls.length}`, h("span", { class: "step-name", title: c.tool }, stepWords(c)),
+        h("span", { class: "sub" }, `${PHASE_WORDS[stepPhases(e)[c.n]]}, cycle ${cycleOf(c)}${c.cycle_end != null && c.cycle_end > cycleOf(c) ? ` → ${c.cycle_end}` : c.cycle == null && c.cycles ? ` → ${c.time_after}` : ""}`)),
       h("button", { class: "btn", type: "button", disabled: S.step <= 1 ? "" : null, onclick: () => go(epHash(S.tab, S.step - 1)) }, "← Previous"),
       h("button", { class: "btn", type: "button", disabled: S.step >= e.calls.length ? "" : null, onclick: () => go(epHash(S.tab, S.step + 1)) }, "Next →"),
       null),
     tabs,
     h("div", { class: "tabpanel", id: "tabpanel", role: "tabpanel", "aria-labelledby": `tab-${S.tab}` },
-      S.tab === "decision" ? tabDecision(c) : S.tab === "reasoning" ? tabReasoning() : S.tab === "graph" ? tabGraph() : S.tab === "readings" ? tabReadings() : tabRaw(route)));
+      S.tab === "steps" ? tabSteps(c) : S.tab === "decision" ? tabDecision(c) : S.tab === "reasoning" ? tabReasoning() : S.tab === "graph" ? tabGraph() : S.tab === "readings" ? tabReadings() : tabRaw(route)));
   // the belief over steps and the cost by kind are drawn in the candidates and spending panels of the timeline
   const side = h("div", { class: "side", "aria-label": "Views of the whole episode" }, sideChecks());
   const insp = h("aside", { class: "inspector-panel", id: "raw-inspector", "aria-label": "Raw record of the selection", "aria-live": "polite" });
-  return h("section", {}, head, strip, h("div", { class: "ep-body" }, h("div", { class: "ep-main" }, main, side), insp));
+  // on the Steps tab the card's Raw face stands in for the record panel
+  return h("section", {}, head, strip, h("div", { class: ["ep-body", S.tab === "steps" ? "steps-on" : null] }, h("div", { class: "ep-main" }, main, side), insp));
 }
 function afterEpisode() {
+  // the list of the Steps tab scrolls by itself to the current step, without moving the window
+  const list = document.querySelector(".st-list"), cur = list && list.querySelector(".st-item[aria-current]");
+  if (cur && list.scrollHeight > list.clientHeight) list.scrollTop += cur.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2;
   const ov = document.getElementById("ovb-host");
   if (ov) mountOverview(ov);
   const g = document.getElementById("graph-host");
@@ -772,6 +1051,7 @@ function cardKnown(c) {
       h("dt", {}, "open work orders"), prev ? dd(open.length ? open.map((w) => `${w.component} (${String(w.status).replace(/_/g, " ")})`).join(", ") : "none", "Open work orders before the step", [rAnswer(c.n - 1, ["open_work_orders"])]) : h("dd", {}, "none"),
       h("dt", {}, "looked up"), h("dd", {}, know.length ? know.map((x) => srcable(h("div", { title: callText(x) }, `${x.n} ${stepWords(x)}`), `Step ${x.n}`, [rAnswer(x.n, ["result"])])) : "none"),
       h("dt", {}, "advice asked"), h("dd", {}, advice.length ? advice.map((x) => srcable(h("div", { title: x.tool }, `${x.n} ${stepWords(x)}`), `Step ${x.n}`, [rAnswer(x.n)])) : "none")),
+    thinkBar(c) ? [h("h4", { class: "sub" }, "Thinking before this step"), thinkBar(c)] : null,
     before.length ? h("ul", {}, before.map(obsLine)) : null,
     c.board != null ? srcable(h("p", { class: "board-line" }, boardLine(c)), `The board of plan ${ep().boards[c.board].plan}`, [boardRef(c.board)],
       "The board is the part of the planning request that the controller writes for the model. Open Raw for the whole request.") : null,
@@ -897,23 +1177,26 @@ function cardChosen(c) {
     rModel(c.n) ? rawView(rModel(c.n)) : h("p", { class: "nr" }, `model message: ${NR}`)];
   return face("chosen", 3, "What the agent did", ["chosen", `k-${c.kind}`], summary, rawFn);
 }
+// the ground truth of one step: the output lost, its entries of the hidden log and the real fault at a diagnosis
+function stepTruth(c) {
+  const H = S.hidden;
+  if (!H || !c.env_step) return null;
+  const log = H.log || [];
+  const ents = log.map((x, i) => [x, i]).filter(([x]) => x.step === c.env_step);
+  const loss = ((H.end || {}).downtime_by_cycle || []).filter((x) => x.t >= c.time_before && x.t < c.time_after).reduce((a, x) => a + x.charge, 0);
+  const truth = H.verdict && H.verdict.truth_at_write;
+  const endI = log.findIndex((x) => x.event === "end");
+  return hid(h("div", { class: "hidden-box" }, h("div", { class: "hidden-label" }, "Ground truth for this step"),
+    h("dl", { class: "kv" },
+      h("dt", {}, "output lost while the machine was faulty"), srcable(h("dd", {}, c.cycles ? `${loss} over ${plural(c.cycles, "cycle")}` : "none, no time passed"), "Output lost during the step", endI >= 0 ? [{ f: "ep/hidden/log.json", p: [endI], m: [endI, "downtime_by_cycle"] }] : []),
+      ents.map(([x, i]) => [h("dt", {}, x.event), srcable(h("dd", {}, `cost ${x.cost}${x.unnecessary ? ", unnecessary" : ""}${x.served ? `, recorded cycles ${x.served.map((y) => y.cycle).join(", ")}` : ""}`), `Hidden log entry ${i}`, [{ f: "ep/hidden/log.json", p: [i] }])]),
+      c.answer && c.answer.result && c.answer.result.diagnosis && truth ? [h("dt", {}, "the real fault when the diagnosis was written"), srcable(h("dd", {}, combText(truth, true)), "The real fault when the diagnosis was written", [{ f: "ep/hidden/verdict.json", p: ["truth_at_write"] }])] : null)));
+}
 function cardResult(c) {
   const notes = (c.notifications || []).map((n, k) => [n, k]).filter(([n]) => n.event !== "alarm");
-  const H = S.hidden;
-  let hiddenBox = null;
-  if (H && c.env_step) {
-    const log = H.log || [];
-    const ents = log.map((x, i) => [x, i]).filter(([x]) => x.step === c.env_step);
-    const loss = ((H.end || {}).downtime_by_cycle || []).filter((x) => x.t >= c.time_before && x.t < c.time_after).reduce((a, x) => a + x.charge, 0);
-    const truth = H.verdict && H.verdict.truth_at_write;
-    const endI = log.findIndex((x) => x.event === "end");
-    hiddenBox = hid(h("div", { class: "hidden-box" }, h("div", { class: "hidden-label" }, "Ground truth for this step"),
-      h("dl", { class: "kv" },
-        h("dt", {}, "output lost while the machine was faulty"), srcable(h("dd", {}, c.cycles ? `${loss} over ${plural(c.cycles, "cycle")}` : "none, no time passed"), "Output lost during the step", endI >= 0 ? [{ f: "ep/hidden/log.json", p: [endI], m: [endI, "downtime_by_cycle"] }] : []),
-        ents.map(([x, i]) => [h("dt", {}, x.event), srcable(h("dd", {}, `cost ${x.cost}${x.unnecessary ? ", unnecessary" : ""}${x.served ? `, recorded cycles ${x.served.map((y) => y.cycle).join(", ")}` : ""}`), `Hidden log entry ${i}`, [{ f: "ep/hidden/log.json", p: [i] }])]),
-        c.answer && c.answer.result && c.answer.result.diagnosis && truth ? [h("dt", {}, "the real fault when the diagnosis was written"), srcable(h("dd", {}, combText(truth, true)), "The real fault when the diagnosis was written", [{ f: "ep/hidden/verdict.json", p: ["truth_at_write"] }])] : null)));
-  }
+  const H = S.hidden, hiddenBox = stepTruth(c);
   const summary = [srcable(h("div", {}, resultSummary(c)), `Step ${c.n}: the answer`, [rAnswer(c.n, ["result"])]),
+    rankingTable(c),
     notes.length ? h("div", {}, h("div", { class: "sub" }, "Notifications in the answer"), h("ul", { class: "notes-list" }, notes.map(([n, k]) => srcable(h("li", {}, n.message), `Notification of step ${c.n}`, [rAnswer(c.n, ["notifications", k])])))) : null,
     h("dl", { class: "kv" },
       h("dt", {}, "cost"), srcable(h("dd", {}, c.price == null ? NR : String(c.price)), `Cost of step ${c.n}`, [rStatusBefore(c.n, "budget_left"), rAnswer(c.n, ["budget_left"])], "The cost is the budget left before the step minus the budget left after it."),
@@ -951,7 +1234,7 @@ function fileBrowser(groups, cur, line) {
       h("ul", {}, g.files.map((f) => h("li", {}, h("a", { href: fileHref(f.path), class: f.path === cur ? "cur" : null, "aria-current": f.path === cur ? "page" : null },
         h("span", { class: "mono" }, f.name.replace(/^hidden\//, "")), h("span", { class: "sub" }, fmtBytes(f.bytes)))))));
     return g.hidden ? hid(box) : box;
-  }), h("p", { class: "note" }, "Only files the agent could see are shown. The files that start the tool servers name the real fault, so they are never shown."));
+  }), h("p", { class: "note" }, "Only files that hold none of the ground truth are shown. The files that start the tool servers name the real fault, so they are never shown."));
   const curFile = all.find((f) => f.path === cur);
   const fv = cur ? fileView(cur, line) : h("p", { class: "nr" }, "No file.");
   const view = curFile && curFile.note ? h("div", {}, h("p", { class: "note file-note" }, curFile.note), fv) : fv;
@@ -1019,7 +1302,7 @@ function fileView(path, sel) {
     h("div", { class: "fv-head" }, h("b", { class: "mono" }, path.replace(/^ep\//, `${ep().id}/`).replace(/^run\//, `${ep().run}/`)),
       h("span", { class: "sub" }, `${plural(n, "line")}, ${fmtBytes(bytes)}`), input, h("span", { class: "sub" }, q ? `${hits} match${hits === 1 ? "" : "es"}, press Enter for the next` : ""),
       folds.size ? h("button", { type: "button", class: "mini", onclick: () => { if (closed.size) closed.clear(); else for (const k of folds.keys()) if (k > 0) closed.add(k); document.querySelector(".fview").replaceWith(fileView(path, sel)); } }, closed.size ? "Unfold all" : "Fold all") : null,
-      copyButton(() => text)),
+      rawLink(path), copyButton(() => text)),
     code);
 }
 
@@ -1230,7 +1513,8 @@ function chainIds() {
   const before = rankingCalls().filter((r) => r.n < diag.n).pop();
   if (before) ids.add(`call/${before.n}`);
   const orders = e.calls.filter((c) => c.kind === "orders");
-  for (const o of orders) { const w = o.answer && o.answer.result && o.answer.result.work_order; if (w) { ids.add(`wo/${w.id}`); ids.add(`ev/work_order_executed/${w.id}`); ids.add(`ev/work_order_closed/${w.id}`); } if (o.args.prediction_id) ids.add(o.args.prediction_id); }
+  // an order of AssetOpsBench's servers names its number wonum and carries the prediction it cites under aob_source
+  for (const o of orders) { const w = o.answer && o.answer.result && o.answer.result.work_order, wid = w && (w.id || w.wonum), pid = o.args.prediction_id || (o.args.aob_source || {}).prediction_id; if (w) { ids.add(`wo/${wid}`); ids.add(`ev/work_order_executed/${wid}`); ids.add(`ev/work_order_closed/${wid}`); } if (pid) ids.add(pid); }
   for (const c of e.calls) if (c.tool === "verify_outcome") ids.add(`call/${c.n}`);
   return ids;
 }
@@ -1701,14 +1985,18 @@ const TL_LANES = [["reads", "Reads"], ["advice", "CausalDiagnosis MCP"], ["time"
 function thinkCycles() {
   try { const E = JSON.parse(FILES["ep/episode.json"] || "null"); return E && Array.isArray(E.think_cycles) ? E.think_cycles : []; } catch (err) { return []; }
 }
+// the life of every work order: its call, then its execution and close from the released events of the episode
+// (data.order_events), the whole public record, since a notification that lands on a turn without a tool reaches no answer;
+// the notifications of the answers stand in only where the released events hold none
 function orderLives(e) {
   const L = {};
-  for (const o of e.orders) L[o.id] = { id: o.id, component: o.component, created: o.created_t, call: o.call, exec: null, close: null, execCall: null, closeCall: null };
-  for (const c of e.calls) for (const n of c.notifications || []) {
-    if (!L[n.id]) continue;
-    if (n.event === "work_order_executed" && L[n.id].exec == null) { L[n.id].exec = n.t; L[n.id].execCall = c.n; }
-    if (n.event === "work_order_closed" && L[n.id].close == null) { L[n.id].close = n.t; L[n.id].closeCall = c.n; }
-  }
+  for (const o of e.orders) L[o.id] = { id: o.id, component: o.component, created: o.created_t, call: o.call, exec: null, close: null, execCall: null, closeCall: null, execRef: null, closeRef: null };
+  const set = (l, key, t, n, ref) => { if (l && l[key] == null) { l[key] = t; l[`${key}Call`] = n; l[`${key}Ref`] = ref; } };
+  for (const x of e.order_events || []) set(L[x.id], x.event === "work_order_executed" ? "exec" : "close", x.t, x.call, { f: REL, p: ["events", x.index] });
+  for (const c of e.calls) (c.notifications || []).forEach((n, k) => {
+    if (n.event === "work_order_executed") set(L[n.id], "exec", n.t, c.n, rAnswer(c.n, ["notifications", k]));
+    if (n.event === "work_order_closed") set(L[n.id], "close", n.t, c.n, rAnswer(c.n, ["notifications", k]));
+  });
   return Object.values(L);
 }
 function rankAt(c) { const tw = c.answer && c.answer.time_window; return tw && typeof tw.end === "number" ? tw.end : c.time_before; }
@@ -1816,8 +2104,12 @@ function thinkRow(c) {
   const tokens = mode === "generated_tokens" ? ` for ${plural(c.think_tokens || 0, "token")}` : "";
   return [h("dt", {}, "thinking before this step"), h("dd", {}, `${secs(c.think_seconds)}${tokens}, ${plural(c.think_cycles || 0, "cycle")}`)];
 }
+// an end is no verdict: only the verifier passes or fails an episode, so the label of an end is drawn neutral (f-end). On a row
+// with a clock a finish call lets the clock run to the last close of the open orders, so the time limit can also end an episode
+// the agent finished
 const END_WORDS = {
-  horizon: (r) => [`The episode reached its time limit of ${plural(r.horizon, "cycle")} before the agent finished.`, "stopped at the time limit"],
+  horizon: (r, e) => [e.calls.some((c) => c.tool === "finish" && !c.refused && !c.error) ? `The episode ended at its time limit of ${plural(r.horizon, "cycle")}.`
+    : `The agent did not call finish, so the episode ran to its time limit of ${plural(r.horizon, "cycle")}.`, "stopped at the time limit"],
   max_steps: (r) => [`The episode reached its limit of ${plural(r.max_steps, "step")} before the agent finished.`, "stopped at the step limit"],
   budget: () => ["The episode stopped when the budget ran out.", "ran out of budget"],
   failure: () => ["The episode stopped when a part of the machine failed.", "stopped by a failure"],
@@ -1875,13 +2167,18 @@ function plainSummary(e) {
     parts.push(`At step ${chk.n} it asked the CausalDiagnosis MCP to compare the readings with its prediction${checkTail(chk, done)}`);
     chips.push([chk.answer.consistent === true ? "f-ok" : "f-bad", row ? row[2] : chk.answer.status]);
   } else if (lives.length) {
-    // the answers of a row without notifications, as AssetOpsBench's base row, never say when an order closed
-    const told = e.calls.some((c) => Array.isArray(c.notifications));
+    // the released events or the answers say when an order closed; a row whose answers carry no notifications and whose
+    // released events hold no order event, as AssetOpsBench's base row, never says it
+    const told = e.calls.some((c) => Array.isArray(c.notifications)) || (e.order_events || []).length > 0;
+    const shut = lives.filter((l) => l.close != null), open = lives.filter((l) => l.close == null);
+    const parts0 = (ls) => andList([...new Set(ls.map((l) => `the ${l.component}`))]);
     parts.push(done != null ? `The repair was done in cycle ${done}, and the agent did not ask for the readings to be compared with a prediction.`
-      : told ? "The repair was not done by the end of the episode." : "The answers of this run do not say when a work order closed.");
+      : !told ? "The answers of this run do not say when a work order closed."
+      : shut.length ? `The repair of ${parts0(shut)} was done by cycle ${Math.max(...shut.map((l) => l.close))}, and the repair of ${parts0(open)} was not done by the end of the episode.`
+      : "The repair was not done by the end of the episode.");
   }
   const end = (e.events || []).filter((x) => x.event === "end").pop(), ew = end && END_WORDS[end.reason];
-  if (ew) { const [s1, c1] = ew(r); parts.push(s1); chips.push(["f-bad", c1]); }
+  if (ew) { const [s1, c1] = ew(r, e); parts.push(s1); chips.push(["f-end", c1]); }
   const sv = e.served || {};
   if (sv.wall_limit) parts.push(`The episode was cut at the time limit at cycle ${e.endTime} because ${CUT_WORDS[sv.cut_end] || "the harness recorded no reason"}.`);
   return { sentence: parts.join(" "), chips, think: thinkChip(e) };
@@ -1900,9 +2197,11 @@ function shortIds(ids) {
 function callSentence(c) {
   const a = c.args || {};
   if (c.tool === "read_sensors") return `The agent read ${groupWords(a.sensor_group)} for ${count(a.cycles, "cycle")}${c.cycles ? `, cycle ${c.time_before} to ${c.time_after}` : ""}.`;
+  // a read of another surface: the readings its released event served, at the cycle it ran
+  if (c.served && c.served.length) return `The agent read ${plural(c.served.length, "recorded cycle")} of ${groupWords(c.served[0].sensor_group)}, at cycle ${c.cycle ?? c.time_before}.`;
   if (c.kind === "time") return c.cycles ? `The agent waited ${count(c.cycles, "cycle")}, cycle ${c.time_before} to ${c.time_after}.` : "The agent asked for the time.";
   if (c.tool === "submit_diagnosis") return `The agent diagnosed ${causeWords(a)}.`;
-  if (c.tool === "create_work_order") return `The agent ordered a repair of the ${a.component}.`;
+  if (c.kind === "orders") return `The agent ordered a repair of the ${c.component || a.component}.`;
   if (c.tool === "finish") return "The agent finished the episode.";
   if (c.tool === "verify_outcome") { const done = orderLives(ep()).map((l) => l.close).filter((x) => x != null); return `The agent asked the CausalDiagnosis MCP to compare the readings with its prediction${checkTail(c, done.length ? Math.max(...done) : null)}`; }
   if (c.kind === "advice") return `The agent asked the CausalDiagnosis MCP (${c.tool}), which takes no time and costs nothing.`;
@@ -2004,7 +2303,7 @@ function timelineView(opt) {
   const think = thinkCycles();
   for (const c of e.calls) {
     const k = c.kind === "know" ? "reads" : c.kind, y0 = laneY[k] != null ? laneY[k] : laneY.reads;
-    if (c.tool === "create_work_order") continue;
+    if (c.kind === "orders") continue;  // the lane of the work orders draws every order from its life below
     const [x0, x1] = A.span(c);
     const zero = !A.step && c.cycles === 0;
     const el = zero || (A.step && !c.cycles)
@@ -2029,7 +2328,7 @@ function timelineView(opt) {
     if (xe != null) G.append(s("rect", { x: xc, y: y0 + hh / 2 - 1.5, width: Math.max(0, xe - xc), height: 3, class: "tl-wait-part" }));
     if (xe != null && xz != null) G.append(mark(s("rect", { x: xe, y: y0, width: Math.max(4, xz - xe), height: hh, rx: 3, class: "tl-repair" }), panel,
       `The ${l.component} was in repair from cycle ${l.exec} to cycle ${l.close}, and the machine was stopped.`, [["work order", l.id], ["repair starts", `cycle ${l.exec}`], ["closed", `cycle ${l.close}`]],
-      [rAnswer(l.execCall, ["notifications"]), rAnswer(l.closeCall, ["notifications"])]));
+      [l.execRef, l.closeRef].filter(Boolean)));
     const oTick = s("rect", { x: xc - 4, y: y0 - 1, width: 8, height: hh + 2, rx: 2, class: ["tl-tick", "k-orders", opt.nav && c.n === S.step ? "sel" : null] });
     G.append(opt.nav ? markWith(oTick, `Step ${c.n}: ${callSentence(c)} Click to select this step.`, () => pickStep(c.n)) : mark(oTick, panel, callSentence(c), callRows(c), callRefs(c)));
     if (!fig) G.append(s("text", { x: xc, y: y0 + hh + 9, "text-anchor": "middle", class: "tl-stepnum" }, String(c.n)));
@@ -2237,20 +2536,30 @@ function stepWords(c, short) {
   const a = c.args || {};
   const nRead = ((rules().sensor_groups || {})[a.sensor_group] || []).length, readWhat = nRead ? plural(nRead, "sensor") : "sensors";
   const S0 = { get_failure_modes: ["Failure modes"], lookup_fix: ["Repair guide"], read_sensors: ["Read", readWhat],
-    estimate_intervention_effect: ["Predict repair"], create_work_order: ["Order", `${a.component || ""} repair`], verify_outcome: ["Compare"],
-    summarize_changes_since: ["Changes"] };
+    estimate_intervention_effect: ["Predict repair"], create_work_order: ["Order", `${c.component || a.component || ""} repair`], verify_outcome: ["Compare"],
+    summarize_changes_since: ["Changes"], history: ["History"], list_workorders: ["Work orders"], stream_extent: ["Data range"] };
+  // the tools of AssetOpsBench's servers in plain words; an order of any surface names its component as the engine booked it
+  const order = [`Order ${anA(c.component || a.component)}`, `${c.component || a.component || ""} repair`];
   const diag = () => { const bad = comps().filter((k) => k in a && a[k] !== rules().healthy[k]); return bad.length ? `${andList(bad)} faulty` : "no faulty part"; };
   const t = {
     get_asset_profile: ["Machine profile"], get_failure_modes: ["Failure modes", a.component ? `of the ${a.component}` : ""], get_fix_history: ["Repair history"],
     lookup_fix: ["Repair guide", a.component ? `for the ${a.component}` : ""], read_sensors: ["Read", readWhat],
     get_episode_evidence: ["Evidence list"], rank_root_causes: ["Rank the causes"],
     summarize_changes_since: ["Changes since", a.cycle != null ? `cycle ${a.cycle}` : ""], submit_diagnosis: ["Diagnosis,", diag()],
-    estimate_intervention_effect: ["Predict a", `${andList(String(a.action || "").replace(/^[^:]*:/, "").split(",").filter(Boolean))} repair`], create_work_order: ["Order a", `${a.component} repair`],
+    estimate_intervention_effect: [`Predict ${anA(String(a.action || "").replace(/^[^:]*:/, ""))}`, `${andList(String(a.action || "").replace(/^[^:]*:/, "").split(",").filter(Boolean))} repair`], create_work_order: [`Order ${anA(a.component)}`, `${a.component} repair`],
     wait_for_notification: ["Wait"], get_current_time: ["Ask the time"], verify_outcome: ["Compare with the prediction"], declare_insufficient_evidence: ["Not enough evidence"], finish: ["Finish"],
+    sites: ["List the sites"], asset_ids: ["List the machine ids"], assets: ["List the machines"], asset_detail: ["Machine details"],
+    installed_sensors: ["Installed sensors"], measured_sensors: ["Measured sensors"], find_assets_by_sensors: ["Find machines by sensor"],
+    stream_extent: ["Range of the recorded data"], sensor_coverage: ["Sensor coverage"], history: ["Read the sensor history"], latest_reading: ["Latest reading"],
+    list_workorders: ["List the work orders"], get_workorder: ["Work order details"], get_workorder_tasks: ["Work order tasks"], get_workorder_costs: ["Work order costs"],
+    get_workorder_actuals_vs_planned: ["Work order, actual and planned"], get_workorder_kpis: ["Work order figures"], get_schedule_calendar: ["Schedule"],
+    get_my_assigned_workorders: ["Assigned work orders"], get_failure_codes: ["Failure codes"],
   }[c.tool];
-  const [w1, w2] = (short && S0[c.tool]) || t || [c.tool.replace(/_/g, " ")];
+  const [w1, w2] = (short && S0[c.tool]) || t || (c.kind === "orders" ? order : [c.tool.replace(/_/g, " ")]);
   return `${w1}${w2 ? ` ${w2}` : ""}${c.refused ? ", refused" : c.error ? ", failed" : ""}`;
 }
+// the article before a word in a tag
+function anA(word) { return /^[aeiou]/i.test(String(word || "")) ? "an" : "a"; }
 const takesCycles = (c) => (c.cycles != null ? c.cycles : c.time_after - c.time_before) > 0;
 let measureCtx = null;
 function textWidth(text, px, weight) {
@@ -2273,7 +2582,7 @@ function navStrip(M) {
     ["l-ovb-repair", "repair under way"], ["l-ovb-down", "the machine stopped"], ...(people ? [["l-tl-true", "the real state at each cycle, red where some part is faulty, green where none is (ground truth)"]] : []),
     ["l-ovb-cycle", "a cycle is one time step of the machine"]]);
   return h("section", { class: "panel tl-top", "aria-label": "What happened over time" },
-    h("h2", { class: "ovb-title" }, "What happened over time"), tlHeadline(e), host, leg);
+    h("div", { class: "ovb-titlerow" }, h("h2", { class: "ovb-title" }, "What happened over time"), verdictBadge()), tlHeadline(e), host, leg);
 }
 function mountOverview(host) {
   const e = ep(), people = !!(S.showHidden && S.hidden && S.hidden.log);
@@ -2502,8 +2811,8 @@ function decisionModel() {
       const type = c.kind === "reads" ? "knowledge" : c.kind === "advice" ? "advice" : c.kind === "orders" ? "order" : c.kind === "time" ? "time" : "decision";
       const res = c.answer && c.answer.result;
       const wo = res && res.work_order;
-      id = wo ? `wo/${wo.id}` : `call/${c.n}`;
-      const lbl = wo ? `${c.n} Work order for the ${wo.component}` : `${c.n} ${stepWords(c)}`;
+      id = wo ? `wo/${wo.id || wo.wonum}` : `call/${c.n}`;
+      const lbl = wo ? `${c.n} Work order for the ${c.component || wo.component}` : `${c.n} ${stepWords(c)}`;
       add({ id, type, t: c.n, call: c.n, label: lbl, props: { step: c.n, tool: callText(c), "followed the advice": c.follow ? FOLLOW_WORDS[c.follow] : null, refused: c.refused, cost: c.price, cycles: c.cycles, message: c.kind === "advice" ? adviceWords(c) : c.answer && c.answer.message } });
       // the call that issued a prediction stands for it; a later check of the same id does not take it over
       const pid = c.kind === "advice" && c.answer.prediction_id ? `pred/${c.answer.prediction_id.replace(/^pred\//, "")}` : null;
@@ -2532,7 +2841,7 @@ function decisionModel() {
   }
   for (const c of e.calls) {
     const a = c.answer || {};
-    const id = c.served ? null : (a.result && a.result.work_order ? `wo/${a.result.work_order.id}` : `call/${c.n}`);
+    const id = c.served ? null : (a.result && a.result.work_order ? `wo/${a.result.work_order.id || a.result.work_order.wonum}` : `call/${c.n}`);
     if (c.kind === "advice" && Array.isArray(a.evidence_ids)) {
       const cited = new Set(a.evidence_ids.map((x) => x.split("/").slice(0, 2).join("/")));
       for (const o of cited) if (o.startsWith("obs/")) edge(o, id, "informs");
@@ -2541,6 +2850,10 @@ function decisionModel() {
     if (c.follow === "followed" || c.follow === "deviated") edge(id, `call/${c.advice_in_force}`, c.follow === "followed" ? "follows" : "goes against", c.follow === "followed" ? "e-follows" : "e-deviates");
     if (c.args && c.args.prediction_id) edge(id, c.args.prediction_id, "cites");
     for (const ev of String((c.args || {}).evidence_ids || "").split(",").map((x) => x.trim()).filter(Boolean)) edge(id, ev.split("/").slice(0, 2).join("/"), "cites");
+  }
+  // the executions and closes of the released record that no answer carried (data.order_events)
+  for (const x of e.order_events || []) {
+    add({ id: `ev/${x.event}/${x.id}`, type: "event", t: (x.call || 0) + 0.45, call: x.call, label: `${x.event.replace(/_/g, " ")} ${x.id}, cycle ${x.t}`, props: { ...x, "after step": x.call } });
   }
   for (const w of e.orders) {
     edge(`wo/${w.id}`, `ev/work_order_executed/${w.id}`, "leads to", "causes");
@@ -2577,7 +2890,8 @@ function assetModel() {
   const lastVal = {};
   for (const c of known) for (const o of c.served || []) for (const [k, v] of Object.entries(o.values || {})) lastVal[k] = v;
   const rk = lastRanking(S.step);
-  const repaired = new Set(e.closes.filter((x) => x.call <= S.step).map((x) => x.component));
+  // a close counts from the step it follows on, once the clock of the selected step has reached its cycle
+  const repaired = new Set(e.closes.filter((x) => x.call <= S.step && x.t <= (call(S.step).cycle_end ?? call(S.step).time_after)).map((x) => x.component));
   const truth = S.hidden && S.hidden.start_state;
   comps().forEach((k, i) => {
     const p = rk && rk.fault_probability ? rk.fault_probability[k] : null;
@@ -2962,7 +3276,7 @@ function initChrome() {
     if (route.view !== "ep") return;
     if (ev.key === "ArrowRight" && S.step < ep().calls.length) { ev.preventDefault(); go(epHash(S.tab, S.step + 1)); }
     else if (ev.key === "ArrowLeft" && S.step > 1) { ev.preventDefault(); go(epHash(S.tab, S.step - 1)); }
-    else if (/^[1-4]$/.test(ev.key)) go(epHash(TABS.filter(([k]) => k !== "reasoning")[+ev.key - 1][0]));
+    else if (/^[1-5]$/.test(ev.key)) go(epHash(TABS.filter(([k]) => k !== "reasoning")[+ev.key - 1][0]));
   });
   window.addEventListener("hashchange", render);
 }

@@ -121,6 +121,7 @@ table.grid tr.link:hover td { background: var(--panel-2); }
 .ep-head { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
 .ep-title { font-size: 22px; }
 .ep-title .mono { font-size: 16px; color: var(--muted); font-weight: 400; }
+.ep-titlebar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
 details.task summary { cursor: pointer; color: var(--focus); font-size: 14px; }
 details.task pre { white-space: pre-wrap; font-family: var(--sans); font-size: 13px; color: var(--ink-2); max-height: 280px; overflow: auto; background: var(--panel-2); padding: 10px 12px; border-radius: 8px; }
 
@@ -367,6 +368,14 @@ body.figure-page main { padding: 10px 24px 6px; }
 .rr-more { margin: 4px 8px 8px; }
 .mini { font-size: 12px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--panel); cursor: pointer; }
 .mini:hover { border-color: var(--ink-2); }
+a.mini, a.btn { text-decoration: none; color: var(--ink); }
+a.btn { display: inline-block; font-size: 13px; padding: 4px 12px; }
+.dl-raw-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.dl-note { color: var(--muted); font-size: 12px; }
+/* the line under the title row of a page written with the hidden option: size containment on the inline axis keeps it out of the width of the head, so the Task description link stays on the title row */
+.dl-hidden-note { margin: 4px 0 6px; contain: inline-size; }
+.rr-actions { display: flex; gap: 6px; margin-left: auto; }
+.rr-head .rr-actions .mini { margin-left: 0; }
 .src { cursor: pointer; border-radius: 4px; }
 .src:hover { background: color-mix(in srgb, var(--k-reads-fill) 60%, transparent); box-shadow: inset 0 -1px 0 var(--k-reads-stroke); }
 .rnd { text-decoration: underline dotted var(--muted); text-underline-offset: 2px; }
@@ -979,3 +988,69 @@ table.rdA td { padding: 10px; border-bottom: 1px solid var(--rule-2); vertical-a
 /* the answer of the CausalDiagnosis MCP at each level, the level the agent received marked */
 .lv-seg { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; }
 .lv-seg .lv-seen { font-weight: 600; border-color: var(--focus); }
+
+/* the Steps tab: the steps listed by phase beside one card per step (tabSteps) */
+.ep-body.steps-on { grid-template-columns: minmax(0, 1fr); }
+.ep-body.steps-on .inspector-panel { display: none; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.st-top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+.st-sentence { margin: 0; font-size: 16px; max-width: 80ch; }
+.vbadge { font-size: 13px; font-weight: 700; padding: 3px 12px; border-radius: 999px; border: 1.5px solid var(--rule); white-space: nowrap; }
+.vbadge.v-off { color: var(--muted); font-weight: 600; }
+.vbadge.v-pass { color: var(--ok); border-color: var(--ok); }
+.vbadge.v-fail { color: var(--bad); border-color: var(--bad); }
+.st-body { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
+.st-list { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; border: 1px solid var(--rule); border-radius: var(--r); padding: 6px 0; background: var(--panel); }
+.st-phase h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink-2); padding: 8px 12px 2px; }
+.st-phase h3 .sub { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.st-list ol { list-style: none; margin: 0; padding: 0; }
+.st-item { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; gap: 2px 6px; padding: 3px 12px; color: var(--ink); text-decoration: none; font-size: 13.5px; border-left: 4px solid transparent; }
+.st-item:hover { background: var(--panel-2); }
+.st-item[aria-current] { background: var(--k-advice-fill); border-left-color: var(--ink); font-weight: 600; }
+.st-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-cyc { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.st-dev { grid-column: 2 / 4; color: var(--bad); font-size: 12px; font-weight: 600; }
+.st-dev::before { content: "\2717 "; }
+.st-idle { list-style: none; padding: 1px 12px 1px calc(12px + 2.6em); color: var(--muted); font-size: 12px; font-style: italic; }
+.st-card { padding: 14px 18px 12px; }
+.st-card h3 .ord { width: auto; min-width: 20px; padding: 0 6px; border-radius: 10px; }
+.st-card h3 .card-t { text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); }
+.st-actions { display: inline-flex; gap: 4px; text-transform: none; letter-spacing: 0; }
+.st-h { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 14px 0 4px; }
+.st-scroll { overflow-x: auto; }
+.st-table { border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.st-table caption { text-align: left; color: var(--muted); font-size: 12.5px; padding-bottom: 4px; }
+.st-table th, .st-table td { border-bottom: 1px solid var(--rule-2); padding: 3px 10px; text-align: right; }
+.st-table thead th { color: var(--ink-2); font-weight: 600; }
+.st-table th[scope="row"] { text-align: left; color: var(--ink-2); font-weight: 600; }
+.st-table td.lv-bad { font-weight: 700; color: var(--k-decide-ink); background: var(--k-decide-fill); }
+.st-table td.lv-ok { color: var(--muted); }
+.st-table tr.st-fp td, .st-table tr.st-fp th { border-top: 2px solid var(--rule); }
+.st-pre { margin: 4px 0 0; white-space: pre-wrap; font: 12px/1.45 var(--mono); max-height: 240px; overflow: auto; }
+.st-list-v { font-size: 12px; overflow-wrap: anywhere; }
+.st-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--rule-2); flex-wrap: wrap; }
+.st-foot .btn { text-decoration: none; font-size: 13px; }
+.tb { max-width: 520px; }
+.tb-bar { position: relative; height: 14px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--rule); overflow: hidden; }
+.tb-bar i { position: absolute; top: 0; bottom: 0; }
+.tb-bar .tb-in { background: var(--k-time-fill); }
+.tb-bar .tb-own { background: var(--k-time-stroke); }
+.tb-bar .tb-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.tb-text { margin-top: 4px; font-size: 13.5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+@media (max-width: 820px) {
+  .st-body { grid-template-columns: minmax(0, 1fr); }
+  .st-list { position: static; max-height: 38vh; }
+}
+
+/* the plain header of an episode: the ids on a line of their own */
+.ep-title .ep-who { font-size: 16px; font-weight: 500; color: var(--ink-2); margin-left: 12px; }
+.ep-ids { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.ep-ids code { color: var(--ink-2); }
+/* the merged default view: the verdict beside the title of the overview, the step in words, the ranking table inside a card */
+.ovb-titlerow { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.step-title .step-name { font-weight: 600; }
+.insp-actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.card .st-table th, .card .st-table td { padding: 2px 6px; }
+.card .st-table { font-size: 12.5px; }
+.card .tb { margin: 4px 0 6px; }

@@ -6,15 +6,22 @@ It binds 127.0.0.1 and nothing else, answers GET and HEAD alone, and serves:
   /e/<run>/<episode>/hidden-status.json   whether this server sends the hidden side
   /e/<run>/<episode>/data/...         what data.build writes for that episode, built on the first request into a cache
                                       folder outside the runs folder
+  /e/<run>/<episode>/download.json    every file of the episode folder in full as one JSON file, saved as <run>__<episode>.json
+  /e/<run>/<episode>/download/ep/<path> and download/run/<name>
+                                      one file of the episode or run folder as it lies on disk
 The hidden side (data/hidden.json and data/hidden_files/) is sent only when the server was started with hidden=True; without
-it those routes answer 404, and the builder does not even write them. A run or episode name must be a folder directly under
-the runs folder, an episode must hold trajectory.json, and every path is resolved and refused when it leaves its root.
+it those routes answer 404, and the builder does not even write them. The downloads are built from the folders themselves,
+not from the page data (raw_download.py), and carry the hidden side under the same condition. A run or episode name must be a
+folder directly under the runs folder, an episode must hold trajectory.json, and every path is resolved and refused when it
+leaves its root.
 """
 import http.server
+import re
 import tempfile
 import threading
 import urllib.parse
 from pathlib import Path
+from typing import NamedTuple
 
 STATIC = Path(__file__).resolve().parent / "static"
 STATIC_FILES = {"app.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8",
@@ -28,6 +35,22 @@ HOST = "127.0.0.1"
 def _name(part):
     """A run or episode name: one path component that is no dot name."""
     return bool(part) and part not in (".", "..") and not part.startswith(".") and "/" not in part and "\\" not in part
+
+
+class Reply(NamedTuple):
+    """What a request path resolves to: the status, the file, the text or the redirect target, its content type, and the name that
+    a download is saved under."""
+    status: int
+    body: object
+    kind: str | None
+    attachment: str | None = None
+
+
+def _attachment(name):
+    """The Content-Disposition of a download: a plain ASCII name for old clients and the percent-encoded name of RFC 6266, since a
+    run folder may be named with any character but a slash."""
+    plain = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}"
 
 
 class Explorer:
@@ -62,7 +85,8 @@ class Explorer:
         return out
 
     def resolve(self, path):
-        """(status, file path or redirect target or text, content type) for a request path."""
+        """(status, file path or redirect target or text, content type, and for a download the name it is saved under) for a request
+        path."""
         parts = [urllib.parse.unquote(p) for p in path.split("?")[0].split("#")[0].split("/") if p]
         if not parts:
             found = self.episodes()
@@ -72,7 +96,8 @@ class Explorer:
         if parts[0] != "e" or len(parts) < 3:
             return 404, None, None
         run, episode, rest = parts[1], parts[2], parts[3:]
-        if self.episode_dir(run, episode) is None:
+        folder = self.episode_dir(run, episode)
+        if folder is None:
             return 404, None, None
         if not rest:
             return 200, STATIC / "index.html", STATIC_FILES["index.html"]
@@ -80,6 +105,8 @@ class Explorer:
             return 200, STATIC / rest[0], STATIC_FILES[rest[0]]
         if rest == ["hidden-status.json"]:
             return 200, '{"served": %s}' % ("true" if self.hidden else "false"), "application/json"
+        if rest[0] in ("download", "download.json"):
+            return self.download(folder, rest)
         if rest[0] != "data" or len(rest) < 2 or any(not _name(p) for p in rest[1:]):
             return 404, None, None
         if rest[1] in HIDDEN_PARTS and not self.hidden:
@@ -90,11 +117,25 @@ class Explorer:
             return 404, None, None
         return 200, target, TEXT_TYPES.get(target.suffix, "application/octet-stream")
 
+    def download(self, folder, rest):
+        """The raw download of an episode: download.json holds every file of the episode folder in one JSON text, and
+        download/ep/<path> or download/run/<name> sends one file as it lies on disk."""
+        from . import raw_download  # here and not at module level, as data is in built()
+        run_dir = folder.parent
+        if rest == ["download.json"]:
+            return Reply(200, raw_download.bundle_text(run_dir, folder, self.hidden), "application/json", f"{run_dir.name}__{folder.name}.json")
+        if rest[0] != "download" or len(rest) < 3 or any(not _name(p) for p in rest[1:]):
+            return Reply(404, None, None)
+        target = raw_download.file_of(run_dir, folder, rest[1], "/".join(rest[2:]), self.hidden)
+        if target is None:
+            return Reply(404, None, None)
+        return Reply(200, target, TEXT_TYPES.get(target.suffix, "application/octet-stream"), target.name)
+
 
 def handler_for(explorer):
     class Handler(http.server.BaseHTTPRequestHandler):
         def _send(self, head_only):
-            status, body, kind = explorer.resolve(self.path)
+            status, body, kind, attachment = Reply(*explorer.resolve(self.path))
             if status == 302:
                 self.send_response(302)
                 self.send_header("Location", body)
@@ -108,6 +149,8 @@ def handler_for(explorer):
             self.send_response(200)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(payload)))
+            if attachment:
+                self.send_header("Content-Disposition", _attachment(attachment))
             self._common()
             if not head_only:
                 self.wfile.write(payload)

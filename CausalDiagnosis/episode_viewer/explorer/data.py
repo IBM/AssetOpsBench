@@ -2,7 +2,8 @@
 
 build(episode folder, out folder, hidden=False) writes into out, never into the run folder: data.json holds what an agent of
 the episode could see plus the public facts of every run under the runs folder, files/ holds the allowed public files of the
-episode and run folders with every machine path shortened, and only with hidden=True hidden.json and hidden_files/ hold the
+episode and run folders with every machine path shortened (the raw answers, which a run keeps as gzip, as their decompressed
+lines), and only with hidden=True hidden.json and hidden_files/ hold the
 hidden side (hidden/*.json, the ledger, the score columns). A launcher (*_server.py) and a lock file are never read: a
 launcher names the hidden start. The public side reads scores.csv and ledger.json through allow lists, never deny lists,
 so a column or key a later version adds stays out until someone puts it on a list. Whether a call followed the advice is
@@ -19,6 +20,7 @@ an episode of the CausalDiagnosis agent, every planning request of llm_calls.jso
 sections, and every call names the board of the plan that made it (walkthrough/call_placement.py).
 """
 import csv
+import gzip
 import itertools
 import io
 import json
@@ -29,7 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import OBJECTIVE, PLANNING_HEADING
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import cost_unit
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import wall_clock
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig, cost_unit
 from CausalDiagnosis.episode_viewer.walkthrough import call_placement, controller_walk, episode_files
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS
@@ -56,13 +59,20 @@ PUBLIC_SCORE_COLUMNS = {"run", "seed", "scenario_id", "date", "config", "agent",
 # hidden side whole and reach the public side only through the allow lists below.
 PUBLIC_EPISODE_FILES = {"trajectory.json", "transcript.jsonl", "released.json", "predictions.json", "episode.json",
                         "question.txt", "answer.txt", "plan.txt", "report.md", "harness.json", "llm_calls.json",
-                        "plans.json", "belief.json"}
+                        "plans.json", "belief.json",
+                        # the model calls and plans as they happen, the raw answers of the CausalDiagnosis MCP and the documents of
+                        # AssetOpsBench's servers at the end of the episode; none of them holds a value of the hidden side
+                        "trace.jsonl", transcript.RAW_NAME, "aob_documents.json"}
+RAW_ANSWERS_NOTE = "The run keeps these answers compressed, one member per call. The page shows their lines decompressed."
 PUBLIC_RUN_FILES = {"run.json", "summary.md"}
 HIDDEN_RUN_FILES = {"scores.csv", "ledger.json"}
 LEDGER_PUBLIC_KEYS = ("format", "run", "label", "agent", "agent_label", "status", "started", "updated", "ended", "judge",
                       "configuration", "seeds", "run_files", "events")
 LEDGER_EPISODE_KEYS = ("seed", "files")
 ESTIMATE = "estimate_intervention_effect"  # the tool of the CausalDiagnosis MCP whose answer is a stored prediction
+# the thinking fields of a stepped line: from episode.json, then the carry of the engine's rule (think_carry)
+THINK_KEYS = ("think_seconds", "think_cycles", "think_tokens", "think_carried_in", "think_carried_out", "think_rule_cycles")
+ORDER_EVENTS = ("work_order_executed", "work_order_closed")
 PROFILE = "get_asset_profile"
 ABS_PATH = re.compile(r"/(?:private|Users|tmp|var|home|scratch|opt)/[^\s\"',;)\]]*")
 
@@ -135,16 +145,23 @@ def model_messages(calls, llm):
                 break
 
 
+def inside(p, root):
+    """Whether p is a regular file directly in root. A symbolic link may point anywhere on the machine, so it never counts."""
+    return p.is_file() and not p.is_symlink() and p.resolve().parent == root.resolve()
+
+
+def is_public_episode_file(name, run_dir, folder):
+    """Whether the file of that name in an episode folder is one the page may show: a name of PUBLIC_EPISODE_FILES, or the
+    trajectory in the form of the AssetOpsBench runners."""
+    return name in PUBLIC_EPISODE_FILES or name == f"{run_dir.name}-{folder.name}.json"
+
+
 def copy_files(folder, run_dir, out, with_hidden):
     """Copies of the allowed files: byte copies on the hidden side; on the public side the same bytes with every machine
     path shortened, plus scores.csv and ledger.json reduced to their allow-listed columns and keys."""
     def stat(dest, data, note=None):
         row = {"name": dest.name, "bytes": len(data), "lines": data.count(b"\n") + (0 if data.endswith(b"\n") else 1)}
         return row | ({"note": note} if note else {})
-
-    def inside(p, root):
-        # a symbolic link may point anywhere on the machine, so only a regular file that stays in its folder is read
-        return p.is_file() and not p.is_symlink() and p.resolve().parent == root.resolve()
 
     def put(src, dest):
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -159,6 +176,12 @@ def copy_files(folder, run_dir, out, with_hidden):
         dest.write_bytes(data)
         return stat(dest, data, "Paths on the computer that ran this are shortened, to the run folder or to their last part after \u2026/." if short != raw else None)
 
+    def put_episode_file(p):
+        if p.name != transcript.RAW_NAME:
+            return put_public(p, out / "files" / "ep" / p.name)
+        row = put_public(p, out / "files" / "ep" / p.name.removesuffix(".gz"), gzip.decompress(p.read_bytes()).decode("utf-8"))
+        return row | {"disk": p.name, "note": " ".join(filter(None, [row.get("note"), RAW_ANSWERS_NOTE]))}
+
     def public_extras():
         rows = []
         scores = run_dir / "scores.csv"
@@ -170,7 +193,7 @@ def copy_files(folder, run_dir, out, with_hidden):
             w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
             w.writeheader(); w.writerows(reader)
             r = put_public(scores, out / "files" / "run" / "scores.public.csv", buf.getvalue())
-            rows.append(r | {"note": f"Only the score columns that hide no ground truth are shown. {len(left)} columns are left out ({', '.join(left)})."})
+            rows.append(r | {"reduced": True, "note": f"Only the score columns that hide no ground truth are shown. {len(left)} columns are left out ({', '.join(left)})."})
         ledger = run_dir / "ledger.json"
         if inside(ledger, run_dir):
             full = json.loads(ledger.read_text())
@@ -178,13 +201,12 @@ def copy_files(folder, run_dir, out, with_hidden):
             pub["episodes"] = {e: {k: v[k] for k in LEDGER_EPISODE_KEYS if k in v} for e, v in (full.get("episodes") or {}).items()}
             left = [k for k in full if k not in LEDGER_PUBLIC_KEYS and k != "episodes"]
             r = put_public(ledger, out / "files" / "run" / "ledger.public.json", json.dumps(pub, indent=1))
-            rows.append(r | {"note": f"Only the parts of the ledger that hide no ground truth are shown. Left out are {', '.join(left)}, and of each episode everything but {', '.join(LEDGER_EPISODE_KEYS)}."})
+            rows.append(r | {"reduced": True, "note": f"Only the parts of the ledger that hide no ground truth are shown. Left out are {', '.join(left)}, and of each episode everything but {', '.join(LEDGER_EPISODE_KEYS)}."})
         return rows
     for sub in ("files", "hidden_files"):
         shutil.rmtree(out / sub, ignore_errors=True)
-    aob = f"{run_dir.name}-{folder.name}.json"  # the trajectory in the form of the AssetOpsBench runners
-    public = {"ep": [put_public(p, out / "files" / "ep" / p.name) for p in sorted(folder.iterdir())
-                     if inside(p, folder) and (p.name in PUBLIC_EPISODE_FILES or p.name == aob)],
+    public = {"ep": [put_episode_file(p) for p in sorted(folder.iterdir())
+                     if inside(p, folder) and is_public_episode_file(p.name, run_dir, folder)],
               "run": [put_public(p, out / "files" / "run" / p.name) for p in sorted(run_dir.iterdir())
                       if inside(p, run_dir) and p.name in PUBLIC_RUN_FILES]
               + public_extras()}
@@ -203,6 +225,9 @@ def kind_of(tool, row, stepped):
         return "advice"
     if tool in KIND_OF_TOOL:
         return KIND_OF_TOOL[tool]
+    # every tool that a tool surface binds to the order action, as the measures read an order (mcp_metrics.order_tools)
+    if tool in mcp_metrics.order_tools():
+        return "orders"
     return "decide" if (row or {}).get("class") == "write" else "reads"
 
 
@@ -218,6 +243,47 @@ def start_states(rules, fault_rule):
     return out
 
 
+def answer_digest(text):
+    """The hash the transcript keeps of an answer (transcript.text_sha256), for the text a call of the trajectory received."""
+    return transcript.text_sha256(text or "")
+
+
+def step_events(released):
+    """{environment step: its released events in log order}, the public record of each step: the cycle its action ran at, the
+    readings a read served and the component of an order, also for a step whose answer the trajectory does not hold, as a turn
+    without a tool."""
+    out = {}
+    for e in released.get("events") or []:
+        if e.get("step") is not None:
+            out.setdefault(e["step"], []).append(e)
+    return out
+
+
+def think_rate(state):
+    """The seconds of thinking per cycle of the episode's configuration, the rate both thinking clocks charge by
+    (wall_clock.think_cycles), or None where episode.json holds no configuration."""
+    try:
+        return EpisodeConfig.from_json(state["config"]).think_seconds_per_cycle
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def think_carry(state):
+    """For every entry of think_seconds, in the order of the stepped lines, the seconds carried in from the calls before, the
+    seconds carried on and the cycles of the engine's rule (wall_clock.think_cycles), chained from no carry at the start; []
+    where episode.json holds no configuration."""
+    try:
+        config = EpisodeConfig.from_json(state["config"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    out, carried = [], 0.0
+    for seconds in state.get("think_seconds") or []:
+        cycles, _charged, after = wall_clock.think_cycles(config, carried, seconds or 0.0)
+        out.append({"think_carried_in": carried, "think_carried_out": after, "think_rule_cycles": cycles})
+        carried = after
+    return out
+
+
 def episode_calls(folder, rules):
     trajectory = load(folder / "trajectory.json", [])
     transcript = [json.loads(l) for l in (load(folder / "transcript.jsonl", "") or "").splitlines() if l.strip()]
@@ -226,39 +292,59 @@ def episode_calls(folder, rules):
     state = load(folder / "episode.json", {}) or {}
     think_s, think_c = state.get("think_seconds") or [], state.get("think_cycles") or []
     think_t = state.get("think_tokens") or []  # the token clock alone keeps the tokens it charged, one entry per stepped line
+    carry = think_carry(state)
+    released_steps = step_events(load(folder / "released.json", {}) or {})
     calls, idle, env_step, at, counted = [], [], 0, 0, 0
     time_before, budget_before, steps_before = 0, rules.get("budget"), rules.get("max_steps")
+    clock = 0  # the cycle after the last stepped line by its released events, where a call that took no step stands
 
     def thinking(line):
         # the state keeps the thinking charged before each call that stepped the environment, in the order of the stepped lines
         # of the transcript, so every stepped line takes the next entry, also one the cursor passes without a match
         nonlocal counted
         if not (line and line.get("stepped")):
-            return None, None, None
+            return dict.fromkeys(THINK_KEYS)
         k, counted = counted, counted + 1
-        return tuple(entries[k] if k < len(entries) else None for entries in (think_s, think_c, think_t))
+        found = [entries[k] if k < len(entries) else None for entries in (think_s, think_c, think_t)]
+        return dict(zip(THINK_KEYS, found + [carry[k].get(key) if k < len(carry) else None for key in THINK_KEYS[3:]]))
+
+    def placed(step, fallback):
+        """(the cycle the step's action ran at, the cycle after it, its released events) by the released events of the step:
+        an answer's envelope gives the clock of the call before, which leaves out the thinking and the turns without a tool."""
+        nonlocal clock
+        found = released_steps.get(step, []) if step else []
+        if not found:
+            return fallback, fallback, []
+        clock = max(e.get("t_end", e.get("t_start", fallback)) for e in found)
+        return min(e.get("t_start", fallback) for e in found), clock, found
 
     def set_apart_no_calls(after):
         nonlocal at, env_step
         while at < len(lines) and is_no_call(lines[at]):
             if lines[at].get("stepped"):
                 env_step += 1
-            seconds, cycles, tokens = thinking(lines[at])
-            idle.append({"after": after, "env_step": env_step, "time": time_before, "think_seconds": seconds, "think_cycles": cycles,
-                         "think_tokens": tokens})
+            think = thinking(lines[at])
+            cycle, _end, _found = placed(env_step if lines[at].get("stepped") else None, time_before)
+            idle.append({"after": after, "env_step": env_step, "time": cycle, **think})
             at += 1
 
     for i, c in enumerate(trajectory):
         set_apart_no_calls(i)
         taken = lines[at] if at < len(lines) else None
-        at += 1
+        # a call that failed in the client before a server answered has no line: the next line answers the next call, as the
+        # hash of its answer shows, so the call takes no line and leaves the line and its thinking to the call it belongs to
+        if taken and c.get("error") and taken.get("answer_sha256") not in (None, answer_digest(c.get("response"))):
+            taken = None
+        else:
+            at += 1
         line = taken if taken and taken.get("tool") == c["tool"] else None
         stepped = line.get("stepped") if line else None
         if stepped:
             env_step += 1
-        seconds, cycles, tokens = thinking(taken)
+        think = thinking(taken)
         if line is None:
-            seconds, cycles, tokens = None, None, None
+            think = dict.fromkeys(THINK_KEYS)
+        cycle, cycle_end, found = placed(env_step, time_before) if stepped else (clock if released_steps else time_before,) * 2 + ([],)
         answer = answer_of(c["server"], c.get("response"))
         # a row without a budget (the base row) leaves budget_left out of the envelope, so time and steps_left mark it
         status = answer if isinstance(answer, dict) and "time" in answer and ("budget_left" in answer or "steps_left" in answer) else None
@@ -267,7 +353,9 @@ def episode_calls(folder, rules):
             "task": c.get("task"), "error": c.get("error"), "duration_ms": c.get("duration_ms"),
             "stepped": stepped, "env_step": env_step if stepped else None,
             "kind": kind_of(c["tool"], tool_rows.get(c["tool"]), stepped),
-            "think_seconds": seconds, "think_cycles": cycles, "think_tokens": tokens,
+            **think, "cycle": cycle, "cycle_end": cycle_end,
+            # the readings a read served by its released event, for an answer that does not list them as served
+            "served_obs": [o["n"] for e in found for o in e.get("served") or [] if "n" in o] or None,
             "tool_class": (tool_rows.get(c["tool"]) or {}).get("class"),
             "answer": answer, "answer_text": c.get("response"),
             "answer_sha256": line.get("answer_sha256") if line else None, "line": line.get("n") if line else None,
@@ -288,6 +376,10 @@ def episode_calls(folder, rules):
             call["profile_raw"] = raw_of(result)  # a shorter level writes the tool table and the normal ranges as long tables
         call["price"] = (call["budget_before"] - call["budget_after"]) if call["budget_before"] is not None else None
         call["cycles"] = call["time_after"] - call["time_before"]
+        if call["kind"] == "orders":
+            # the component as the engine booked the order, which an order of AssetOpsBench's servers names by its child asset
+            call["component"] = next((e["component"] for e in found if e.get("event") == "work_order_created" and "component" in e),
+                                     call["args"].get("component") if isinstance(call["args"], dict) else None)
         calls.append(call)
     set_apart_no_calls(len(trajectory))
     return calls, idle, bool(lines)
@@ -381,7 +473,7 @@ def follow_marks(calls, rules):
         nonlocal visits
         if run:
             visits += 1
-            mark = word[mcp_metrics.plan_followed({c["args"].get("component") for c in run}, run[0]["_answer"])]
+            mark = word[mcp_metrics.plan_followed({c.get("component", c["args"].get("component")) for c in run}, run[0]["_answer"])]
             for c in run:
                 c["follow"], c["visit"] = mark, visits
                 del c["_answer"]
@@ -414,6 +506,21 @@ def follow_marks(calls, rules):
         else:
             c["follow"] = "no advice"
     close_run()
+
+
+def order_events(released, calls, idle):
+    """Every execution and close of a work order that the episode released, with its index among the released events and the
+    call of the last step before it (for a turn without a tool, the call that turn follows): the whole public record of the
+    repairs, also where no answer carries their notification because the agent's turns around them called no tool."""
+    at_step = {c["env_step"]: c["n"] for c in calls if c.get("env_step")} | {x["env_step"]: x["after"] for x in idle if x.get("env_step")}
+    out, last = [], None
+    for i, e in enumerate(released.get("events") or []):
+        if e.get("step") is not None:
+            last = e["step"]
+        elif e.get("event") in ORDER_EVENTS:
+            out.append({"event": e["event"], "id": e.get("id"), "t": e.get("t_start"), "component": e.get("component"), "index": i,
+                        "call": at_step.get(last)})
+    return out
 
 
 def run_row(run_dir):
@@ -622,7 +729,9 @@ def build(episode, out, hidden=False):
             "predictions": [{k: v for k, v in p.items() if k != "after"} for p in load(folder / "predictions.json", [])],
             "calls": calls, "rankings": rankings, "effects": effects, "checks": checks, "boards": boards,
             "asset_children": asset_children(walked),
-            "idle_steps": idle_steps, "clock": clock_of(folder), "served": served_of(folder), "cost_unit": row_unit(rules),
+            "idle_steps": idle_steps, "order_events": order_events(released, calls, idle_steps),
+            "think_seconds_per_cycle": think_rate(load(folder / "episode.json", {}) or {}),
+            "clock": clock_of(folder), "served": served_of(folder), "cost_unit": row_unit(rules),
             "files": public_files,
         },
     }
