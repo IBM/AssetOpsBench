@@ -26,7 +26,6 @@ from CausalDiagnosis.experiments.episode_runners.tests.test_run_episodes import 
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 
 FOLLOWER = "mcp_follower"
-NO_TABLE = f"--agent {FOLLOWER} is a check that no table reads"
 REFUSAL = "follows the CausalDiagnosis MCP through the servers of the AssetOpsBench rows"
 
 
@@ -46,12 +45,11 @@ def test_every_episode_submits_the_first_candidate_orders_its_faulty_components_
     candidate with citations of the newest row that the engine maps onto released values, and orders the child asset of each
     component the candidate puts off its healthy level. The verifier then scores no refusal and no provenance failure, recovers the
     rig exactly when the orders cover the faulty components of the start, counts every other order as unnecessary, and passes the
-    episode exactly when the first candidate is the start. The run of development starts carries the stamp development, and the
-    declaration of the follower adds no reason to it."""
+    episode exactly when the first candidate is the start. The run of development starts carries the stamp development."""
     run_dir = run_episodes.main(["--config", "base", "--agent", FOLLOWER, "--servers", "aob", "--store", "memory", "--starts", "development",
                                  "--seeds", "1", *_start_cap(), "--no-grade", "--out", str(tmp_path / "out")])
     meta = read_json(run_dir / "run.json")
-    assert meta["stamp"] == "development" and NO_TABLE not in meta["stamp_reasons"]
+    assert meta["stamp"] == "development"
     rows = _rows(run_dir)
     assert rows and len(rows) == meta["episodes_planned"]
     for row in rows:
@@ -110,21 +108,16 @@ def test_a_run_of_the_follower_through_the_driver_enters_policies_and_tab_polici
     assert base[0] == "Base" and "no run" not in base[-2:] and set(base[1:-2]) == {"no run"}
 
 
-def test_the_start_check_registers_a_run_of_the_follower_and_still_refuses_a_declaration_that_no_table_reads(monkeypatch):
+def test_the_start_check_registers_a_run_of_the_follower_as_it_registers_a_run_of_the_scripted_check(monkeypatch):
     """With every other rule of the start check passing, a run of the follower on a registered start set of a table preset is of
-    record, as the scripted check on the same line is, since POLICIES reads it. The control: the same follower declared with the flag
-    registered false carries the reason of its declaration, so the flag still keeps a check that no table reads out of the tables."""
+    record, as the scripted check on the same line is, since POLICIES reads it."""
     for function in ("untracked_loaded", "data_reasons"):
         monkeypatch.setattr(run_episodes.ledger.code_identity, function, lambda *args, **kwargs: [])
     monkeypatch.setattr(run_episodes.ledger.code_identity, "open_reasons", lambda: [])
     monkeypatch.setattr(run_episodes.ledger.code_identity, "tree_record_reasons", lambda root=None: [])
-    declared = run_episodes.start_check.agent_kinds.DECLARED_AGENTS
-    assert "registered" not in declared[FOLLOWER]
     for agent, reasons in (("scripted", []), (FOLLOWER, [])):
         a, name, config = _parsed("--config", "base", "--agent", agent, "--servers", "aob", "--starts", "sampled")
         assert run_episodes.start_check.registration(a, config, name, default_facts_path()) == reasons, agent
-    monkeypatch.setitem(declared, FOLLOWER, {**declared[FOLLOWER], "registered": False})
-    assert run_episodes.start_check.registration(a, config, name, default_facts_path()) == [NO_TABLE]
 
 
 @pytest.mark.parametrize("servers", ([], ["--servers", "rig"], ["--servers", "aob", "--no-diagnostics"]))

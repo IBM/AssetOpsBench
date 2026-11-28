@@ -13,8 +13,7 @@ tool_servers
 
 # The agent kinds. model_agent: the agent calls a model (an agent without the flag counts as one, so the serving check holds for
 # it); route: the route of its model calls; surfaces: the tool surfaces it plays; trained: it
-# enters the training tables; paper_paradigm: it is a paradigm of the paper's tables; registered: the start check may register a
-# run of it, true when the flag is left out and false for a check that no table reads; modules: the modules through which the
+# enters the training tables; paper_paradigm: it is a paradigm of the paper's tables; modules: the modules through which the
 # driver reaches its code, which the test of the agent files imports alone in a fresh interpreter; withheld_tools: the tools of
 # the task server that a run of it is not served on a row with the CausalDiagnosis MCP (tool_servers/aob_tool_contract.py tools_for).
 AGENTS = {

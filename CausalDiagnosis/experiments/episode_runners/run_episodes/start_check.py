@@ -59,7 +59,7 @@ def registration(a, config, config_name, facts_path):
     read only, so a missing one stops it by name), the open values (rule 6), the serving of a model agent's endpoint and of a judge
     that judges in the run against the serving file of record, with the card of record (rules 7 and 8), the runs in flight of a preset
     with a clock (rule 9), the start set, the development split, the stamp of the adapter or the block that a trained variant
-    plays (rule 10), and an agent whose declaration keeps its runs out of the tables. main() asks before any table could be written."""
+    plays (rule 10). main() asks before any table could be written."""
     reasons = tree_reasons()
     filler = [FILLER_REASON] if getattr(a, "filler", False) else []
     # rule 3 for the loaded files of any list asks git about the commit, so it is asked only of a tree that passed the tree rules
@@ -80,8 +80,6 @@ def registration(a, config, config_name, facts_path):
         reasons.append(f"--training-split {a.training_split} plays the development split of a trial before the runs of record")
     if stamped := stamped_inputs(a, config):
         reasons.append(f"--training-variant {a.training_variant} plays {' and '.join(stamped)} built from runs that carry the stamp {STAMP}")
-    if not agent_kinds.DECLARED_AGENTS.get(a.agent, {}).get("registered", True):
-        reasons.append(f"--agent {a.agent} is a check that no table reads")
     return reasons + filler
 
 
