@@ -109,11 +109,11 @@ def mcp_row(servers, asset_id, example_start, example_ranked=None):
     (metering_layer.meter_config), the field of the first channel of its first sensor group, the first component that the
     example start of the run holds off its healthy level, the start whose levels the diagnosis example shows, with the child asset
     on which a work order names it (aob_tool_contract.child_asset), what the profile examples show of the asset under its default
-    configuration, the levels of the example start and the healthy levels, the development starts nearest the example start that the
-    ranking example ranks after it (example_ranked, {component: level} each, which the driver records in diagnosis_example), a
-    second field and the plain statistic, the repair manual of the component under the default configuration (lookup_fix's answer
-    without its emergency option), and a class and the failure modes that fmsr files under it, the asset's own class where it files
-    codes (profile_documents)."""
+    configuration and the cycle length of its clock, the levels of the example start and the healthy levels, the development starts
+    nearest the example start that the ranking example ranks after it (example_ranked, {component: level} each, which the driver
+    records in diagnosis_example), a second field and the served statistics, the plain one first, the repair manual of the
+    component under the default configuration (lookup_fix's answer without its emergency option), and a class and the failure modes
+    that fmsr files under it, the asset's own class where it files codes (profile_documents)."""
     if not with_mcp(servers):
         return None
     if asset_id is None:
@@ -142,12 +142,12 @@ def mcp_row(servers, asset_id, example_start, example_ranked=None):
                            component=component, child=child_asset(asset_id, component), asset_type=profile.registry_entry()["asset_type"],
                            components=tuple(profile.components), children=tuple(child_asset(asset_id, c) for c in profile.components),
                            sensor_groups=tuple((group, tuple(profile.field_name(s) for s in sensors)) for group, sensors in config.sensor_groups.items()),
-                           budget=config.budget, horizon=config.horizon,
+                           budget=config.budget, horizon=config.horizon, seconds_per_cycle=config.seconds_per_cycle,
                            levels=tuple((c, example_start[c]) for c in profile.components if c in example_start),
                            healthy=tuple((c, profile.healthy[c]) for c in profile.components),
                            ranked=tuple(tuple((c, combination[c]) for c in profile.components) for combination in example_ranked),
                            second_field=profile.field_name(second),
-                           statistic=profile.plain_statistic(), manual=json.dumps(manual), asset_class=whole, failure_modes=tuple(modes))
+                           statistics=tuple(profile.statistics["served"]), manual=json.dumps(manual), asset_class=whole, failure_modes=tuple(modes))
 
 
 PAPER = {  # the descriptions and request fields of the paper's tools, IoTTool.py, TSFMTool.py, FMSRTool.py, WorkOrderTool.py, RuleLogicTool.py

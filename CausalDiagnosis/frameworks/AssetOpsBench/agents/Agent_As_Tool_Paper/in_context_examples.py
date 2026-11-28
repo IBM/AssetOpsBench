@@ -26,22 +26,24 @@ keys of the main-0.x servers (commit c6b96755), and the examples AssetOpsBench w
 On the rows with the CausalDiagnosis MCP. Where a run lists the CausalDiagnosis MCP, every example written for this port, in the
 tables of the sub-agents and in TASK_SUPERVISOR and CAUSAL_SUPERVISOR, shows the site of the asset of the run in place of SiteX and
 SiteY, and its identifiers of a reading in the form of a row of the history, obs/<timestamp>/<field>, cite a field of the asset's
-profile in place of Supply Temperature (on_mcp_row, McpRow). The work order examples of the WO agent also name the asset of the run,
-a component of it and the child asset on which a work order names that component, in place of the made-up chiller CHL-A100 and its
-compressor (orders_on_mcp_row). The profile examples, the TaskAgent's and TASK_SUPERVISOR's, show the profile of the asset of the
-run in place of the made-up chiller's, its type, components, child assets, sensor groups and the budget and horizon of its default
-configuration, and the diagnosis of TASK_SUPERVISOR names the levels of the example start, as the diagnosis example does
-(ROW_TEXTS). The TaskAgent's lookup_fix example shows the asset's repair manual of that component, the FMSR agent's example the
-failure modes that fmsr files under the asset's own class, or, where it files none there, under the first class with codes among
-those of that component and the other components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its
-components, its served fields, its start's and healthy levels, the development starts nearest the start, which the ranking ranks
-after it, and the MCP's price and duration of the replacement, with illustrative readings, normal range, probabilities and
-predicted effects, and the fault probability of each component that the listed candidates give as the MCP sums its belief,
-which the estimate example states for its component as the probability that the replacement addresses a fault (ROW_EXAMPLES).
-Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
-identifier copied from them is never released evidence. The examples of
-AssetOpsBench and those adapted from them stay as they are on every row, and every example stays as it is on the rows without the
-MCP.
+profile in place of Supply Temperature, at the same cycle on the asset's clock (on_mcp_row, McpRow, on_row_clock). The work order
+examples of the WO agent also name the asset of the run, a component of it and the child asset on which a work order names that
+component, in place of the made-up chiller CHL-A100 and its compressor, and schedule the order on the asset's clock over the lead
+time and the repair downtime of that component's standard fix (orders_on_mcp_row). The profile examples, the TaskAgent's and
+TASK_SUPERVISOR's, show the profile of the asset of the run in place of the made-up chiller's, its type, components, child assets,
+sensor groups and the budget and horizon of its default configuration, and the diagnosis of TASK_SUPERVISOR names the levels of the
+example start, as the diagnosis example does (ROW_TEXTS). The TaskAgent's clock example shows the horizon and the cycle length of
+that configuration, its declaration example the sensor group of the evidence example's reading, its lookup_fix example the asset's
+repair manual of that component, the FMSR agent's example the failure modes that fmsr files under the asset's own class, or, where
+it files none there, under the first class with codes among those of that component and the other components, and the examples of
+the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its components, its served fields, its start's and healthy levels, the
+development starts nearest the start, which the ranking ranks after it, and the MCP's price and duration of the replacement, with
+illustrative readings, normal range, candidate probabilities, predicted recovery and recovery posterior, and the fault probability
+of each component that the listed candidates give as the MCP sums its belief, which the estimate example states for its component
+as the probability that the replacement addresses a fault, and the count of the fields that a reading of the sensor group releases
+beside the one listed, as the MCP counts them (ROW_EXAMPLES). Their dates are those of the made-up world, which no episode's clock
+reaches, so an identifier copied from them is never released evidence. The examples of AssetOpsBench and those adapted from them
+stay as they are on every row, and every example stays as it is on the rows without the MCP.
 
 Neutrality. Every value in an example written for this port belongs to the made-up world or is the example's own question. The diagnosis
 example is written at run time from the tool contract and the registered example start of the run, a development start
@@ -58,7 +60,10 @@ sub-agent on to another. An example written for this port cites evidence in the 
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
+
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.cycle_timestamps import Timeline
 
 # ----- the paper's, byte for byte -----
 
@@ -454,7 +459,7 @@ Question: Estimate the effect of replacing the compressor of CHL-A100.
 Thought 1: I need the predicted effect of the replacement from CausalDiagnosisAgent.
 Action 1: CausalDiagnosisAgent
 Action Input 1: request=estimate the effect of the action replace:compressor
-Observation 1: The predicted effect of replacing the compressor is prediction pred/1: the action addresses a fault with probability 0.95, the predicted recovery is 0.81, the price is 35 and the duration is 6 cycles.
+Observation 1: The predicted effect of replacing the compressor is prediction pred/1: the action addresses a fault with probability 0.93, the predicted recovery is 0.81, the price is 35 and the duration is 6 cycles.
 
 Question: Check whether the repair of CHL-A100 did what prediction pred/1 said.
 Thought 1: I need the verification of prediction pred/1 from CausalDiagnosisAgent.
@@ -682,10 +687,10 @@ Action Input 2: The three most likely root causes are, by rank: compressor 2, co
 Thought 1: I need the predicted effect of replacing the compressor.
 Action 1: estimate_intervention_effect
 Action Input 1: action=replace:compressor
-Observation 1: {"prediction_id": "pred/1", "action": "replace:compressor", "addresses_fault": 0.95, "recovery": 0.81, "price": 35, "duration": 6}
+Observation 1: {"prediction_id": "pred/1", "action": "replace:compressor", "addresses_fault": 0.93, "recovery": 0.81, "price": 35, "duration": 6}
 Thought 2: I now have the prediction.
 Action 2: Finish
-Action Input 2: The predicted effect of replacing the compressor is prediction pred/1: the action addresses a fault with probability 0.95, the predicted recovery is 0.81, the price is 35 and the duration is 6 cycles. pred/1 is the prediction ID to cite in the work order and to pass to verify_outcome.""",
+Action Input 2: The predicted effect of replacing the compressor is prediction pred/1: the action addresses a fault with probability 0.93, the predicted recovery is 0.81, the price is 35 and the duration is 6 cycles. pred/1 is the prediction ID to cite in the work order and to pass to verify_outcome.""",
     'verify_outcome': """Question: verify the outcome of prediction pred/1
 Thought 1: I need to verify prediction pred/1 against the reading after the repair.
 Action 1: verify_outcome
@@ -703,7 +708,7 @@ Action Input 2: Prediction pred/1 of the action replace:compressor is verified a
 MADE_UP_SITES = ("SiteX", "SiteY")
 MADE_UP_FIELD = "Supply Temperature"
 # an identifier of a reading of the made-up field in the form of a row of the history, obs/<timestamp>/<field>
-MADE_UP_ROW_IDENTIFIER = re.compile(r"(obs/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)" + re.escape(MADE_UP_FIELD) + r"(?!\w)")
+MADE_UP_ROW_IDENTIFIER = re.compile(r"obs/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})/" + re.escape(MADE_UP_FIELD) + r"(?!\w)")
 # the site list of TASK_SUPERVISOR, which copies IBM's example of the sites with its three made-up sites: the list, the thought and
 # the summary that name it
 SITE_LIST = ('["SiteX", "SiteY", "SiteZ"]', "The sites are SiteX, SiteY and SiteZ. I need to end the task with them",
@@ -733,17 +738,25 @@ class McpRow:
     sensor_groups: tuple  # (group, (field, ...)) in the order of the configuration
     budget: int
     horizon: int
+    seconds_per_cycle: float  # the seconds of rig time that one cycle stands for under the default configuration (its clock)
     levels: tuple  # (component, level)
     healthy: tuple  # (component, healthy level), which every profile answer states
     # the development starts nearest the example start, each ((component, level), ...) in the order of the components, which the
     # ranking example ranks after it (development_split.nearest_development_starts)
     ranked: tuple
     second_field: str  # the field of the second channel of the first sensor group, the second reading of the ranking example
-    statistic: str  # the plain statistic, under which the CausalDiagnosis MCP names a served value <field>_<statistic>
+    # the served statistics, the plain one first: a reading serves each for every channel of its group, and the CausalDiagnosis MCP
+    # names a served value <field>_<statistic>
+    statistics: tuple
     manual: str  # the JSON of lookup_fix's answer for the component under the default configuration, without the emergency option
     asset_class: str  # the class of the FMSR example: the asset's own, or a component's where fmsr files no code under the asset's
     failure_modes: tuple  # the codes of that class
 
+
+# cycle 0 of the made-up clock, a date of the made-up world, which no episode's clock reaches
+MADE_UP_EPOCH = datetime(2025, 4, 2)
+# the repair manual of the made-up part, which the made-up lookup_fix example shows
+MADE_UP_MANUAL = re.search(r"^Observation 1: (.*)$", TASK_TOOLS["lookup_fix"], re.M).group(1)
 
 # the made-up chiller of the profile examples and the levels of the made-up diagnosis of TASK_SUPERVISOR, written as a McpRow so that
 # a run with the CausalDiagnosis MCP replaces each text written from it by the same text written from the asset of the run
@@ -751,8 +764,8 @@ MADE_UP_ROW = McpRow(site="SiteX", field=MADE_UP_FIELD, asset=MADE_UP_ASSET, com
                      asset_type="CHILLER", components=("compressor", "condenser", "evaporator", "fan"),
                      children=tuple(f"{MADE_UP_ASSET}_{c}" for c in ("compressor", "condenser", "evaporator", "fan")),
                      sensor_groups=(("tier1", (MADE_UP_FIELD,)), ("tier2", (MADE_UP_FIELD, "Return Temperature"))), budget=100, horizon=40,
-                     levels=(("compressor", 2), ("condenser", 1), ("evaporator", 1), ("fan", 3)), healthy=(), ranked=(), second_field="Return Temperature",
-                     statistic="mean", manual="{}", asset_class="chiller", failure_modes=())
+                     seconds_per_cycle=900, levels=(("compressor", 2), ("condenser", 1), ("evaporator", 1), ("fan", 3)), healthy=(), ranked=(),
+                     second_field="Return Temperature", statistics=("mean",), manual=MADE_UP_MANUAL, asset_class="chiller", failure_modes=())
 
 
 def _listed(items):
@@ -792,7 +805,8 @@ def diagnosis_named(row):
 # CausalDiagnosis MCP. Names, fields, levels, the repair manual and the failure modes are the asset's; the readings and their normal
 # range, the probabilities of the candidates, the predicted recovery and the recovery posterior are illustrative values, the
 # made-up examples' own, since no example can show what the model of an episode will answer; the current fault probabilities
-# follow from the listed candidates and the predicted addressing of the replacement from them (_current_fault).
+# follow from the listed candidates and the predicted addressing of the replacement from them (_current_fault), and the count of
+# the fields that the evidence example does not list from the sensor group of its reading (_not_listed).
 ILLUSTRATIVE_READING = ("7.9", 5.5, 7.5)  # the value of the reading and the normal range of its field
 ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates of the ranking
 RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the ranking ranks after the example start (McpRow.ranked)
@@ -820,14 +834,27 @@ def _named(combination, row):
 
 def _readings(row):
     group = row.sensor_groups[1][0] if len(row.sensor_groups) > 1 else row.sensor_groups[0][0]
-    return group, f"{row.field}_{row.statistic}", f"{row.second_field}_{row.statistic}"
+    plain = row.statistics[0]
+    return group, f"{row.field}_{plain}", f"{row.second_field}_{plain}"
+
+
+def _not_listed(row):
+    """not_listed of the evidence example, as the MCP counts the fields that its default level does not list by the sensor group of
+    their first reading (answer_levels.evidence): every field that the one reading releases, each channel of its group with each
+    served statistic, but the one listed; where none is left it is empty, as the MCP's answer then holds an empty not_listed."""
+    group, first, _second = _readings(row)
+    others = len({f"{field}_{statistic}" for field in dict(row.sensor_groups)[group] for statistic in row.statistics} - {first})
+    return {group: others} if others else {}
 
 
 def evidence_summary(row):
     group, first, _second = _readings(row)
     value, low, high = ILLUSTRATIVE_READING
+    others = _not_listed(row).get(group, 0)
+    rest = "" if not others else (f", and 1 other field of {group} lies within its normal range or has none" if others == 1 else
+                                  f", and {others} other fields of {group} lie within their normal range or have none")
     return (f"The released evidence of every sensor group is 1 observation of {group} at cycle 3: obs/1/{first} is {value}, above its "
-            f"normal range of {low} to {high}, and 1 other field of {group} lies within its normal range.")
+            f"normal range of {low} to {high}{rest}.")
 
 
 def ranking_summary(row, probabilities, words):
@@ -835,11 +862,17 @@ def ranking_summary(row, probabilities, words):
     return f"The {words} are, by rank: " + ", then ".join(shown) + "."
 
 
+def _repair_cycles(row):
+    """The cycles of the standard fix in the row's repair manual, its lead time and its repair downtime."""
+    standard = json.loads(row.manual)["standard"]
+    return standard["lead_time"] + standard["repair_downtime"]
+
+
 def _effect(row):
     manual = json.loads(row.manual)
     standard = manual["standard"]
     price = _number(standard["part"] + standard["repair_charge"] + standard["visit_charge"])  # the price of the MCP (causal_tools)
-    return f"replace:{row.component}", price, standard["lead_time"] + standard["repair_downtime"]
+    return f"replace:{row.component}", price, _repair_cycles(row)
 
 
 def _current_fault(row):
@@ -868,7 +901,7 @@ def evidence_example(row):
     group, first, _second = _readings(row)
     value, low, high = ILLUSTRATIVE_READING
     answer = {"evidence_ids": [f"obs/1/{first}"], "sensor_group": "all", "n_observations": 1, "readings": [{"n": 1, "t": 3, "sensor_group": group}],
-              "fields": [{"field": first, "normal_low": low, "normal_high": high, "values": [f"{value} high"]}], "not_listed": {group: 1}}
+              "fields": [{"field": first, "normal_low": low, "normal_high": high, "values": [f"{value} high"]}], "not_listed": _not_listed(row)}
     return f"""Question: list the evidence released so far for every sensor group
 Thought 1: I need the released evidence of all sensor groups.
 Action 1: get_episode_evidence
@@ -957,6 +990,43 @@ Action Input 1: request=rank the candidate root causes
 Observation 1: {ranking_summary(row, ILLUSTRATIVE_RERANKING, "candidate root causes")}"""
 
 
+def clock_example(row):
+    """The TaskAgent's example of get_current_time on the made-up clock, at the horizon and the cycle length of the asset's default
+    configuration, which its profile example and its clock state, with the date and time of its cycle as the metered task server
+    writes it (cycle_timestamps.Timeline), that many cycles of that length after cycle 0 of the made-up clock."""
+    time = 3
+    answer = {"time": time, "horizon": row.horizon, "seconds_per_cycle": row.seconds_per_cycle,
+              "current_datetime": Timeline(MADE_UP_EPOCH, row.seconds_per_cycle).timestamp(time)}
+    return f"""Question: what time is it on the asset's clock
+Thought 1: I need the current time of the asset's clock.
+Action 1: get_current_time
+Action Input 1: {{}}
+Observation 1: {json.dumps(answer)}
+Thought 2: I now have the time.
+Action 2: Finish
+Action Input 2: The asset's clock is at cycle {answer["time"]} of a horizon of {answer["horizon"]}, a cycle is {answer["seconds_per_cycle"]} seconds long, and the date and time of the current cycle is {answer["current_datetime"]}."""
+
+
+def on_row_clock(stamp, row):
+    """A date and time of the made-up clock, on which the made-up examples count cycles of the made-up row's length, as the same
+    cycle on the clock of the row's cycle length from the same cycle 0, as the clock example dates its cycle."""
+    cycle = Timeline(MADE_UP_EPOCH, MADE_UP_ROW.seconds_per_cycle).cycle_of(datetime.fromisoformat(stamp))
+    return Timeline(MADE_UP_EPOCH, row.seconds_per_cycle).timestamp(cycle)
+
+
+def _schedule(row):
+    """The start and the finish of the schedule of the WO agent's order as wo writes them: cycle 0 of the made-up clock, and the
+    cycles of the component's standard fix after it, which the lookup_fix example states, on the clock of the row's cycle length."""
+    clock = Timeline(MADE_UP_EPOCH, row.seconds_per_cycle)
+    return [clock.utc(cycle).isoformat(timespec="seconds") for cycle in (0, _repair_cycles(row))]
+
+
+def declare_example(row):
+    """The TaskAgent's example of declare_insufficient_evidence, which names as its separating test the sensor group of the reading
+    of the evidence example (_readings) in place of the made-up one. The reading it cites is written by on_mcp_row."""
+    return TASK_TOOLS["declare_insufficient_evidence"].replace(_readings(MADE_UP_ROW)[0], _readings(row)[0])
+
+
 def lookup_fix_example(row):
     manual = json.loads(row.manual)
     s = manual["standard"]
@@ -986,7 +1056,9 @@ Action Input 2: The failure modes of the {row.asset_class} class of {row.asset} 
 
 # every example written for this port that a run with the CausalDiagnosis MCP shows whole as written for the asset of the run, with the
 # function that writes it, applied first in on_mcp_row
-ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (CAUSAL_TOOLS["get_episode_evidence"], evidence_example),
+ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (TASK_TOOLS["get_current_time"], clock_example),
+                (TASK_TOOLS["declare_insufficient_evidence"], declare_example),
+                (CAUSAL_TOOLS["get_episode_evidence"], evidence_example),
                 (CAUSAL_TOOLS["rank_root_causes"], ranking_example), (CAUSAL_TOOLS["estimate_intervention_effect"], estimate_example),
                 (CAUSAL_TOOLS["verify_outcome"], verify_example), (CAUSAL_SUPERVISOR, causal_supervisor), (FMSR_RIG[0], fmsr_example))
 
@@ -999,7 +1071,8 @@ ROW_TEXTS = (profile_answer, profile_finish, profile_summary, diagnosis_named, l
 def on_mcp_row(text, row):
     """An example written for this port as a run with the CausalDiagnosis MCP shows it: the profile examples and the diagnosis of
     TASK_SUPERVISOR written from the asset of the run (ROW_TEXTS), the site list of TASK_SUPERVISOR as the one site of the asset,
-    the asset's site in place of every made-up site, and the asset's field in every identifier of a reading of the made-up field."""
+    the asset's site in place of every made-up site, and the asset's field in every identifier of a reading of the made-up field, at
+    the same cycle on the asset's clock (on_row_clock)."""
     for made_up, written in ROW_EXAMPLES:
         if made_up in text:  # written only for a text that shows it, so a text never needs an example it does not show
             text = text.replace(made_up, written(row))
@@ -1011,14 +1084,16 @@ def on_mcp_row(text, row):
         text = text.replace(old, new)
     for site in MADE_UP_SITES:
         text = text.replace(site, row.site)
-    return MADE_UP_ROW_IDENTIFIER.sub(lambda match: match.group(1) + row.field, text)
+    return MADE_UP_ROW_IDENTIFIER.sub(lambda match: f"obs/{on_row_clock(match.group(1), row)}/{row.field}", text)
 
 
 def orders_on_mcp_row(text, row):
     """A work order example of WO_RIG as a run with the CausalDiagnosis MCP shows it: on_mcp_row, with the order on the child asset
     of the row's component of the asset of the run in place of the made-up chiller's compressor, so that a call copied from it
-    names an asset that the metering layer maps to a component (MeterConfig.component_of). The made-up names are replaced in one
-    pass, the longest first, so that no name written for the asset is read again, also where the asset's name holds a made-up one."""
-    names = {f"{MADE_UP_ASSET}_{MADE_UP_PART}": row.child, MADE_UP_ASSET: row.asset, MADE_UP_PART: row.component}
+    names an asset that the metering layer maps to a component (MeterConfig.component_of), and with the schedule of the row
+    (_schedule) in place of the made-up one. The made-up names and dates are replaced in one pass, the longest first, so that nothing
+    written for the asset is read again, also where the asset's name holds a made-up one."""
+    names = {f"{MADE_UP_ASSET}_{MADE_UP_PART}": row.child, MADE_UP_ASSET: row.asset, MADE_UP_PART: row.component,
+             **dict(zip(_schedule(MADE_UP_ROW), _schedule(row)))}
     text = re.sub("|".join(map(re.escape, sorted(names, key=len, reverse=True))), lambda match: names[match.group(0)], text)
     return on_mcp_row(text, row)

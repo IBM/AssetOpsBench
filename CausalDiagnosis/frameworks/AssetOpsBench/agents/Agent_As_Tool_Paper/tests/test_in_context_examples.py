@@ -9,8 +9,10 @@ called on the server over the released file of an episode, the rig examples of t
 servers/iot, servers/fmsr and servers/wo, and the task tool examples against the answers of the task server of the AssetOpsBench rows
 on the repair rules row, which lists every task tool. On a run with the CausalDiagnosis MCP the examples written for the port show the
 site, a field and the profile of the asset of the run, the supervisor's diagnosis names the levels of the example start, the
-repair manual, the failure modes and the examples of the CausalDiagnosis MCP are written for the asset (their readings and
-probabilities illustrative), and every check above holds for them too."""
+repair manual, the failure modes and the examples of the CausalDiagnosis MCP are written for the asset (their readings, candidate
+probabilities, recovery and recovery posterior illustrative), and every check above holds for them too. A number that an example
+derives from another example or from the asset follows from them as the MCP or the asset derives it, on a run with the
+CausalDiagnosis MCP and among the made-up examples."""
 from CausalDiagnosis.utils.paths import PACKAGE
 import ast
 import asyncio
@@ -21,6 +23,7 @@ import os
 import re
 import shutil
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -678,8 +681,9 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
     components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR name the asset, its components and its served
     fields, show only fields of each tool's result model, rank the example start first and then development starts alone, none a
     start of the test set, and price the replacement as the MCP does (part, repair charge and visit charge; lead time and repair
-    downtime). Their readings and probabilities are the illustrative values of the module. Without the MCP every text is the
-    module's, which holds every made-up example that ROW_EXAMPLES replaces."""
+    downtime). Their readings, candidate probabilities, recovery and recovery posterior are the illustrative values of the module,
+    and the fault probabilities and the addressing follow from the candidates. Without the MCP every text is the module's, which
+    holds every made-up example that ROW_EXAMPLES replaces."""
     row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     specs = {s.name: s for s in sub_agent_registry.SURFACES["rig"]}  # the CausalDiagnosisAgent too, whose texts the control reads
     task_tools = [*(SimpleNamespace(name=n) for n in examples.TASK_TOOLS if n != examples.DIAGNOSIS_TOOL), _diagnosis_tool(rig_start)]
@@ -819,6 +823,279 @@ def test_every_number_that_the_mcp_derives_from_numbers_of_another_example_is_co
     moved = [_derived_numbers(_doubled_standard_fix(row)) for row in mcp_rows]
     for row, before, after in zip(mcp_rows, written, moved):
         assert all(a != b for b, a in zip(before, after) if b), (row.asset, before, after)
+
+
+def test_the_estimate_addresses_a_fault_with_the_fault_probability_of_its_component_not_the_listed_mass(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, where listed candidates of the ranking hold the replaced component at its healthy level,
+    the estimate's probability that the replacement addresses a fault is the ranking's current fault probability of that component
+    (E13, causal_tools.estimate_intervention_effect), so neither the total listed mass nor the fault probability of another component
+    can stand in for it. Each row here ranks after its example start, in place of its development starts, the example start and
+    every development start but the first, each with the component at its healthy level, so that the example start alone holds the
+    component off it: as every listed candidate has a positive probability, the addressing then lies below the listed mass and
+    below the fault probability of every other component that the example start holds off its healthy level. Each row is taken
+    first with an example start that holds the component alone off its healthy level, then with its own."""
+    estimate_tool = examples.CAUSAL_TOOLS["estimate_intervention_effect"]
+    for row in mcp_rows:
+        healthy = dict(row.healthy)
+        alone = dataclasses.replace(row, levels=tuple((c, level if c == row.component else healthy[c]) for c, level in row.levels))
+        for given in (alone, row):
+            start = dict(given.levels)
+            ranked = (tuple((c, start[c]) for c in given.components), *given.ranked[1:])
+            split = dataclasses.replace(given, ranked=tuple(tuple((c, healthy[c] if c == given.component else level) for c, level in combination)
+                                                            for combination in ranked))
+            addressing = _derived_numbers(split)[0]
+            [(_, ranking)] = tool_observations(examples.ranking_example(split))
+            listed, current = sum(k["probability"] for k in ranking["candidates"]), ranking["current_fault_probability"]
+            others = [current[c] for c, level in given.levels if c != given.component and level != healthy[c]]
+            assert addressing == current[given.component] and min([listed, *others]) - addressing > 1e-9, (given.asset, ranking)
+            [(_, shown)] = tool_observations(examples.on_mcp_row(estimate_tool, split))
+            assert shown["addresses_fault"] == addressing, (given.asset, shown)
+            assert _restated(ESTIMATE_RESTATED, examples.on_mcp_row(examples.CAUSAL_SUPERVISOR, split))[0] == addressing, given.asset
+
+
+def test_the_unlisted_count_of_the_evidence_example_follows_the_number_of_served_statistics(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on rows that serve the first statistic alone and one statistic more than the row serves,
+    the count that the evidence example does not list is every channel of the reading's sensor group with each served statistic
+    less the listed field, as the MCP's answer at its default level counts them, and its Finish line and CAUSAL_SUPERVISOR's first
+    reply state it."""
+    for row in mcp_rows:
+        for statistics in (row.statistics[:1], (*row.statistics, f"{row.statistics[-1]}_added")):
+            served = dataclasses.replace(row, statistics=statistics)
+            group = examples._readings(served)[0]
+            others = _counted_from_the_asset(served)[0]
+            assert others == len(dict(served.sensor_groups)[group]) * len(statistics) - 1, (row.asset, statistics, others)
+
+
+# the horizon, the cycle length and the date and time that the clock example's Finish line states
+CLOCK_RESTATED = re.compile(rf"of a horizon of {NUMBER}, a cycle is {NUMBER} seconds long, and the date and time of the current cycle is (\S+)\.")
+
+
+def _clock_from_the_asset(row):
+    """Asserts for row the relations of the test below on the clock example as a run with the CausalDiagnosis MCP shows it and returns
+    the cycle length and the date and time that it states."""
+    text = examples.on_mcp_row(examples.TASK_TOOLS["get_current_time"], row)
+    [(_, clock)], [(_, made_up)] = tool_observations(text), tool_observations(examples.TASK_TOOLS["get_current_time"])
+    epoch = datetime.fromisoformat(made_up["current_datetime"]) - timedelta(seconds=made_up["time"] * made_up["seconds_per_cycle"])
+    assert clock["seconds_per_cycle"] == row.seconds_per_cycle and clock["time"] == made_up["time"], (row.asset, clock)
+    moment = epoch + timedelta(seconds=clock["time"] * clock["seconds_per_cycle"])
+    assert datetime.fromisoformat(clock["current_datetime"]) == moment, (row.asset, clock, moment)
+    [(horizon, length, stated)] = CLOCK_RESTATED.findall(finish_line(text))
+    assert [json.loads(horizon), json.loads(length), stated] == [clock["horizon"], clock["seconds_per_cycle"], clock["current_datetime"]], row.asset
+    return clock["seconds_per_cycle"], clock["current_datetime"]
+
+
+def test_the_clock_example_of_a_run_with_the_mcp_states_the_cycle_length_that_the_asset_declares(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, the clock example states the seconds per cycle
+    that the asset declares (the clock of its defaults) and dates its cycle that many cycles of that length after cycle 0 of the
+    made-up clock, which the made-up example dates, as the metered task server dates a cycle; its Finish line restates them. The
+    values are computed, not typed: with twice the cycle length both move and every relation still holds."""
+    from CausalDiagnosis.datasets.tests.conftest import TINY_FILE
+
+    tiny = json.loads(TINY_FILE.read_text(encoding="utf-8"))
+    declared = {RIG_ASSET: get_profile(RIG_ASSET).defaults["clock"]["seconds_per_cycle"],
+                tiny["asset_id"]: tiny["defaults"]["clock"]["seconds_per_cycle"]}
+    for row in mcp_rows:
+        assert row.seconds_per_cycle == declared[row.asset], (row.asset, row.seconds_per_cycle)
+        before = _clock_from_the_asset(row)
+        after = _clock_from_the_asset(dataclasses.replace(row, seconds_per_cycle=2 * row.seconds_per_cycle))
+        assert all(a != b for b, a in zip(before, after)), (row.asset, before, after)
+
+
+# a date and time as the examples write it, and the two that the Finish line of the get_workorder example states
+STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+SCHEDULE_RESTATED = re.compile(r"scheduled from (\S+) to (\S+)\.")
+
+
+def _made_up_clock():
+    """Cycle 0, the cycle length and the current cycle of the made-up clock, as the made-up clock example states them."""
+    [(_, made_up)] = tool_observations(examples.TASK_TOOLS["get_current_time"])
+    length = made_up["seconds_per_cycle"]
+    return datetime.fromisoformat(made_up["current_datetime"]) - timedelta(seconds=made_up["time"] * length), length, made_up["time"]
+
+
+def _cited_on_the_asset_clock(row):
+    """Asserts for row the relations of the test below on the examples that cite readings as a run with the CausalDiagnosis MCP shows
+    them and returns every date and time that they show."""
+    epoch, made_up_length, now = _made_up_clock()
+    start, dated = dict(row.levels), []
+    for made_up in (examples.diagnosis_example([*start, "evidence_ids"], start), examples.TASK_TOOLS["declare_insufficient_evidence"],
+                    examples.TASK_SUPERVISOR):
+        shown = STAMP.findall(examples.on_mcp_row(made_up, row))
+        cycles = [(datetime.fromisoformat(stamp) - epoch).total_seconds() / made_up_length for stamp in STAMP.findall(made_up)]
+        assert cycles and all(c.is_integer() and 0 < c <= now for c in cycles), (made_up[:60], cycles)
+        assert [datetime.fromisoformat(stamp) for stamp in shown] == [epoch + timedelta(seconds=c * row.seconds_per_cycle) for c in cycles], (row.asset, shown)
+        dated += shown
+    return dated
+
+
+def test_every_reading_that_an_example_of_a_run_with_the_mcp_cites_lies_at_its_made_up_cycle_on_the_clock_that_the_asset_declares(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, every date and time of the diagnosis example,
+    the declaration example and TASK_SUPERVISOR, those of the identifiers of the readings that they cite, lies at the cycle at which
+    the made-up example sets it, on the clock of the cycle length that the asset declares, which the clock example states, from
+    cycle 0 of the made-up clock, and none lies beyond the cycle of the clock example. The dates are computed, not typed: with
+    twice the cycle length every relation still holds and every date moves."""
+    for row in mcp_rows:
+        before = _cited_on_the_asset_clock(row)
+        after = _cited_on_the_asset_clock(dataclasses.replace(row, seconds_per_cycle=2 * row.seconds_per_cycle))
+        assert all(a != b for b, a in zip(before, after)), (row.asset, before, after)
+
+
+def _schedule_of_the_fix(row):
+    """Asserts for row, or for the made-up examples where row is None, the relations of the test below and returns the cycles that the
+    schedule of the order spans and its finish."""
+    from servers.wo import workorders
+
+    shown = (lambda text: text) if row is None else (lambda text: examples.orders_on_mcp_row(text, row))
+    fix_text = examples.TASK_TOOLS["lookup_fix"]
+    [(_, manual)] = tool_observations(fix_text if row is None else examples.on_mcp_row(fix_text, row))
+    epoch, length, _now = _made_up_clock()
+    length = length if row is None else row.seconds_per_cycle
+    cycles = manual["standard"]["lead_time"] + manual["standard"]["repair_downtime"]
+    [text] = [shown(example) for example in examples.WO_RIG if steps(example)[0][1] == "get_workorder"]
+    [(_, answer)] = tool_observations(text)
+    order = answer["work_order"]
+    part, child = (EXAMPLE_PART, f"{EXAMPLE_ASSET}_{EXAMPLE_PART}") if row is None else (row.component, row.child)
+    assert (manual["component"], order["assetnum"]) == (part, child), (manual, order)
+    moments = [epoch.replace(tzinfo=timezone.utc) + timedelta(seconds=c * length) for c in (0, cycles)]
+    assert [order[key] for key in ("schedstart", "schedfinish")] == [workorders._iso(moment) for moment in moments], (order, moments)
+    assert SCHEDULE_RESTATED.findall(finish_line(text)) == [(order["schedstart"], order["schedfinish"])], text
+    # every other date of the WO examples would be one that the row does not write
+    assert len(STAMP.findall("".join(map(shown, examples.WO_RIG)))) == 2 * 2, examples.WO_RIG
+    return cycles, order["schedfinish"]
+
+
+def test_the_schedule_of_the_order_of_a_run_with_the_mcp_spans_the_fix_that_its_lookup_fix_example_states_on_the_declared_clock(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, the order of the get_workorder example is
+    scheduled from cycle 0 of the made-up clock over the lead time and the repair downtime of its component's standard fix, as the
+    lookup_fix example of the row states them, on the clock of the cycle length that the asset declares, and its Finish line
+    restates both dates. The made-up examples hold the same relation. The dates are computed, not typed: with every number of the
+    standard fix doubled the span doubles, with twice the cycle length the finish moves, and every relation still holds."""
+    _schedule_of_the_fix(None)
+    for row in mcp_rows:
+        cycles, finish = _schedule_of_the_fix(row)
+        longer, longer_finish = _schedule_of_the_fix(_doubled_standard_fix(row))
+        _, slower_finish = _schedule_of_the_fix(dataclasses.replace(row, seconds_per_cycle=2 * row.seconds_per_cycle))
+        assert longer == 2 * cycles and finish not in (longer_finish, slower_finish), (row.asset, cycles, longer, finish)
+
+
+def _times_named(text, name):
+    """How often text names name as a whole word."""
+    return len(re.findall(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text))
+
+
+def test_the_declaration_example_of_a_run_with_the_mcp_names_the_sensor_group_of_the_reading_of_the_evidence_example(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, the declaration example names as its separating
+    test, wherever the made-up example names the made-up group, a sensor group that the asset declares: the group of the reading of
+    the evidence example. The group is computed, not typed: with the asset's groups renamed it moves with them."""
+    made_up_text = examples.TASK_TOOLS["declare_insufficient_evidence"]
+    [(_, made_up)] = tool_observations(made_up_text)
+    made_up_group = made_up["separating_test"]["sensor_group"]
+    for row in mcp_rows:
+        for groups in (row.sensor_groups, tuple((f"{name}_renamed", fields) for name, fields in row.sensor_groups)):
+            named = dataclasses.replace(row, sensor_groups=groups)
+            text = examples.on_mcp_row(made_up_text, named)
+            [(_, declared)] = tool_observations(text)
+            [(_, evidence)] = tool_observations(examples.on_mcp_row(examples.CAUSAL_TOOLS["get_episode_evidence"], named))
+            [group] = {reading["sensor_group"] for reading in evidence["readings"]}
+            assert declared["separating_test"]["sensor_group"] == group and group in dict(groups), (row.asset, declared, group)
+            assert _times_named(text, group) == _times_named(made_up_text, made_up_group), (row.asset, text)
+            assert group == made_up_group or not _times_named(text, made_up_group), (row.asset, text)
+
+
+async def test_the_clock_example_of_a_run_with_the_mcp_writes_the_clock_as_the_task_server_does(world, rig_start, rig_ranked):
+    """On a run with the CausalDiagnosis MCP the clock example writes the horizon and the cycle length as the task server's
+    get_current_time does on a row whose preset keeps the asset's defaults, and its date and time in the same form."""
+    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
+    [(_, shown)] = tool_observations(examples.on_mcp_row(examples.TASK_TOOLS["get_current_time"], row))
+    meter, _engine, store, _ = harness.memory_engine_episode(world, "repair_rules")
+    with bound(store, harness.NAMES):
+        real = harness.body(await meter.call(TASK_SERVER, "get_current_time", {}))
+    written = [json.dumps([answer["horizon"], answer["seconds_per_cycle"], re.sub(r"\d", "0", answer["current_datetime"])]) for answer in (shown, real)]
+    assert written[0] == written[1], written
+
+
+# the count of the other fields of a group that the evidence example's Finish line and CAUSAL_SUPERVISOR's first reply state, with the
+# group, and the horizon that the clock example's Finish line states
+OTHERS_RESTATED = re.compile(r", and (\d+) other fields? of (\S+) lies? within")
+HORIZON_RESTATED = re.compile(rf"of a horizon of {NUMBER},")
+
+
+def _concise_not_listed(group, released, listed, plain):
+    """not_listed of the MCP's answer at its default level after one reading of group that releases the fields released, the field
+    listed above its normal range, every other field of the plain statistic inside it and every field of another statistic with no
+    normal range, as the MCP serves them (answer_levels.evidence, causal_tools.get_episode_evidence)."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import answer_levels
+
+    def item(field):
+        banded = field.endswith(f"_{plain}")
+        return {"n": 1, "t": 3, "sensor_group": group, "field": field, "unit": None, "rate": None, "normal_low": 0.0 if banded else None,
+                "normal_high": 1.0 if banded else None, "value": 2.0 if field == listed else 0.5,
+                "in_normal_range": (field != listed) if banded else None}
+
+    items = [item(field) for field in sorted(released)]
+    full = {"sensor_group": "all", "items": items, "evidence_ids": [f"obs/1/{field}" for field in sorted(released)]}
+    return answer_levels.evidence(full, SimpleNamespace(sensor_groups={}), "concise")["not_listed"]
+
+
+def _counted_from_the_asset(row):
+    """Asserts for row the relations of the test below on the examples as a run with the CausalDiagnosis MCP shows them (on_mcp_row)
+    and returns the numbers that follow from the asset: the count of the fields that the evidence example does not list and the
+    horizon of the clock example."""
+    evidence_text = examples.on_mcp_row(examples.CAUSAL_TOOLS["get_episode_evidence"], row)
+    [(_, evidence)] = tool_observations(evidence_text)
+    [group] = {reading["sensor_group"] for reading in evidence["readings"]}
+    released = {f"{field}_{statistic}" for field in dict(row.sensor_groups)[group] for statistic in row.statistics}
+    [listed] = [entry["field"] for entry in evidence["fields"]]
+    assert listed in released and evidence["not_listed"] == _concise_not_listed(group, released, listed, row.statistics[0]), (row.asset, evidence)
+    others = evidence["not_listed"].get(group, 0)
+    for text in (finish_line(evidence_text), examples.on_mcp_row(examples.CAUSAL_SUPERVISOR, row)):
+        assert OTHERS_RESTATED.findall(text) == ([(str(others), group)] if others else []), (row.asset, text)
+    clock_text, profile_text = (examples.on_mcp_row(examples.TASK_TOOLS[tool], row) for tool in ("get_current_time", "get_asset_profile"))
+    [(_, clock)], [(_, profile)] = tool_observations(clock_text), tool_observations(profile_text)
+    assert clock["horizon"] == profile["horizon"] == row.horizon, (row.asset, clock, profile)
+    assert _restated(HORIZON_RESTATED, finish_line(clock_text)) == [row.horizon], row.asset
+    return others, clock["horizon"]
+
+
+def test_the_unlisted_fields_and_the_horizon_that_the_examples_of_a_run_with_the_mcp_state_are_computed_from_the_asset(mcp_rows):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, the evidence example counts as not listed every
+    field that its one reading releases, each channel of its sensor group with each served statistic, but the one it lists, as the
+    MCP's answer at its default level counts them (answer_levels.evidence), its Finish line and CAUSAL_SUPERVISOR's first reply state
+    that count, and the clock example states the horizon that the profile example states. On the rig's asset those fields are the
+    group's in the MCP's view of the asset. The numbers are computed, not typed: with twice the served statistics and twice the
+    horizon every relation still holds and both numbers move, and where a reading releases the listed field alone the example
+    gives no count and no clause, as the MCP gives none."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_view
+
+    [rig] = [row for row in mcp_rows if row.asset == RIG_ASSET]
+    group = examples._readings(rig)[0]
+    assert {f"{field}_{statistic}" for field in dict(rig.sensor_groups)[group] for statistic in rig.statistics} == set(asset_view(RIG_ASSET).group_fields(group))
+    for row in mcp_rows:
+        before = _counted_from_the_asset(row)
+        moved = dataclasses.replace(row, statistics=(*row.statistics, *(f"{statistic}_moved" for statistic in row.statistics)), horizon=2 * row.horizon)
+        after = _counted_from_the_asset(moved)
+        assert all(a != b for b, a in zip(before, after)), (row.asset, before, after)
+        alone = dataclasses.replace(row, sensor_groups=tuple((name, (row.field,)) for name, _ in row.sensor_groups), statistics=row.statistics[:1])
+        assert _counted_from_the_asset(alone)[0] == 0, row.asset
+
+
+def test_the_made_up_examples_of_the_mcp_state_what_the_mcp_derives_from_each_other():
+    """The made-up examples of the CausalDiagnosis MCP, which the paper's appendix prints, agree as the MCP derives one number from
+    another: the estimate's probability that replacing the component addresses a fault is the made-up ranking's current fault
+    probability of that component (E13, causal_tools.estimate_intervention_effect), its price is the part plus the repair charge
+    and any visit charge and its duration the lead time plus the repair downtime of the made-up lookup_fix example, and its Finish
+    line and CAUSAL_SUPERVISOR's reply restate its numbers. The made-up clock example states the made-up profile's horizon."""
+    [(_, ranking)], [(_, effect)], [(_, manual)] = (tool_observations(text) for text in (
+        examples.CAUSAL_TOOLS["rank_root_causes"], examples.CAUSAL_TOOLS["estimate_intervention_effect"], examples.TASK_TOOLS["lookup_fix"]))
+    component = effect["action"].removeprefix("replace:")
+    assert effect["addresses_fault"] == ranking["current_fault_probability"][component], (effect, ranking["current_fault_probability"])
+    standard = manual["standard"]
+    assert manual["component"] == component and effect["price"] == standard["part"] + standard["repair_charge"] + standard.get("visit_charge", 0)
+    assert effect["duration"] == standard["lead_time"] + standard["repair_downtime"], (effect, standard)
+    numbers = [effect[key] for key in ("addresses_fault", "recovery", "price", "duration")]
+    for text in (finish_line(examples.CAUSAL_TOOLS["estimate_intervention_effect"]), examples.CAUSAL_SUPERVISOR):
+        assert _restated(ESTIMATE_RESTATED, text) == numbers, text
+    assert examples.clock_example(examples.MADE_UP_ROW) == examples.TASK_TOOLS["get_current_time"]
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
