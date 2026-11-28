@@ -325,16 +325,36 @@ def test_public_rules_completion_agrees_with_the_existing_board(recorded, wait_s
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
 
     profile = facts()
-    flags = {"clock_runs": clock, "reads_take_time": not recorded, "wait_served": wait_served, "summary_call": not recorded}
+    flags = {"clock_runs": clock, "reads_take_time": not recorded, "wait_served": wait_served}
     book = ledger(flags, profile=profile)
     board = Board(profile=copy.deepcopy(profile), clock_runs=clock, reads_take_time=not recorded,
-                  summary_call=not recorded, unserved=frozenset() if wait_served else frozenset(("wait",)))
+                  unserved=frozenset() if wait_served else frozenset(("wait",)))
     if recorded:
         book.record(KNOWLEDGE, {}, answer(result={}, status={"time": 1, "recorded_from": 0, "recorded_until": 0}))
         board.status = {"time": 1, "recorded_from": 0, "recorded_until": 0}
     actual = book.walk().needs(("fan", "belt"))
     expected = board.completion(("fan", "belt"))
     assert (actual.price, actual.time, actual.calls) == (expected.price, expected.cycles, expected.calls)
+
+
+def test_public_rules_a_wait_costs_what_the_existing_board_counts_for_it():
+    """A wait step of the walk takes the cycles and the calls that the plan check of the present agent counts for the same wait
+    over the same open visits (Board.wait_cycles, Board.wait_calls), for every timeout up to past the last close: one call per
+    public event of a visit strictly inside the wait and the call that reaches its end."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
+
+    profile = facts()
+    book = ledger(profile=profile)
+    order(book)
+    order(book, "belt", "o2")
+    board = Board(profile=copy.deepcopy(profile))
+    counts = set()
+    for timeout in range(1, max(book.open_targets().values()) + 2):
+        cost = book.walk().step(WAIT, {"timeout": timeout})
+        end = board.wait_cycles(timeout)
+        assert (cost.time, cost.calls) == (end, board.wait_calls(0, end, book._visits())), timeout
+        counts.add(cost.calls)
+    assert len(counts) > 1
 
 
 def test_public_rules_thinking_modes_match_the_environment():

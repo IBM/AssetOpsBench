@@ -1,5 +1,5 @@
 import json
-from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, tool_surface
+from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, registered_servers, tool_surface
 from CausalDiagnosis.utils.json_files import write_json
 from CausalDiagnosis.utils import frameworks
 from . import play_one_episode, harness_rule
@@ -29,6 +29,41 @@ def causal_surface(asset_id, store=None):
     built = surface(profile.text["short_noun"], profile.text.get("example_channel"), profile.statistics["served"])
     built.asset, built.contract = asset_id, tool_contract.load_contract(asset_id)
     return built
+
+
+def widest_plan_schema(asset_id, server_set, store=None, plan_length=None):
+    """The schema of a plan reply of the CausalDiagnosis agent on a server set of an asset in its widest form, which the opening check
+    of a cluster job sends (opening_plan_schemas): generated as the controller generates it (controller.episode_plan_schema) on the
+    surface of causal_surface, from the contracts of every server of the set with the diagnostics server, with the recall step and,
+    where plan_length is given, at most that count of steps."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import episode_plan_schema
+
+    options = CausalLoopOptions(plan_length=plan_length, recall=True)
+    return episode_plan_schema(causal_surface(asset_id, store), None, registered_servers(server_set, True), options)[2]
+
+
+def opening_plan_schemas(lines, extra=()):
+    """The schemas of a plan reply that the opening check of a cluster job sends, one request bound to each
+    (cluster_jobs/3_run/run_lines.sh): the widest schema (widest_plan_schema) of every distinct asset, server set and count of steps
+    among the lines of the job, each line read as run_grid.sbatch passes it to the driver, its words with the agent plan_execute
+    where it names none and then the words of GRID_EXTRA, the count of steps that of a line of the CausalDiagnosis agent and none for
+    another agent. The schema that a row of the agent sends lies in one of them, in its values and in the fields and keywords that it
+    writes, which cluster_jobs/tests/test_opening_reply_schema.py holds for every grid file."""
+    from .command_line import build_parser, configure
+    from .runner_setup import causal_options, default_servers, store_settings
+
+    keys = {}
+    for line in lines:
+        if line.startswith("#") or not line.strip():  # the lines that run_grid.sbatch plays, as it reads the file
+            continue
+        words = line.split()
+        a = build_parser().parse_args([*words, *([] if "--agent" in words else ["--agent", "plan_execute"]), *extra])
+        config_name, config, _ = configure(a)
+        a.servers = a.servers or default_servers(a.agent, config_name)
+        plan_length = causal_options(a)["plan_length"] if a.agent == "causal" else None
+        keys.setdefault((config.asset_id, a.servers, plan_length), store_settings(a))
+    return [widest_plan_schema(asset_id, server_set, store, plan_length) for (asset_id, server_set, plan_length), store in keys.items()]
 
 
 def run_causal(backend, launchers, question, options, surface=None):

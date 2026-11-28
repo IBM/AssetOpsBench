@@ -104,7 +104,8 @@ opening_checks() {
   # 2. the endpoint file of the agent model against the tracked serving file of record (run_ledger/ serving --check); a
   #    difference stops a registered job and is printed for a development job;
   # 3. the answers of the served model: one timed call, its seconds and the cycles it would charge at the thinking rate of every
-  #    asset profile, printed only, and one request bound to the reply schema of the plan, whose refusal by the engine stops the job.
+  #    asset profile, printed only, and one request bound to each reply schema of the plan that the lines send, whose refusal by the
+  #    engine stops the job.
   local label status
   label=$DIGESTS/$(tree_id).json
   if [ ! -s "$label" ]; then
@@ -150,32 +151,39 @@ except Exception as exc:  # noqa: BLE001 - as the call itself, the rates print w
     rates = [f"unknown, {type(exc).__name__}"]
 print(f"OPENING_CALL {outcome} seconds {seconds:.3f} cycles " + ("; ".join(rates) or "none"))
 PY
-  # The engine takes the reply schema only if it answers a request that is bound to it. The request follows the timed call, so that
-  # the timed call stays the first request of the engine, and carries the plan schema in the field response_format as the controller
-  # sends it, in its widest form: every kind and mode of the reader and no count of steps. An answer with an error status is the
-  # engine's refusal and stops the job. No answer at all stops nothing, as for the timed call, while a check that cannot be built
-  # (the reply schema does not import) stops the job too. The reply is not read, so a good answer shows that the engine takes the
-  # field and not that it binds the reply.
-  python - "$(endpoint_url "$ENDPOINT_FILE")" "$SERVED_NAME" "$FORK" <<'PY' || return 2
+  # The engine takes the reply schema only if it answers a request that is bound to it. The requests follow the timed call, so that
+  # the timed call stays the first request of the engine, and each carries in the field response_format a plan schema as the
+  # controller generates it, in its widest form for every distinct asset, server set and count of steps of the lines of the job
+  # (agent_runs.opening_plan_schemas), so that the schema of every row lies in one of them. An answer with an error status is the
+  # engine's refusal and stops the job. No answer at all stops nothing and sends no further request, as for the timed call, while a
+  # check that cannot be built (the reply schema does not import) stops the job too. The reply is not read, so a good answer shows
+  # that the engine takes the field and not that it binds the reply.
+  python - "$(endpoint_url "$ENDPOINT_FILE")" "$SERVED_NAME" "$FORK" "$PLAY_PATH" "${GRID_EXTRA:-}" <<'PY' || return 2
 import json, os, sys, urllib.error, urllib.request
-base, model, fork = sys.argv[1:4]
+base, model, fork, lines, extra = sys.argv[1:6]
 sys.path[:0] = [fork, os.path.join(fork, "src")]
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema, reply_schema
-schema = reply_schema.plan_schema_of(plan_schema.KINDS, plan_schema.MODES)
-body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Reply with the word ready."}], "max_tokens": 1,
-                   "response_format": reply_schema.response_format(reply_schema.PLAN, schema)}).encode()
-request = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body, headers={
-    "Content-Type": "application/json", **({"Authorization": "Bearer " + os.environ["API_KEY"]} if os.environ.get("API_KEY") else {})})
-try:
-    urllib.request.urlopen(request, timeout=600).read()
-except urllib.error.HTTPError as exc:
-    print(f"OPENING_REPLY_SCHEMA_REFUSED the engine answered {exc.code} to a request bound to the reply schema of the plan: "
-          + exc.read()[:300].decode(errors="replace"), file=sys.stderr)
-    sys.exit(2)
-except Exception as exc:  # noqa: BLE001 - no answer at all, which the timed call met as well and this check does not judge
-    print(f"OPENING_REPLY_SCHEMA_UNANSWERED {type(exc).__name__}")
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import reply_schema
+from CausalDiagnosis.experiments.episode_runners.run_episodes.agent_runs import opening_plan_schemas
+with open(lines, encoding="utf-8") as f:
+    schemas = opening_plan_schemas(f.read().splitlines(), extra.split())
+taken = []
+for schema in schemas:
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Reply with the word ready."}], "max_tokens": 1,
+                       "response_format": reply_schema.response_format(reply_schema.PLAN, schema)}).encode()
+    request = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body, headers={
+        "Content-Type": "application/json", **({"Authorization": "Bearer " + os.environ["API_KEY"]} if os.environ.get("API_KEY") else {})})
+    try:
+        urllib.request.urlopen(request, timeout=600).read()
+    except urllib.error.HTTPError as exc:
+        print(f"OPENING_REPLY_SCHEMA_REFUSED the engine answered {exc.code} to a request bound to the reply schema of the plan "
+              f"{reply_schema.digest(schema)}: " + exc.read()[:300].decode(errors="replace"), file=sys.stderr)
+        sys.exit(2)
+    except Exception as exc:  # noqa: BLE001 - no answer at all, which the timed call met as well and this check does not judge
+        print(f"OPENING_REPLY_SCHEMA_UNANSWERED {type(exc).__name__}")
+        break
+    taken.append(reply_schema.digest(schema))
 else:
-    print("OPENING_REPLY_SCHEMA_OK")
+    print("OPENING_REPLY_SCHEMA_OK " + " ".join(taken))
 PY
 }
 # a job with a served model, whose serving job exports ENDPOINT_FILE, opens with the checks

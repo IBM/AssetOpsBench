@@ -1,6 +1,6 @@
 """Public accounting for recorded condition levels, independent of agent state.
 
-Binding flags are clock_runs, reads_take_time, summary_call and wait_served.
+Binding flags are clock_runs, reads_take_time and wait_served.
 Absent flags describe the native action surface. Facts and answer receipts supply
 all prices, limits, durations and record extents. A walk never changes its ledger.
 """
@@ -295,7 +295,7 @@ class RecordedWalk(Walk):
                             order_price=orders, visit_charge=visit,
                             read_duration=durations["read"] if ledger.flags.get("reads_take_time", True) else 0,
                             first_offset=int("recorded_until" in ledger._status),
-                            summary_call=ledger.flags.get("summary_call", True), clock_runs=ledger.clock_runs,
+                            clock_runs=ledger.clock_runs,
                             wait_served=ledger.flags.get("wait_served", True), forward_read=self._forward())
 
     def _forward(self):
@@ -387,7 +387,7 @@ class RecordedWalk(Walk):
                 moments = set()
                 for members in self.visits.values():
                     moments |= visit_moments(ledger._schedule(members))
-                calls = wait_calls(self.time, self.time + duration, moments, ledger.flags.get("summary_call", True))
+                calls = wait_calls(self.time, self.time + duration, moments)
         if row.commits:
             ledger.commitment = {"tool": row.name, "args": copy.deepcopy(args)}
         if row.ends:

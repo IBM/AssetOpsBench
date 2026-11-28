@@ -63,6 +63,18 @@ def request_settings(llm, temperature=None):
             "transport": {**settings["transport"], "sessions": SESSIONS, "tool_timeout_s": None, "deadline": DEADLINE_RULE}}
 
 
+def episode_plan_schema(surface, listing, servers, options):
+    """The table of an episode, the forms of the expectations of its tools and the schema of a plan reply: the declaration of the run,
+    which the surface builds from the contract that the driver handed it and, on the rows of AssetOpsBench's servers, from its binding
+    (Surface.declaration), joined with the listing, or with the contracts' listing of the servers where the sessions list nothing, and
+    the schema that the generator writes from the table, the forms and the options alone. The opening check of a cluster job builds
+    the schemas that it sends with it (agent_runs.widest_plan_schema)."""
+    declaration = surface.declaration(listing)
+    table = tool_table.table_of_episode(declaration, listing, list(servers), surface.contract_listing)
+    forms = expectation_forms(table, ())
+    return table, forms, reply_schema.plan_schema_of(table, forms, options)
+
+
 # the note of a finish on a clocked row that serves no wait and whose reads play no cycles, where no step of the agent reaches the close
 NO_WAY_TO_THE_CLOSE = ("No wait is served and no read plays cycles on this row, so the controller finished before the last work order "
                        "closed and without its verification.")
@@ -169,20 +181,16 @@ class CausalLoopRunner:
 
     # ----- the model -----
     def _table(self, listing):
-        """The table of the episode, once the sessions have listed their tools: the declaration of the run, which the surface builds
-        from the contract that the driver handed it and, on the rows of AssetOpsBench's servers, from its binding (Surface.declaration),
-        joined with the listing, or with the contracts' listing of the run's servers where the sessions list nothing; and the forms of
-        the expectations of its tools."""
-        declaration = self.surface.declaration(listing)
-        self.table = tool_table.table_of_episode(declaration, listing, list(self._server_paths), self.surface.contract_listing)
-        self.forms = expectation_forms(self.table, ())
+        """The table of the episode, the forms of the expectations of its tools and the schema of a plan reply over the servers of the
+        run (episode_plan_schema), once the sessions have listed their tools."""
+        self.table, self.forms, self.plan_reply_schema = episode_plan_schema(self.surface, listing, self._server_paths, self.options)
 
     def _reply_schemas(self):
         """The schemas of the plan and of the differential of this row, built once after the listing, the plan's by the generator from
-        the table, the forms of its expectations and the options of the run alone, with their digests and whether the backend takes a
-        response format on the board; the response format of each with the switch on, else none."""
+        the table, the forms of its expectations and the options of the run alone (_table), with their digests and whether the backend
+        takes a response format on the board; the response format of each with the switch on, else none."""
         board = self.board
-        schemas = {reply_schema.PLAN: reply_schema.plan_schema_of(self.table, self.forms, self.options),
+        schemas = {reply_schema.PLAN: self.plan_reply_schema,
                    reply_schema.DIFFERENTIAL: reply_schema.differential_schema()}
         board.reply_schema = {**{name: reply_schema.digest(schema) for name, schema in schemas.items()}, "bound": 0,
                               "carried": self._takes_schema()}
