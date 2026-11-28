@@ -66,6 +66,13 @@ def preset(name):
     return compose(json.loads(preset_path(name).read_text(encoding="utf-8")))
 
 
+def without_thinking_clock(config):
+    """The gym plays no clock that charges thinking time, so a configuration with one plays in the instant mode."""
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_2_real_time import THINKING_MODES
+
+    return replace(config, clock_mode="instant") if config.clock_mode in THINKING_MODES else config
+
+
 def observation_json(gym, text):
     """The JSON part of an observation text: a step text is the envelope, the reset text is the briefing followed by
     the profile. The hidden field names are checked as keys, since the briefing prose may use the words in another
@@ -345,10 +352,9 @@ def test_the_default_gym_plays_no_start_of_the_test_set(name):
     oracle episode that the gym's own reset adds. The gym plays no clock that charges thinking time, so a preset with one plays
     in the instant mode of its row, whose reset draws the start before the clock."""
     from CausalDiagnosis.datasets.splits.development_split import starts_of_test_set
-    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_2_real_time import THINKING_MODES
 
     config = preset(name)
-    gym = HydraulicRigGym(replace(config, clock_mode="instant") if config.clock_mode in THINKING_MODES else config, FACTS, label_of=None)
+    gym = HydraulicRigGym(without_thinking_clock(config), FACTS, label_of=None)
     held = set(starts_of_test_set(gym.env.profile, gym.env.blocks))
     played = set()
     for seed in range(200):
@@ -396,4 +402,4 @@ def test_a_start_fixed_in_the_configuration_must_be_a_development_start():
 def test_gymnasium_check_env_passes(name):
     from gymnasium.utils.env_checker import check_env
 
-    check_env(HydraulicRigGym(preset(name), FACTS, label_of=None), skip_render_check=True)
+    check_env(HydraulicRigGym(without_thinking_clock(preset(name)), FACTS, label_of=None), skip_render_check=True)
