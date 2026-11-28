@@ -163,9 +163,9 @@ def test_a_recorded_episode_past_the_compaction_trigger_compacts_and_without_the
 
     def plans(prompt, call):
         if "No reading yet." in prompt:
-            return plan_json([dict(VERIFYING_READ)], mode="test_first")
-        return json.dumps({"branch": 1, "mode": "act_now", "why": "scripted", "candidates": [{"levels": {}, "failure_mode_ids": []}],
-                           "steps": [{"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": []}, {"kind": "finish"}]})
+            return plan_json([dict(VERIFYING_READ)])
+        return json.dumps({"follow": 1, "why": "scripted", "candidates": [{"cites": []}],
+                           "steps": [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": []}, {"tool": "finish"}]})
 
     def compactions(out):
         server, _requests = _planner_endpoint(ScriptedPlanner(plans), context=1000, count=950)

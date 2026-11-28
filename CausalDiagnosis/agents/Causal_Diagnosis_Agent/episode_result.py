@@ -16,7 +16,7 @@ class ToolRecord:
 
 @dataclass
 class StepRecord:
-    kind: str
+    tool: str  # the tool of the table that the step names, or recall
     args: dict
     expect: dict
     # done, surprise, failed (a check that failed with the expectations off), standing (a step whose effect already stood on the
@@ -38,7 +38,7 @@ class PlanRecord:
     parse_errors: list = field(default_factory=list)
     check_problems: list = field(default_factory=list)
     schedule: dict = None  # the schedule that the board showed at the planning turn (candidate_plan_schedule.py), None with the switch off or without one
-    # a plan cut at its first step that the controller cannot use: {"step": that step, "steps": the kinds of it and of every step
+    # a plan cut at its first step that the controller cannot use: {"step": that step, "steps": the tools of it and of every step
     # after it, which did not run, "reasons": why}; None for a plan that ran whole or not at all
     cut: dict = None
 

@@ -67,7 +67,7 @@ OUR_PORTS = Path(__file__).resolve().parent / "ports"  # bench_1, beside this fi
 MODEL = "granite-stand-in"
 CACHED = 4  # the cached prompt tokens that the stand-in endpoints report on every model reply of the six rows
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
-FINISH = {"kind": "finish", "args": {}, "expect": {}, "evidence": []}
+FINISH = {"tool": "finish", "args": {}, "expect": {}, "evidence": []}
 
 
 def port_names(asset_id):
@@ -142,25 +142,30 @@ NO_PROFILE = "No profile read yet"
 STILL_TO_READ = re.compile(r"Still to read before a reading on this row, as steps of their own: ([a-z_, ]+)\.")
 
 
-def plan_reply(steps, mode="act_now"):
-    return json.dumps({"branch": 1, "mode": mode, "why": "scripted: the row is played through once", "steps": steps})
+def plan_reply(steps):
+    return json.dumps({"follow": 1, "why": "scripted: the row is played through once", "steps": steps})
 
 
 def causal_reply(asset_id):
     """The planner of the causal agent without a model: an orientation that names two components of the asset, the opening
-    plan that the controller asks for, the reads the surface asks for before a reading, then a plan that finishes."""
-    differential = [{"component": c, "expected_symptoms": "a shifted reading", "failure_mode_ids": []} for c in get_profile(asset_id).components[:2]]
+    plan that the controller asks for, the failure modes of each component once the profile names them where a call reads one
+    component (change 3 of the plan page), the reads the surface asks for before a reading, then a plan that finishes."""
+    components = get_profile(asset_id).components
+    differential = [{"component": c, "expected_symptoms": "a shifted reading", "failure_mode_ids": []} for c in components[:2]]
 
     def reply(prompt):
         if ORIENTATION_HEADING in prompt:
             return json.dumps({"differential": differential})
         if SUMMARY_HEADING in prompt:
             return "Scripted causal loop complete."
+        per_component = "one component per call" in prompt  # the tool line of a row whose failure modes come one component per call
         if NO_PROFILE in prompt:
-            return plan_reply([{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}}, {"kind": "fix_history"}], "test_first")
+            modes = [] if per_component else [{"tool": "get_failure_modes", "args": {"component": ""}}]
+            return plan_reply([{"tool": "get_asset_profile"}, *modes, {"tool": "get_fix_history"}])
         missing = STILL_TO_READ.search(prompt)
-        if missing:
-            return plan_reply([{"kind": kind.strip()} for kind in missing.group(1).split(",")], "test_first")
+        modes = [{"tool": "get_failure_modes", "args": {"component": c}} for c in components] if per_component and "## Differential" not in prompt else []
+        if missing or modes:
+            return plan_reply(modes + [{"tool": tool.strip()} for tool in (missing.group(1).split(",") if missing else [])])
         return plan_reply([dict(FINISH)])
     return reply
 

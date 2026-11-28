@@ -2,13 +2,13 @@ from CausalDiagnosis.agents.utils import core_texts
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import ReadWalk, profile_level, visit_closes
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS, commitment_text
 from . import plan_schema
+from .plan_schema import internal_candidates
 from .standing import Walked, commitment_of, planned_candidate, requests_of, standing, standing_commitment
 
 
-# the reasons for a step or a mode that the row or the run does not offer, each naming the change first; a reply that a schema bound
-# holds no such kind and no such mode, since the schema of a row leaves them out
+# the reasons for a step that the row or the run does not offer, each naming the change first; a reply that a schema bound holds no
+# such step, since the schema of a row leaves it out
 UNSERVED_STEP = "leave this step out, since this row serves no {step_name} step"
-UNSERVED_MODE = "choose a mode among {modes}, since this row serves no {step_name} step"
 UNNEEDED_STEP = "leave this step out, since this row needs no {step_name} step"
 NO_TIME_PASSES = "leave this step out, since no {time_unit} passes on this row"
 NOT_OFFERED = "leave this step out, since this run offers no {step_name} step"
@@ -50,13 +50,13 @@ def _opening_problems(plan):
         problems.append((None, f"leave candidates out of a plan made before the profile is read, and list them {plan_schema.NEXT_REQUEST}"))
     later = f"leave this step out and plan it {plan_schema.NEXT_REQUEST}"
     for i, step in enumerate(plan.steps, 1):
-        name = f"step {i} ({step.kind})"
+        name = f"step {i} ({step.tool})"
         if step.kind not in (*plan_schema.OPENING_KINDS, "finish"):
             problems.append((i, f"{name}: {later}, since {plan_schema.OPENING_RULE}"))
         elif step.kind in ("time", "extent"):
             problems.append((i, f"{name}: {later}, since the profile says whether this row needs it"))
         elif step.kind == "failure_modes" and not profile_read:
-            problems.append((i, f"{name}: put the profile step before this step, since the profile names the components"))
+            problems.append((i, f"{name}: put the {plan_schema.TOOL_OF_HANDLER['profile']} step before this step, since the profile names the components"))
         profile_read = profile_read or step.kind == "profile"
     return problems
 
@@ -85,7 +85,7 @@ def check_plan(plan, board):
 
 def step_problems(plan, board):
     """The reasons the controller refuses a plan, each as (step, reason): the step that the reason belongs to, or None for a
-    reason on the plan as a whole, its candidates, its branch and its mode and the fit to the budget, the horizon and the step
+    reason on the plan as a whole, its candidates, the rank it follows and the fit to the budget, the horizon and the step
     cap, so that a plan runs up to its first refused step (controller._model_plan). The check keeps the rules that do not come
     from the diagnostics server: the plan schema and what the environment would refuse, the fit to the budget, the horizon and
     the step cap, the declaration that cites a reading and the read that verifies a repair before finish.
@@ -110,8 +110,9 @@ def step_problems(plan, board):
     components = profile["components"]
     groups = profile["sensor_groups"]
     # the ranking's candidates followed by the plan's own, or by the board's kept list when the plan lists none
-    problems += candidate_problems(plan.candidates, profile)
-    candidates = board.candidates(board.as_candidates(plan.candidates) if plan.candidates and not problems else None)
+    own_candidates = internal_candidates(plan.candidates, profile["healthy"])
+    problems += candidate_problems(own_candidates, profile)
+    candidates = board.candidates(board.as_candidates(own_candidates) if own_candidates and not problems else None)
     of = ("candidates of yours" if not server else "ranked candidates" if len(candidates) == len(board.ranked())
           else "ranked candidates and candidates of yours")
     read_before = any(i.startswith("obs/") for i in board.known_ids())
@@ -135,25 +136,22 @@ def step_problems(plan, board):
     open_until = {o["component"]: o.get("expected_close_t") for o in board.open_orders()}
     planned = []
     totals = []  # the prices, the cycle and the tool calls of the walk before each step, then after the last
-    if plan.branch is not None and candidates and plan.branch > len(candidates):
-        problems.append(f"branch {plan.branch} is not among the {len(candidates)} {of}")
-    if plan.mode in board.unserved:
-        served = [mode for mode in plan_schema.MODES if mode not in board.unserved]
-        problems.append(f"mode {plan.mode}: {UNSERVED_MODE.format(modes=_joined_names(served), step_name=plan.mode)}")
+    if plan.follow is not None and candidates and plan.follow > len(candidates):
+        problems.append(f"follow {plan.follow} is not among the {len(candidates)} {of}")
     own(None)
     # what the walk has done before each step, so that a step stands in the walk exactly when it will stand when it is reached
     walked = Walked(candidates=candidates)
     for i, step in enumerate(plan.steps, 1):
         own(i - 1)  # a step may end early (continue), so its reasons are claimed when the next one begins
         totals.append((money, time, calls))
-        name = f"step {i} ({step.kind})"
+        name = f"step {i} ({step.tool})"
         given = len(problems)  # a step with a reason on its own form never stands
         joined, run = run, None  # every step but an order ends the run of orders
         if step.kind in board.unserved:
-            problems.append(f"{name}: {UNSERVED_STEP.format(step_name=step.kind)}")
+            problems.append(f"{name}: {UNSERVED_STEP.format(step_name=step.tool)}")
         elif step.kind in plan_schema.OPENING_KINDS:
             if step.kind in plan_schema.SURFACE_KINDS and step.kind not in board.required_opening:
-                problems.append(f"{name}: {UNNEEDED_STEP.format(step_name=step.kind)}")
+                problems.append(f"{name}: {UNNEEDED_STEP.format(step_name=step.tool)}")
             component = step.args.get("component")
             if component and component not in components:
                 problems.append(f"{name}: unknown component {component!r}, and the components are {', '.join(components)}")
@@ -171,7 +169,7 @@ def step_problems(plan, board):
                 continue
             missing = [kind for kind in board.required_opening if kind not in opened]
             if missing:
-                problems.append(f"{name}: a reading on this row needs the steps {' and '.join(missing)} first, which give its window of the record")
+                problems.append(f"{name}: a reading on this row needs the steps {' and '.join(plan_schema.TOOL_OF_HANDLER[k] for k in missing)} first, which give its window of the record")
             rank = step.expect.get("top_rank")
             if server and rank is not None and candidates and rank > len(candidates):
                 problems.append(f"{name}: expect.top_rank {rank} is not among the {len(candidates)} {of}")
@@ -189,8 +187,15 @@ def step_problems(plan, board):
                 read_before = True
             money += price
             time += duration
+        elif step.kind == "diagnose" and step.candidate is None:  # the levels written out under the arguments of the write
+            written = {c: step.args[c] for c in components if c in step.args and step.args[c] != profile["healthy"][c]}
+            problems += [f"{name}: {reason.split(': ', 1)[1]}" for reason in candidate_problems([{"levels": written, "failure_mode_ids": []}], profile)]
+            if len(problems) > given or standing(step, board, walked=walked) is None:
+                _commit(step, board, walked, committed, None, problems, name)
+                committed = True
+                calls += 1
         elif step.kind == "diagnose":
-            rank = step.args["rank"]
+            rank = step.candidate
             if not candidates and server:
                 problems.append(f"{name}: no ranking exists yet; read first, or list candidates of your own under candidates")
             elif not candidates:
@@ -236,18 +241,21 @@ def step_problems(plan, board):
                 problems.append(f"{name}: {NO_TIME_PASSES.format(**KIND_WORDS)}")
                 continue
             start = time
-            time += board.wait_cycles(step.args["cycles"])
+            time += board.wait_cycles(step.args["timeout"])
             calls += board.wait_calls(start, time, visits)
+        elif step.kind == "changes":  # the change summary, a counted call that is free and takes no time
+            calls += 1
         elif step.kind == "recall":  # free: no call, no price, no cycle
-            group, (first, last) = step.args["sensor_group"], step.args["observations"]
+            group, (first, last) = step.args.get("series"), step.args["observations"]
+            groups_named = [group] if group else sorted({row["sensor_group"] for row in board.collapsed_rows})
             if not board.recall_offered:
-                problems.append(f"{name}: {NOT_OFFERED.format(step_name=step.kind)}")
-            elif not board.recallable(group, first, last):
-                problems.append(f"{name}: {NOT_COLLAPSED.format(**KIND_WORDS, name=group, first=first, last=last)}")
-        elif step.kind in board.state_writes:  # a write of a public state, which no surface of this agent declares (standing)
+                problems.append(f"{name}: {NOT_OFFERED.format(step_name=step.tool)}")
+            elif not any(board.recallable(g, first, last) for g in groups_named):
+                problems.append(f"{name}: {NOT_COLLAPSED.format(**KIND_WORDS, name=group or 'of any name', first=first, last=last)}")
+        elif step.tool in board.state_writes:  # a write of a public state, which no surface of this agent declares (standing)
             if len(problems) > given or standing(step, board, walked=walked) is None:
                 calls += 1
-                state, value = board.state_writes[step.kind]
+                state, value = board.state_writes[step.tool]
                 walked.states[state] = value
         elif step.kind == "finish":
             known = closes()
@@ -293,7 +301,7 @@ def _limit_problems(plan, board, totals):
     def first_past(index, passes):
         """The name of the first step after which the walk's total at index, the prices, the cycle or the tool calls, passes a limit."""
         at = next(i for i in range(1, len(totals)) if passes(totals[i][index]))
-        return f"step {at} ({plan.steps[at - 1].kind})"
+        return f"step {at} ({plan.steps[at - 1].tool})"
     money, time, calls = totals[-1]
     problems, horizon = [], board.horizon
     if money > board.budget_left:

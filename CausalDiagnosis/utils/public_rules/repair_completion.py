@@ -16,8 +16,9 @@ from .visits import visit_schedule
 @dataclass(frozen=True)
 class Rules:
     """The public values the rule reads. order_price is the part plus the repair charge per component; first_offset is 1 on a
-    row whose read serves the recorded cycles before the clock, else 0; summary_call says whether the change summary after a
-    wait is a call of its own; clock_runs whether a cycle runs after a close, so that a read can verify a repair. wait_served says
+    row whose read serves the recorded cycles before the clock, else 0; clock_runs whether a cycle runs after a close, so that a
+    read can verify a repair. A wait asks no change summary: closes and alarms reach the agent through the notifications of every
+    answer (CausalDiagnosis/docs/general-agent-plan.md, The last change, change 2). wait_served says
     whether the row serves wait_for_notification, and forward_read the cycles one cycle of a read takes where no wait is served and
     the history plays the cycles a window reaches past the present (0 elsewhere); both are required and keyword-only, so no caller can leave them out."""
 
@@ -30,7 +31,6 @@ class Rules:
     visit_charge: float = 0
     read_duration: int = 0
     first_offset: int = 0
-    summary_call: bool = True
     clock_runs: bool = True
 
 
@@ -73,12 +73,11 @@ def visit_moments(scheduled):
     return moments
 
 
-def wait_calls(start, end, moments, summary_call):
-    """The tool calls of a wait from start to end: one per moment strictly inside, the call that reaches the end, and the
-    change summary where it is a call."""
+def wait_calls(start, end, moments):
+    """The tool calls of a wait from start to end: one per moment strictly inside and the call that reaches the end."""
     if end <= start:
         return 0
-    return sum(1 for m in moments if start < m < end) + 1 + (1 if summary_call else 0)
+    return sum(1 for m in moments if start < m < end) + 1
 
 
 def completion(rules, time, new=(), visits=None, pending=(), read_price=0, commit=False, run=None, verifiable=True):
@@ -113,7 +112,7 @@ def completion(rules, time, new=(), visits=None, pending=(), read_price=0, commi
         paid = read_price * max(1, played)
         return Completion(price + paid, calls + 1, played * rules.forward_read, max(0, last - time), first, paid, 1)
     wait = max(0, first - time)
-    calls += wait_calls(time, time + wait, moments, rules.summary_call)
+    calls += wait_calls(time, time + wait, moments)
     if not verifiable:
         return Completion(price, calls, wait, max(0, last - time), first)
     return Completion(price + read_price, calls + 1, wait + rules.read_duration, max(0, last - time), first, read_price, 1)

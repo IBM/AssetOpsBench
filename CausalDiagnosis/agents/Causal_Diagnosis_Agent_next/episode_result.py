@@ -59,8 +59,8 @@ class EpisodeResult:
     surprises: list
     revisions: int
     fallbacks: int
-    # test_first where the first step of the first plan that is no facts or knowledge read has the role observe, else the name of
-    # that step's tool
+    # test_first where the first step of the plans, in their order, that is no read of the facts, of a knowledge tool, of the time or
+    # of the extent of the record, the reads of the opening, has the role observe, else the name of that step's tool
     mode_of_first_plan: str
     differential: list
     board: dict

@@ -198,7 +198,7 @@ def test_a_changed_word_of_the_surface_of_the_rows_changes_its_digest_keys(monke
     from CausalDiagnosis.frameworks.AssetOpsBench.agents import causal_diagnosis_agent_surface as tools
 
     before, _ = aob_texts()
-    monkeypatch.setattr(tools.AobSurface, "prompt_changes", " ")
+    monkeypatch.setattr(tools.AobSurface, "failure_modes_arg", " ")
     order = tools.AobSurface._bind_order
     monkeypatch.setattr(tools.AobSurface, "_bind_order", lambda self, *a, **k: (*order(self, *a, **k)[:2], {}))
     after, _ = aob_texts()

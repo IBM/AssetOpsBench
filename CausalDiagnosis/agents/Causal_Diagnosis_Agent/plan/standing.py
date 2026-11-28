@@ -8,7 +8,7 @@ will not make:
 - nothing_new: a read of a sensor group whose every recorded cycle the board holds (Board.new_cycles), where the record cannot have
   grown since the latest answer: no cycle passes, or cycles pass only inside calls that take time (Board.record_holds_between_calls);
 - same_commitment: a diagnosis or a declaration equal to the commitment that stands;
-- state_holds: a write of a public state whose value the state already has, for a kind that the board declares a state write
+- state_holds: a write of a public state whose value the state already has, for a tool that the board declares a state write
   (Board.state_writes), which no surface of this agent declares.
 No other kind stands: a work order is a new act each time, a wait lets time pass, finish runs once and a recall lasts one request by
 its own rule. A step that contradicts what stands, another commitment or an order on a component whose order is open, is refused by
@@ -67,10 +67,13 @@ def submitted_levels(board, want):
 
 
 def commitment_of(step, board, want=None):
-    """The commitment that a commit step would make, (kind, value): the levels of a diagnosis of want, the sensor group and the
-    cycles of a declaration; None for a diagnosis whose rank names no candidate, which nothing can equal."""
+    """The commitment that a commit step would make, (kind, value): the levels of a diagnosis of want, or the levels that the step
+    writes itself with the components it leaves out at their healthy level, the sensor group and the cycles of a declaration; None
+    for a diagnosis whose rank names no candidate, which nothing can equal."""
     if step.kind == "declare":
         return "declare", (step.args["sensor_group"], step.args["cycles"])
+    if step.candidate is None and board.profile is not None:
+        return "diagnose", {c: step.args.get(c, board.profile["healthy"][c]) for c in board.profile["components"]}
     return None if want is None else ("diagnose", dict(submitted_levels(board, want)))
 
 
@@ -95,8 +98,8 @@ def same_commitment(made, stands, board):
 
 
 def planned_candidate(step, candidates):
-    """The candidate that a diagnosis names by its rank among candidates, or None."""
-    rank = step.args.get("rank")
+    """The candidate that a diagnosis names by its rank among candidates (Step.candidate), or None."""
+    rank = step.candidate
     return candidates[rank - 1] if rank is not None and 1 <= rank <= len(candidates) else None
 
 
@@ -104,7 +107,7 @@ def standing(step, board, record=None, walked=None):
     """The clause by which the step stands on the board as it is when the step is reached, with its reason, or None. The plan check
     asks with walked, the state of its walk, and the controller with record, the record of the plan, whose candidates a diagnosis
     names by rank."""
-    if step.kind in board.state_writes:
+    if step.tool in board.state_writes:
         return _state_holds(step, board, walked)
     if step.kind in plan_schema.OPENING_KINDS:
         return _answered(step, board, walked)
@@ -154,7 +157,7 @@ def _nothing_new(step, board, walked):
 def _state_holds(step, board, walked):
     """Clause state_holds: the write sets its state to the value that the state already has, after the earlier writes of the plan or
     on the board. While the state is unknown, the write does not stand."""
-    state, value = board.state_writes[step.kind]
+    state, value = board.state_writes[step.tool]
     states = {**board.states, **(walked.states if walked is not None else {})}
     if state not in states or states[state] != value:
         return None

@@ -16,21 +16,26 @@ def diagnostics_calls(records):
 def causal_surface(asset_id, store=None):
     """The surface of the CausalDiagnosis agent on the servers of a row, the AssetOpsBench servers when the row has a store and
     else the action server of the asset: named by the short noun of the asset's text with its example channel and by the
-    statistics the asset serves, the plain one first, so that the texts of the agent hold no word of another asset. The driver
-    and the digest script build the agent's texts with it. The agent's modules are imported here and in run_causal, not at the
-    top, so that a run of another agent or of a reference policy loads no file of the causal agent."""
+    statistics the asset serves, the plain one first, so that the texts of the agent hold no word of another asset, and holding the
+    engine's tool contract of the asset, from which the rows of the agent's table come, since the agent's package reads no contract.
+    The driver and the digest script build the agent's texts with it. The agent's modules are imported here and in run_causal, not
+    at the top, so that a run of another agent or of a reference policy loads no file of the causal agent."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract
 
     profile = play_one_episode.get_profile(asset_id)
     kind = (store or {}).get("kind")
     surface = next((tool_surface(name).agent_surface for name, entry in frameworks.surfaces().items() if kind in entry["stores"]), RigSurface)
-    return surface(profile.text["short_noun"], profile.text.get("example_channel"), profile.statistics["served"])
+    built = surface(profile.text["short_noun"], profile.text.get("example_channel"), profile.statistics["served"])
+    built.asset, built.contract = asset_id, tool_contract.load_contract(asset_id)
+    return built
 
 
 def run_causal(backend, launchers, question, options, surface=None):
-    """One run of the CausalDiagnosis agent with the ablation switches of the run, on the hydraulic rig's action server or
-    on the surface given (the AssetOpsBench servers of --servers aob). The runner keeps what it recorded before a failure
-    and reports the failure in its result, so a partial episode is still written and verified."""
+    """One run of the CausalDiagnosis agent with the ablation switches of the run, on the surface that causal_surface builds for the
+    row, the hydraulic rig's action server or the AssetOpsBench servers of --servers aob, which holds the engine's contract of the
+    asset. The runner keeps what it recorded before a failure and reports the failure in its result, so a partial episode is still
+    written and verified."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import CausalLoopRunner
 
@@ -44,13 +49,13 @@ def render_plans(result):
     lines = [f"Differential: {json.dumps(result.differential)}", ""]
     for record in result.plans:
         plan = record["plan"]
-        lines.append(f"Plan {record['index']} ({record['source']}, branch {plan.get('branch')}, mode {plan.get('mode')}"
+        lines.append(f"Plan {record['index']} ({record['source']}, follow {plan.get('follow')}"
                      + (", after a surprise" if record["after_surprise"] else "") + f"): {plan.get('why', '')}")
         for n, step in enumerate(plan["steps"], 1):
             done = record["steps"][n - 1] if n <= len(record["steps"]) else None
             status = done["status"] if done else "not reached"
             note = f" {done['note']}" if done and done.get("note") else ""
-            lines.append(f"  {n}. {step['kind']} {json.dumps(step['args'])} expect {json.dumps(step['expect'])} -> {status}{note}")
+            lines.append(f"  {n}. {step['tool']} {json.dumps(step['args'])} expect {json.dumps(step['expect'])} -> {status}{note}")
         for problems in record["check_problems"]:
             lines.append("  refused by the plan check: " + "; ".join(problems))
         for error in record["parse_errors"]:

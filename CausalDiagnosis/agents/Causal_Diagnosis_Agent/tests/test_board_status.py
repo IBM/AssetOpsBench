@@ -49,7 +49,7 @@ def test_the_status_names_the_answers_the_record_and_the_repeated_calls_where_no
     status = _status(board)
     words = KIND_WORDS
     assert core_texts.HELD_EPISODE.format(calls=f"{call_text(episode, {})}, {call_text('failure_modes', {'component': 'c1'})}") in status
-    assert core_texts.HELD_SURFACE.format(calls=surface) in status
+    assert core_texts.HELD_SURFACE.format(calls=call_text(surface, {})) in status  # the board names a call by the tool of its step
     assert core_texts.HELD_HEAD in status and core_texts.HELD_FIXED.format(**words) in status
     held = {m.group(1): (int(m.group(4)), int(m.group(5))) for m in HELD_SERIES.finditer(status)}
     assert held == {"g1": (2, 10), "g2": (2, 10), "g3": (0, 10)}  # g2 covers g1, so its rows hold g1's cycles too
@@ -139,7 +139,7 @@ def test_every_tie_takes_its_note_off_at_its_change_of_state_and_not_before():
     assert len(board.notes) == 1  # a note equal to one on the board is not added twice
 
 
-def _refused(board, turn, reasons="step 2 (read): no sensor group g9"):
+def _refused(board, turn, reasons="step 2 (read_sensors): no sensor group g9"):
     board.mark_turn(turn)
     board.add_note(f"Your plan of turn {turn} was refused: {reasons}.", turn=turn)
 
@@ -148,12 +148,12 @@ def test_equal_notes_of_plans_stand_once_with_their_count_and_different_ones_sta
     board = _board()
     for turn in (1, 2, 3):
         _refused(board, turn)
-    assert board.notes == ["Your plan of turn 3 was refused: step 2 (read): no sensor group g9."
+    assert board.notes == ["Your plan of turn 3 was refused: step 2 (read_sensors): no sensor group g9."
                            + core_texts.NOTE_REPEATED.format(count=2)] and board.retired_notes == 2
-    _refused(board, 4, "step 1 (order): no component c9")
+    _refused(board, 4, "step 1 (create_work_order): no component c9")
     _refused(board, 5)
-    assert board.notes == ["Your plan of turn 4 was refused: step 1 (order): no component c9.",
-                           "Your plan of turn 5 was refused: step 2 (read): no sensor group g9." + core_texts.NOTE_REPEATED.format(count=3)]
+    assert board.notes == ["Your plan of turn 4 was refused: step 1 (create_work_order): no component c9.",
+                           "Your plan of turn 5 was refused: step 2 (read_sensors): no sensor group g9." + core_texts.NOTE_REPEATED.format(count=3)]
 
 
 def _notes_line_without_digits(board):
@@ -172,7 +172,7 @@ def test_the_notes_line_stops_growing_once_the_reasons_of_the_plans_repeat():
     grown = []
     for turn in range(1, 13):
         plain.mark_turn(turn)
-        plain.notes.append(f"Your plan of turn {turn} was refused: step 2 (read): no sensor group g9.")
+        plain.notes.append(f"Your plan of turn {turn} was refused: step 2 (read_sensors): no sensor group g9.")
         grown.append(len(_notes_line_without_digits(plain)))
     assert all(a < b for a, b in zip(grown, grown[1:]))
 
@@ -229,9 +229,9 @@ def _turns(board, turns, between=lambda board, turn: None):
 
 def _restate(board, turn):
     """A turn that only restates its plan, notes a refusal, adds a surprise and lets the clock run: no progress."""
-    board.plan = {"branch": 1, "mode": "test_first", "why": f"again {turn}", "steps": [{"kind": "read", "args": {"sensor_group": "g1", "cycles": 1}}]}
+    board.plan = {"follow": 1, "why": f"again {turn}", "steps": [{"tool": "read_sensors", "args": {"sensor_group": "g1", "cycles": 1}}]}
     board.add_note(f"Your plan of turn {turn} was refused: the same reasons.", turn=turn)
-    board.surprises.append({"plan": turn, "step": 1, "kind": "read", "reason": "x"})
+    board.surprises.append({"plan": turn, "step": 1, "tool": "read_sensors", "reason": "x"})
     board.status["time"] = board.status.get("time", 0) + 1
 
 

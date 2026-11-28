@@ -29,6 +29,7 @@ FRAMEWORK_LEVEL_ACTIONS = ("get_asset_profile", "submit_diagnosis", "declare_ins
 # the name under which these rows serve the actions of this project's action server, and the actions their own tools carry to the engine
 # (the declaration of the framework holds both after the move)
 ACTION_SERVER_NAME = TASK_SERVER
+ENTRY_KEYS = ("row", "class", "action", "parameters", "duration", "price", "scored", "hidden", "added_parameters")  # the keys of a tool entry
 COVERS = {"read_sensors": ("iot.history", "iot.latest_reading"), "get_failure_modes": ("fmsr.get_failure_modes",),
           "create_work_order": ("wo.generate_work_order",), "get_fix_history": ("wo.list_workorders",)}
 
@@ -39,6 +40,9 @@ def load_contract():
     data = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
     if data.get("format") != CONTRACT_FORMAT or tuple(data.get("rows", ())) != ROWS or tuple(data.get("layers", ())) != ROWS:
         raise ValueError(f"unknown tool contract format in {CONTRACT_PATH}")
+    problems = row_problems(data)
+    if problems:
+        raise ValueError(f"the rows of {CONTRACT_PATH.name} do not fit: " + "; ".join(problems))
     rig = contract.tools_of(contract.ACTION_SERVER)
     for name, entry in data["tools"][TASK_SERVER].items():
         source = rig[name]
@@ -47,6 +51,26 @@ def load_contract():
                       "duration": {"rule": source["duration"]["rule"], "value_of": name},
                       "price": {"rule": source["price"]["rule"], "value_of": name}, "scored": source["scored"]})
     return data
+
+
+def row_problems(data):
+    """The reasons why the block roles or the row keys of a tool of the file do not fit, by name: a server of the block outside the
+    servers of the rows, a role outside the roles of the rig's contract, and every reason of contract.row_problems for an entry, whose
+    role its server's role gives where the entry states none."""
+    roles = data.get("roles") or {}
+    problems = [f"the block roles names {server}, which is no server of these rows" for server in roles if server not in (*AOB_SERVERS, TASK_SERVER)]
+    problems += [f"the block roles gives {server} the role {role!r}, which is none of {', '.join(contract.ROLES)}"
+                 for server, role in roles.items() if role not in contract.ROLES]
+    for server, tools in data["tools"].items():
+        for name, entry in tools.items():
+            if "hidden" not in entry:
+                problems += contract.row_problems(f"{server}.{name}", entry, ENTRY_KEYS, role_needed=False)
+    return problems
+
+
+def roles():
+    """{server: role}, the block roles of the file: the role of every tool that a server of these rows lists."""
+    return dict(load_contract().get("roles") or {})
 
 
 def entries(server):

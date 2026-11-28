@@ -52,11 +52,11 @@ def story(ep):
     later = [s for s in surprises if committed_at is not None and ((s.get("observed") or {}).get("time") or 0) > committed_at]
     earlier = [s for s in surprises if s not in later]
     if earlier:
-        stops = formatting.joined(f"plan {s['plan']} at its {s['kind']} step" for s in earlier)
+        stops = formatting.joined(f"plan {s['plan']} at its {s['tool']} step" for s in earlier)
         out.append(f"The controller stopped {stops} when the result broke the step's expectation, and planned again"
                    + (" after each stop." if len(earlier) > 1 else "."))
     out.append(commitment_sentence(ep, commit))
-    out += [f"At cycle {formatting.num(s['observed']['time'])} the controller stopped plan {s['plan']} at its {s['kind']} step and planned again, "
+    out += [f"At cycle {formatting.num(s['observed']['time'])} the controller stopped plan {s['plan']} at its {s['tool']} step and planned again, "
             f"its note reading {formatting.quoted(s.get('reason'), 200)}." for s in later]
     out += change_sentences(ep, events)
     end = next((e for e in events if e["event"] == "end"), None)

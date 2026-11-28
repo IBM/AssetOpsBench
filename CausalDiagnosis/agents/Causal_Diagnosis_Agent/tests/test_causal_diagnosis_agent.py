@@ -46,12 +46,16 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board, band_verdict, channels_outside, n_cycles
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import (ESTIMATE, OPENING_KINDS, Plan, PlanError, Step, act_options, advice, batch_reads, check_plan,
-                                    order_reserve, parse_plan, repair_options, rule_plan)
+                                    order_reserve, repair_options, rule_plan)
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import readers, reply_parser
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import read_affordable
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import order_reserve_calls
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import ORIENTATION_HEADING, PLANNING_HEADING, RETRY_HEADING, SUMMARY_HEADING, orientation_turn, planning_turn
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import REPAIR_RULE, SERVER_ADVICE_RULE, system_prompt
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.causal_diagnosis_agent_surface import AobSurface
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.conftest import rig_surface, with_contract
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_briefing import BRIEFING_VERSION as AOB_BRIEFING_VERSION
 from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS, ToolTransportError
 from llm import LLMBackend
@@ -60,6 +64,66 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server a
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_server as build_rig_server
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned, pinned_preset
+
+READER_SERVERS = ("hydraulic_rig", "causal_diagnosis")
+
+
+def reader_table():
+    """The table of the rig's own action server with the diagnostics server, from the contracts, which the reader of a reply reads."""
+    surface = rig_surface()
+    return tool_table.table_of_episode(surface.declaration(None), None, READER_SERVERS, surface.contract_listing)
+
+
+def parse_plan(text, plan_length, components=()):
+    """The plan of a reply read on the rig's table, with the components of the profile for the split of joined targets, or the
+    PlanError of the reason that the reader gives a reply refused whole or a step that it cannot use."""
+    table = reader_table()
+    parsed = reply_parser.parse_usable_plan(text, table, readers.expectation_forms(table, ()), plan_length,
+                                            {"components": list(components)} if components else None)
+    if parsed.refusal is not None:
+        raise PlanError(parsed.refusal.reason)
+    if parsed.unusable is not None:
+        raise PlanError(parsed.unusable.reasons[0])
+    return parsed.plan
+
+
+def kind_of(step):
+    """The handler of the controller that ran a step record or a step of a plan body, from its tool."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import HANDLER_OF_TOOL
+    return HANDLER_OF_TOOL.get(step.get("tool"))
+
+
+MODE_OF_HANDLER = {"read": "test_first", "diagnose": "act_now", "declare": "declare"}  # the word the plan of the rule takes up first
+
+
+def mode_of(plan):
+    """What a plan of steps takes up first past the reads of the opening, in the words of the mode names test_first, act_now and
+    declare: test_first for a read, act_now for a diagnosis, declare for a declaration, else the handler of that step."""
+    first = next((s for s in plan.steps if s.kind not in OPENING_KINDS), None)
+    return None if first is None else MODE_OF_HANDLER.get(first.kind, first.kind)
+
+
+def body_mode(body):
+    """mode_of for a plan body of plans.json."""
+    first = next((s for s in body.get("steps") or [] if kind_of(s) not in OPENING_KINDS), None)
+    return None if first is None else MODE_OF_HANDLER.get(kind_of(first), kind_of(first))
+
+
+def mode_from_the_records(plans, table, skipped=OPENING_KINDS):
+    """first_plan_mode recomputed from the plans of plans.json and the tool table by the rule of change 5: the first step of the
+    plans, in their order, whose declared kind is not skipped, test_first where its row has the role observe, else its tool."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import HANDLER_OF_TOOL
+    first = next((s for p in plans["plans"] for s in p["plan"]["steps"] if HANDLER_OF_TOOL.get(s["tool"]) not in skipped), None)
+    if first is None:
+        return None
+    row = table.tools.get(first["tool"])
+    return "test_first" if row is not None and row.role == "observe" else first["tool"]
+
+
+def parse_step(raw, index, components=()):
+    """The steps that one raw step stands for, read on the rig's table, or the PlanError of its reason."""
+    table = reader_table()
+    return reply_parser.read_step(raw, index, table, readers.expectation_forms(table, ()), {"components": list(components)} if components else None)[0]
 
 
 def separating_test_affordable(board, test):
@@ -85,7 +149,7 @@ PLAN_PREDICTION = re.compile(r"every order of the plan cites (pred/\S+?)\b")
 ADVISED = re.compile(r"Advised reads[^:]*: (\w+) x(\d+)")  # the head of the reads the board advises
 STILL_TO_READ = re.compile(r"Still to read before a reading on this row, as steps of their own: ([a-z_, ]+)\.")
 MODEL_SOURCES = ("model", "model_cut", "model_retry", "model_repaired")  # the sources of a plan the model wrote
-VERIFYING_READ = {"kind": "read", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}  # after the last close
+VERIFYING_READ = {"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}  # after the last close
 
 
 def _section(prompt, heading):
@@ -115,42 +179,46 @@ def branch_predictions(prompt):
     return dict(BRANCH_PREDICTION.findall(first))
 
 
-def plan_json(steps, mode="act_now", branch=1):
-    return json.dumps({"branch": branch, "mode": mode, "why": "scripted: the failure modes of the top candidate read as the cause", "steps": steps})
+def plan_json(steps, follow=1):
+    return json.dumps({"follow": follow, "why": "scripted: the failure modes of the top candidate read as the cause", "steps": steps})
 
 
 def opening_reply(prompt):
     """The plan of the opening that the model writes, or None once it is read: the profile, the failure modes of
     every component and the fix history on an empty board, then the reads the surface still needs before a reading."""
+    per_component = "one step per component" in prompt  # the board's opening line where a call reads the failure modes of one component
     if "No profile read yet" in prompt:
-        return plan_json([{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}}, {"kind": "fix_history"}], mode="test_first")
+        modes = [] if per_component or "one component per call" in prompt else [{"tool": "get_failure_modes", "args": {"component": ""}}]
+        return plan_json([{"tool": "get_asset_profile"}, *modes, {"tool": "get_fix_history"}])
     missing = STILL_TO_READ.search(prompt)
-    if missing:
-        return plan_json([{"kind": kind.strip()} for kind in missing.group(1).split(",")], mode="test_first")
+    modes = ([{"tool": "get_failure_modes", "args": {"component": c}} for c in COMPONENTS]
+             if "one component per call" in prompt and "## Differential" not in prompt else [])
+    if missing or modes:
+        return plan_json(modes + [{"tool": tool.strip()} for tool in (missing.group(1).split(",") if missing else [])])
     return None
 
 
 def decision_plans(plans):
     """The plans of a plans.json that do more than read the opening, the first of them the first decision."""
-    return [p for p in plans["plans"] if any(s["kind"] not in OPENING_KINDS for s in p["plan"]["steps"])]
+    return [p for p in plans["plans"] if any(kind_of(s) not in OPENING_KINDS for s in p["plan"]["steps"])]
 
 
 def act_now_steps(prompt, prediction=None):
     """Diagnose the top candidate, order its faulty components that have no order yet, advance to the last close, finish."""
     steps = []
     if "Commitment: none" in prompt:
-        steps.append({"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": EVIDENCE_ID.findall(prompt)[:3]})
+        steps.append({"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": EVIDENCE_ID.findall(prompt)[:3]})
     ordered = set(ORDERED.findall(prompt))
     ids = branch_predictions(prompt) if prediction is None else {}
     for component in top_faulty(prompt):
         if component in ordered:
             continue
         pid = ids.get(component, prediction or ESTIMATE)
-        steps.append({"kind": "order", "args": {"component": component, "prediction_id": pid},
-                      "expect": {"prediction_id": pid, "recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
-    steps.append({"kind": "wait", "args": {"cycles": LONGEST_REPAIR}, "expect": {"no_new_alarm": True}, "evidence": []})
+        steps.append({"tool": "create_work_order", "args": {"component": component},
+                      "expect": {"recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
+    steps.append({"tool": "wait_for_notification", "args": {"timeout": LONGEST_REPAIR}, "expect": {"no_event": ["alarm"]}, "evidence": []})
     steps.append(dict(VERIFYING_READ))  # the controller verifies a repair only on a reading a plan names
-    steps.append({"kind": "finish", "args": {}, "expect": {}, "evidence": []})
+    steps.append({"tool": "finish", "args": {}, "expect": {}, "evidence": []})
     return steps
 
 
@@ -160,8 +228,8 @@ def advised_read(prompt):
     match = ADVISED.search(prompt)
     if "Commitment: none" not in prompt or match is None:
         return None
-    read = {"kind": "read", "args": {"sensor_group": match.group(1), "cycles": int(match.group(2))}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2]}
-    return plan_json([read], mode="test_first")
+    read = {"tool": "read_sensors", "args": {"sensor_group": match.group(1), "cycles": int(match.group(2))}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2]}
+    return plan_json([read])
 
 
 def act_now(prompt, call):
@@ -171,15 +239,17 @@ def act_now(prompt, call):
 
 
 def act_now_with_estimates(prompt, call):
-    return advised_read(prompt) or plan_json(act_now_steps(prompt, prediction=ESTIMATE))
+    """act_now on a plan that follows no candidate, so no repair plan gives the warrant of an order and the controller asks for an
+    estimate before each order (change 9 of the plan page)."""
+    return advised_read(prompt) or plan_json(act_now_steps(prompt, prediction=ESTIMATE), follow=None)
 
 
 def reads_then_acts(prompt, call):
     """The first plan reads one more cycle of the cheapest group, a plan that tests before it commits; a later plan acts."""
     if call == 1:
-        read = {"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {"top_rank": 1, "top_mass_at_least": 0.0},
+        read = {"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {"top_rank": 1, "top_mass_at_least": 0.0},
                 "evidence": EVIDENCE_ID.findall(prompt)[:2]}
-        return plan_json([read], mode="test_first")
+        return plan_json([read])
     return act_now(prompt, call)
 
 
@@ -495,7 +565,7 @@ def _assert_every_read_planned(ep_dir, plans):
     for entry, call in zip(log, reads):
         plan = by_index[entry["plan"]]
         step = plan["plan"]["steps"][entry["step"] - 1]
-        assert plan["source"] in MODEL_SOURCES and step["kind"] == "read" and step["args"]["sensor_group"] == entry["sensor_group"], entry
+        assert plan["source"] in MODEL_SOURCES and kind_of(step) == "read" and step["args"]["sensor_group"] == entry["sensor_group"], entry
     assert not [p for p in plans["plans"] if p["source"] == "read_batch" or p["source"].startswith("rule")]
 
 
@@ -554,7 +624,7 @@ def test_a_test_first_plan_reads_diagnoses_orders_advances_verifies_and_finishes
     plans = read_json(ep_dir / "plans.json")
     assert row["first_plan_mode"] == plans["mode_of_first_plan"] == "test_first" and row["plans"] == len(plans["plans"]) >= 1
     first = decision_plans(plans)[0]  # the model plans every turn, the opening and the first read included
-    assert first["source"] == "model" and first["plan"]["steps"][0]["kind"] == "read"
+    assert first["source"] == "model" and kind_of(first["plan"]["steps"][0]) == "read"
     assert first["plan"]["steps"][0]["expect"] == {"top_rank": 1, "top_mass_at_least": 0.0}
     # no batch reads before it any more, so the first read meets the ranking of the prior and may move its top
     assert first["steps"][0]["status"] in ("done", "surprise"), first["steps"][0]
@@ -562,7 +632,7 @@ def test_a_test_first_plan_reads_diagnoses_orders_advances_verifies_and_finishes
     assert plans["differential"][0]["component"] == "pump" and plans["server"] is True
     rig = _tools(ep_dir, RIG_SERVER)
     assert rig[:7] == ["get_asset_profile", *["get_failure_modes"] * len(COMPONENTS), "get_fix_history", "read_sensors"] and rig[-1] == "finish"
-    assert rig.count("read_sensors") >= 2 and rig.count("submit_diagnosis") == 1 and "summarize_changes_since" in rig
+    assert rig.count("read_sensors") >= 2 and rig.count("submit_diagnosis") == 1 and "summarize_changes_since" not in rig
     _assert_every_read_planned(ep_dir, plans)
     # the controller waits event by event, so it learns of every close by its notification
     assert "wait_for_notification" in rig and "advance_time" not in rig
@@ -576,7 +646,7 @@ def test_a_test_first_plan_reads_diagnoses_orders_advances_verifies_and_finishes
     assert (ep_dir / "answer.txt").read_text(encoding="utf-8") == SUMMARY_REPLY
     finish = next(e for e in read_json(ep_dir / "released.json")["events"] if e["event"] == "finish")
     assert finish["summary"] == SUMMARY_REPLY
-    assert f"Plan {first['index']} (model, branch 1, mode test_first)" in (ep_dir / "plan.txt").read_text(encoding="utf-8")
+    assert f"Plan {first['index']} (model, follow 1)" in (ep_dir / "plan.txt").read_text(encoding="utf-8")
 
 
 def test_an_act_now_plan_orders_the_repair_plan_of_the_top_branch_and_verifies_it_on_its_own_read(tmp_path):
@@ -586,8 +656,8 @@ def test_an_act_now_plan_orders_the_repair_plan_of_the_top_branch_and_verifies_i
     _assert_repairs_verified(ep_dir, verdict)
     plans = read_json(ep_dir / "plans.json")
     _assert_every_read_planned(ep_dir, plans)
-    acting = next(p for p in plans["plans"] if p["plan"]["mode"] == "act_now")
-    assert acting["plan"]["steps"][0]["kind"] == "diagnose" and [s["kind"] for s in acting["plan"]["steps"]][-2:] == ["read", "finish"]
+    acting = next(p for p in plans["plans"] if body_mode(p["plan"]) == "act_now")
+    assert kind_of(acting["plan"]["steps"][0]) == "diagnose" and [kind_of(s) for s in acting["plan"]["steps"]][-2:] == ["read", "finish"]
     trajectory = read_json(ep_dir / "trajectory.json")
     orders = [t for t in trajectory if t["tool"] == "create_work_order"]
     board_prompt = next(c["prompt"] for c in backend.calls if PLANNING_HEADING in c["prompt"] and "## Troubleshooting plans" in c["prompt"])
@@ -611,8 +681,8 @@ def test_a_failed_expectation_is_a_surprise_that_triggers_a_second_plan(tmp_path
             # the planned candidate is rank 5 while rank 1 is on top, so the check after the read fails; the read of the advised head
             # satisfies the evidence guard of the plan check
             head = ADVISED.search(prompt)
-            read = [{"kind": "read", "args": {"sensor_group": head.group(1), "cycles": 1}, "expect": {}, "evidence": []}] if head else []
-            return plan_json([*read, {"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 5}, "evidence": []}])
+            read = [{"tool": "read_sensors", "args": {"sensor_group": head.group(1), "cycles": 1}, "expect": {}, "evidence": []}] if head else []
+            return plan_json([*read, {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 5}, "evidence": []}])
         return act_now_with_estimates(prompt, call)
     planner = ScriptedPlanner(plans)
     ep_dir, row, backend = _play(tmp_path, planner, {})
@@ -621,7 +691,7 @@ def test_a_failed_expectation_is_a_surprise_that_triggers_a_second_plan(tmp_path
     plans_file = read_json(ep_dir / "plans.json")
     first, second = decision_plans(plans_file)[:2]
     diagnose_step = len(first["plan"]["steps"])
-    assert first["surprise"]["kind"] == "diagnose" and first["surprise"]["step"] == diagnose_step and "not the planned candidate" in first["surprise"]["reason"]
+    assert kind_of(first["surprise"]) == "diagnose" and first["surprise"]["step"] == diagnose_step and "not the planned candidate" in first["surprise"]["reason"]
     assert first["steps"][-1]["status"] == "surprise" and second["after_surprise"] is True
     assert row["surprises"] == len(plans_file["surprises"]) >= 1 and row["revisions"] >= 1 and row["plans"] >= 2
     assert _tools(ep_dir, RIG_SERVER).count("submit_diagnosis") == 1  # the surprised diagnosis was never submitted
@@ -637,8 +707,8 @@ def test_a_plan_the_check_refuses_goes_back_to_the_model_with_the_reasons(tmp_pa
     def plans(prompt, call):
         if call > 1:  # the first decision turn alone is refused; a later turn, after a read that the board advised, acts
             return act_now(prompt, call)
-        return plan_json([{"kind": "order", "args": {"component": "pump", "prediction_id": ESTIMATE}, "expect": {}, "evidence": []},
-                          {"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+        return plan_json([{"tool": "create_work_order", "args": {"component": "pump"}, "expect": {}, "evidence": []},
+                          {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
 
     def on_retry(prompt, call):
         if "Commitment: none" in prompt:  # before the commitment both reasons apply, a later turn's refusal names the close alone
@@ -656,7 +726,7 @@ def test_a_plan_the_check_refuses_goes_back_to_the_model_with_the_reasons(tmp_pa
     reasons = refused[0]["check_problems"][0]
     assert any("precede every work order" in r for r in reasons) and any("finish precedes the close" in r for r in reasons)
     first = decision_plans(plans)[0]
-    assert first["source"] == "model" and first["plan"]["steps"][0]["kind"] in ("read", "diagnose") and row["fallbacks"] == 1
+    assert first["source"] == "model" and kind_of(first["plan"]["steps"][0]) in ("read", "diagnose") and row["fallbacks"] == 1
     planning = [c["prompt"] for c in backend.calls if PLANNING_HEADING in c["prompt"]]
     assert sum(RETRY_HEADING in p for p in planning) == 1 and len(planning) == len(plans["plans"])
     assert "refused by the plan check" in (ep_dir / "plan.txt").read_text(encoding="utf-8")
@@ -681,7 +751,7 @@ def test_a_read_is_judged_on_the_faulty_set_on_top_and_its_mass_summed_over_the_
     set on top is the cooler's and its mass as the server sums it over every combination of the set meets the expectation, although
     the top combination is the other level; with the valve's set on top the same read is a surprise."""
     import types
-    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"})
+    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"}, surface=rig_surface())
     healthy = dict(HEALTHY)
     cooler, valve = COMPONENTS[0], COMPONENTS[1]
 
@@ -698,7 +768,7 @@ def test_a_read_is_judged_on_the_faulty_set_on_top_and_its_mass_summed_over_the_
             return None
     low, high = {**healthy, cooler: "low"}, {**healthy, cooler: "high"}
     record = types.SimpleNamespace(candidates=[{"combination": low}, {"combination": {**healthy, valve: "low"}}])
-    step = Step("read", args={"sensor_group": "tier1", "cycles": 1}, expect={"top_rank": 1, "top_mass_at_least": 0.6})
+    step = Step("read_sensors", args={"sensor_group": "tier1", "cycles": 1}, expect={"top_rank": 1, "top_mass_at_least": 0.6})
     top = {"combination": high, "probability": 0.35}  # the other level of the cooler holds the top combination
     runner.board = StandInBoard([{"faulty_set": [cooler], "mass": 0.7}, {"faulty_set": [valve], "mass": 0.3}])
     assert runner._judge_reading(step, record, {}, top).status == "done"
@@ -719,7 +789,7 @@ def test_the_summary_request_leaves_out_the_fewest_oldest_entries_that_make_it_f
     board.notes = ["old note " + "y" * 2000]
     board.mark_turn(2)
     board.notes.append("new note")
-    board.surprises = [{"plan": 1, "step": 1, "kind": "read", "reason": "z"}, {"plan": 2, "step": 1, "kind": "read", "reason": "w"}]
+    board.surprises = [{"plan": 1, "step": 1, "tool": "read_sensors", "reason": "z"}, {"plan": 2, "step": 1, "tool": "read_sensors", "reason": "w"}]
     entries = board.replaceable()
     turns = [e["turn"] for e in entries]
     assert turns == sorted(turns)
@@ -742,7 +812,7 @@ def test_the_summary_request_leaves_out_the_fewest_oldest_entries_that_make_it_f
             self.asked.append(prompt)
             self.longest_reply = 10 ** 6
             return types.SimpleNamespace(text="the summary", finish_reason=self.finish)
-    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"})
+    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"}, surface=rig_surface())
     runner.board, runner.model_calls, runner._cut = board, 0, False
     full = len(prompts.earlier_turns_turn(board, None, 0, surface=runner.surface))
     runner._llm = Llm(full - 1000)
@@ -760,7 +830,7 @@ def test_the_summary_request_leaves_out_the_fewest_oldest_entries_that_make_it_f
         runner._request_under_trigger(board)
     # and the run refuses such a backend at its start, before any model call
     import asyncio
-    refused = controller.CausalLoopRunner(llm=Llm(10), server_paths={CAUSAL_SERVER: "unused"})
+    refused = controller.CausalLoopRunner(llm=Llm(10), server_paths={CAUSAL_SERVER: "unused"}, surface=rig_surface())
     with pytest.raises(TypeError, match="no request_under_trigger"):
         asyncio.run(refused.run("q"))
     assert refused._llm.asked == []
@@ -775,7 +845,6 @@ def test_a_recall_step_brings_collapsed_rows_back_on_the_next_board_only():
     collapsed observations come back on the board of the next planning turn and leave after it; the plan check refuses a recall
     that brings nothing back, and a recall never makes a request too long for the context."""
     import asyncio
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import parse_step
     board = _synthetic_board(read_first=False, second=True)
     for n in range(2, 5):
         board.add_reading({"sensor_group": "tier3", "served": [{"n": n, "t": n - 1, "values": {"FS1_VolumeFlow_l_per_min_10Hz_mean": 30.0 + n}}]})
@@ -785,13 +854,13 @@ def test_a_recall_step_brings_collapsed_rows_back_on_the_next_board_only():
     tier3 = [r for r in board.collapsed_rows if r["sensor_group"] == "tier3"]
     assert tier3 and all(r["evidence_id"] in board.known_ids() for r in tier3)
     first, last = tier3[0]["n"], tier3[-1]["n"]
-    step, = parse_step({"kind": "recall", "args": {"sensor_group": "tier3", "observations": [first, last]}}, 1)
+    step, = parse_step({"tool": "recall", "args": {"series": "tier3", "observations": [first, last]}}, 1)
     with pytest.raises(PlanError):
-        parse_step({"kind": "recall", "args": {"sensor_group": "tier3", "observations": [3, 2]}}, 1)
-    assert not [p for p in check_plan(Plan(branch=None, mode="test_first", why="", steps=[step]), board) if "(recall)" in p]
-    empty, = parse_step({"kind": "recall", "args": {"sensor_group": "tier2", "observations": [1, 1]}}, 1)
-    assert any("so nothing would come back" in p for p in check_plan(Plan(branch=None, mode="test_first", why="", steps=[empty]), board))
-    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"})
+        parse_step({"tool": "recall", "args": {"series": "tier3", "observations": [3, 2]}}, 1)
+    assert not [p for p in check_plan(Plan(follow=None, why="", steps=[step]), board) if "(recall)" in p]
+    empty, = parse_step({"tool": "recall", "args": {"series": "tier2", "observations": [1, 1]}}, 1)
+    assert any("so nothing would come back" in p for p in check_plan(Plan(follow=None, why="", steps=[empty]), board))
+    runner = controller.CausalLoopRunner(llm=None, server_paths={CAUSAL_SERVER: "unused"}, surface=rig_surface())
     runner.board, runner.trajectory = board, []
     board.mark_turn(1)
     outcome = asyncio.run(runner._recall(step, None, 1))
@@ -811,10 +880,10 @@ def test_a_recall_step_brings_collapsed_rows_back_on_the_next_board_only():
     # the switch recall off: the prompts drop the step and the plan check refuses it
     import types
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import RECALL_LINE, planning_turn
-    assert RECALL_LINE in planning_turn(board, None) and "a seventh, recall" in planning_turn(board, None)
+    assert RECALL_LINE in planning_turn(board, None) and "one more step, recall," in planning_turn(board, None)
     board.recall_offered = False
-    assert RECALL_LINE not in planning_turn(board, None) and "a seventh, recall" not in planning_turn(board, None)
-    assert any("offers no recall step" in p for p in check_plan(Plan(branch=None, mode="test_first", why="", steps=[step]), board))
+    assert RECALL_LINE not in planning_turn(board, None) and "one more step, recall," not in planning_turn(board, None)
+    assert any("offers no recall step" in p for p in check_plan(Plan(follow=None, why="", steps=[step]), board))
     options = agent_options.CausalLoopOptions(recall=False, summary_turn=False)
     assert options.label() == "causal_norecall_nosumturn" and options.to_json()["recall"] is False
     assert "recall" not in agent_options.CausalLoopOptions().to_json() and "summary_turn" not in agent_options.CausalLoopOptions().to_json()
@@ -863,21 +932,24 @@ def test_an_entry_the_summary_names_stays_through_later_summaries_and_only_its_o
     assert "alarm/7/PS1" in board._render_timeline()
 
 
-def test_the_sentence_of_the_acting_kinds_holds_for_any_count_of_kinds():
-    """No text a model reads may fail on a count the asset or the row brings: the sentence of the kinds that act names one
-    kind, two, seven or thirteen as well, and the bytes for three, four and five kinds stay those of the old table."""
+def test_the_sentence_of_the_acting_tools_holds_for_any_count_of_tools():
+    """No text a model reads may fail on a count the asset or the row brings: the sentence of the tools that act names one
+    tool, two, seven or thirteen as well, and the sentence for five tools is the one of the system prompt."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent import prompts
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import TOOL_OF_HANDLER
     old = {3: "Three", 4: "Four", 5: "Five"}
     for unserved in ((), ("declare",), ("declare", "wait")):
-        kinds = [k for k in prompts.ACTING_KINDS if k not in unserved]
-        assert prompts.acting_sentence(unserved) == f"{old[len(kinds)]} kinds act on the <NOUN>: {', '.join(kinds[:-1])} and {kinds[-1]}."
-    assert prompts.acting_sentence(("read", "diagnose", "declare")) == "Two kinds act on the <NOUN>: order and wait."
-    assert prompts.acting_sentence(("diagnose", "declare", "order", "wait")) == "One kind acts on the <NOUN>: read."
+        tools = [TOOL_OF_HANDLER[k] for k in prompts.ACTING_KINDS if k not in unserved]
+        assert prompts.acting_sentence(unserved) == f"{old[len(tools)]} tools act on the <NOUN>: {', '.join(tools[:-1])} and {tools[-1]}."
+    assert prompts.acting_sentence(()) == prompts.ACTING_SENTENCE
+    assert prompts.acting_sentence(("read", "diagnose", "declare")) == "Two tools act on the <NOUN>: create_work_order and wait_for_notification."
+    assert prompts.acting_sentence(("diagnose", "declare", "order", "wait")) == "One tool acts on the <NOUN>: read_sensors."
     seven = tuple(f"k{i}" for i in range(7))
-    with mock.patch.object(prompts, "ACTING_KINDS", seven):
-        assert prompts.acting_sentence(()) == "Seven kinds act on the <NOUN>: k0, k1, k2, k3, k4, k5 and k6."
-    with mock.patch.object(prompts, "ACTING_KINDS", tuple(f"k{i}" for i in range(13))):
-        assert prompts.acting_sentence(()).startswith("13 kinds act on the <NOUN>: k0, ")
+    with mock.patch.object(prompts, "ACTING_KINDS", seven), mock.patch.object(prompts, "TOOL_OF_HANDLER", {k: k for k in seven}):
+        assert prompts.acting_sentence(()) == "Seven tools act on the <NOUN>: k0, k1, k2, k3, k4, k5 and k6."
+    thirteen = tuple(f"k{i}" for i in range(13))
+    with mock.patch.object(prompts, "ACTING_KINDS", thirteen), mock.patch.object(prompts, "TOOL_OF_HANDLER", {k: k for k in thirteen}):
+        assert prompts.acting_sentence(()).startswith("13 tools act on the <NOUN>: k0, ")
 
 
 def test_a_reply_without_json_runs_nothing_and_its_error_goes_to_the_next_turn(tmp_path):
@@ -901,7 +973,7 @@ def test_a_reply_without_json_runs_nothing_and_its_error_goes_to_the_next_turn(t
     # every turn without a call takes the no_call step of the driver, so the step cap of the row ends the episode, with no count
     # of the controller's own; the differential is asked again in each planning turn with the parse error quoted
     opening, *failed = plans["plans"]
-    assert [s["kind"] for s in opening["plan"]["steps"]] == ["profile", "failure_modes", "fix_history"] and opening["source"] == "model"
+    assert [kind_of(s) for s in opening["plan"]["steps"]] == ["profile", "failure_modes", "fix_history"] and opening["source"] == "model"
     max_steps = load_config("static")[1].max_steps
     opening_calls = sum(1 for t in read_json(ep_dir / "trajectory.json") if t["server"] == RIG_SERVER)  # the failure modes read one component a call
     assert [p["source"] for p in failed] == ["no_plan_after_parse_failure"] * (max_steps - opening_calls)
@@ -1015,7 +1087,7 @@ def test_the_rule_that_follows_the_reads_of_the_server_passes_the_plan_check(tmp
     ep_dir, _row, _backend = _play(tmp_path, planner, {"rule_only": True}, config_name=config_name)
     plans = read_json(ep_dir / "plans.json")["plans"]
     assert plans and all(p["source"] == "rule_only" and not p["check_problems"] for p in plans)
-    assert any(step["kind"] == "read" for p in plans for step in p["plan"]["steps"])
+    assert any(kind_of(step) == "read" for p in plans for step in p["plan"]["steps"])
 
 
 def test_the_rule_only_test_tool_plans_without_the_model_and_the_model_writes_the_summary_only(tmp_path):
@@ -1028,10 +1100,10 @@ def test_the_rule_only_test_tool_plans_without_the_model_and_the_model_writes_th
     plans = read_json(ep_dir / "plans.json")
     assert row["llm_calls"] == 1 and SUMMARY_HEADING in backend.calls[0]["prompt"]
     assert all(p["source"] == "rule_only" for p in plans["plans"]) and plans["differential"] == [] and row["fallbacks"] == 0
-    assert row["first_plan_mode"] in ("test_first", "act_now") and row["agent"] == "causal_rule_scripted-causal"
+    assert row["first_plan_mode"] == plans["mode_of_first_plan"] == mode_from_the_records(plans, reader_table()) and row["agent"] == "causal_rule_scripted-causal"
     assert all(p["plan"]["why"].startswith("rule:") for p in plans["plans"])
-    acting = next(p for p in plans["plans"] if any(s["kind"] == "order" for s in p["plan"]["steps"]))
-    assert [s["kind"] for s in acting["plan"]["steps"]][-2:] == ["read", "finish"]
+    acting = next(p for p in plans["plans"] if any(kind_of(s) == "order" for s in p["plan"]["steps"]))
+    assert [kind_of(s) for s in acting["plan"]["steps"]][-2:] == ["read", "finish"]
 
 
 @pytest.mark.skipif("wait_for_notification" not in contract_tools(RIG_SERVER), reason="the real action server lacks the waiting tool")
@@ -1193,79 +1265,79 @@ def _synthetic_board(read_first=True, branches=True, second=False):
 
 
 def test_the_parser_takes_the_last_json_object_and_names_schema_errors():
-    text = 'First {"branch": 2, "mode": "declare", "steps": [{"kind": "finish"}]} then the real one:\n{"branch": "1", "mode": "act_now", "why": "x", "steps": [{"kind": "read", "args": {"sensor_group": "tier2", "cycles": "2"}, "expect": {"top_rank": 1, "top_mass_at_least": "0.8"}}]}'
+    text = 'First {"follow": 2, "steps": [{"tool": "finish"}]} then the real one:\n{"follow": "1", "why": "x", "steps": [{"tool": "read_sensors", "args": {"sensor_group": "tier2", "cycles": "2"}, "expect": {"top_rank": 1, "top_mass_at_least": "0.8"}}]}'
     plan = parse_plan(text, 6)
-    assert plan.branch == 1 and plan.mode == "act_now" and plan.steps[0].args == {"sensor_group": "tier2", "cycles": 2}
+    assert plan.follow == 1 and plan.why == "x" and plan.steps[0].args == {"sensor_group": "tier2", "cycles": 2}
     assert plan.steps[0].expect == {"top_rank": 1, "top_mass_at_least": 0.8}
     with pytest.raises(PlanError, match="no JSON object"):
         parse_plan("no plan here", 6)
-    with pytest.raises(PlanError, match="mode must be one of"):
-        parse_plan('{"steps": [{"kind": "finish"}]}', 6)
+    headless = parse_plan('{"steps": [{"tool": "finish"}]}', 6)  # a plan holds no mode to require (change 5), and follow and why may be left out
+    assert headless.follow is None and headless.why == ""
     with pytest.raises(PlanError, match="at most 1 are allowed"):
-        parse_plan('{"mode": "act_now", "steps": [{"kind": "finish"}, {"kind": "finish"}]}', 1)
+        parse_plan('{"steps": [{"tool": "finish"}, {"tool": "finish"}]}', 1)
     with pytest.raises(PlanError, match="finish must be the last step"):
-        parse_plan('{"mode": "act_now", "steps": [{"kind": "finish"}, {"kind": "advance", "args": {"cycles": 1}}]}', 6)
-    with pytest.raises(PlanError, match="kind must be one of"):
-        parse_plan('{"mode": "act_now", "steps": [{"kind": "repair"}]}', 6)
+        parse_plan('{"steps": [{"tool": "finish"}, {"tool": "wait_for_notification", "args": {"timeout": 1}}]}', 6)
+    with pytest.raises(PlanError, match='names no tool; name the tool of every step under "tool"'):
+        parse_plan('{"steps": [{"kind": "repair"}]}', 6)  # a step that names a kind and no tool
     # a wait of 0 cycles asks for the next event, so it reads as 1; a negative wait is still refused
-    assert parse_plan('{"mode": "act_now", "steps": [{"kind": "wait", "args": {"cycles": 0}}]}', 6).steps[0].args == {"cycles": 1}
-    with pytest.raises(PlanError, match="cycles must be an integer of at least 0"):
-        parse_plan('{"mode": "act_now", "steps": [{"kind": "wait", "args": {"cycles": -1}}]}', 6)
-    # the old step name advance is still read as a wait
-    assert parse_plan('{"mode": "act_now", "steps": [{"kind": "advance", "args": {"cycles": 2}}]}', 6).steps[0].kind == "wait"
-    default = parse_plan('{"mode": "repair_as_test", "steps": [{"kind": "order", "args": {"component": "pump"}}]}', 6)
-    assert default.steps[0].args["prediction_id"] == ESTIMATE and default.steps[0].expect == {"prediction_id": ESTIMATE}
+    assert parse_plan('{"steps": [{"tool": "wait_for_notification", "args": {"timeout": 0}}]}', 6).steps[0].args == {"timeout": 1}
+    with pytest.raises(PlanError, match="timeout must be an integer of at least 1"):
+        parse_plan('{"steps": [{"tool": "wait_for_notification", "args": {"timeout": -1}}]}', 6)
+    assert parse_plan('{"steps": [{"tool": "wait_for_notification", "args": {"timeout": 2}}]}', 6).steps[0].kind == "wait"
+    # the controller writes the warrant of an order (change 9), so a step without prediction_id names no estimate of its own
+    default = parse_plan('{"steps": [{"tool": "create_work_order", "args": {"component": "pump"}}]}', 6)
+    assert default.steps[0].args == {"component": "pump"} and default.steps[0].expect == {}
 
 
 def test_the_plan_check_enforces_the_guards_and_the_rule_plan_follows_the_decision():
     board = _synthetic_board()
 
-    def plan(*steps, branch=1, mode="act_now"):
-        return Plan(branch=branch, mode=mode, why="", steps=list(steps))
-    order = Step("order", {"component": "pump", "prediction_id": "pred/b1"}, {"prediction_id": "pred/b1"})
+    def plan(*steps, branch=1):
+        return Plan(follow=branch, why="", steps=list(steps))
+    order = Step("create_work_order", {"component": "pump"}, {"prediction_id": "pred/b1"})
     problems = check_plan(plan(order, Step("finish")), board)
     assert any("must precede every work order" in p for p in problems) and any("finish precedes the close" in p for p in problems)
     # the check keeps no rule that comes from the server: an order may cite a prediction the board does not know,
     # which the controller replaces by an estimate, and a declaration may name any sensor group after a reading
-    unknown = Step("order", {"component": "pump", "prediction_id": "pred/9"}, {"prediction_id": "pred/9"})
-    assert check_plan(plan(Step("diagnose", {"rank": 1}, {"top_rank": 1}), unknown), board) == []
+    unknown = Step("create_work_order", {"component": "pump"}, {"prediction_id": "pred/9"})
+    assert check_plan(plan(Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1), unknown), board) == []
     for group in ("tier1", "tier2", "tier3"):
-        assert check_plan(plan(Step("declare", {"sensor_group": group, "cycles": 1}), mode="declare"), board) == [], group
-    assert any("unknown sensor group 'tier9'" in p for p in check_plan(plan(Step("declare", {"sensor_group": "tier9", "cycles": 1}), mode="declare"), board))
-    good = plan(Step("diagnose", {"rank": 1}, {"top_rank": 1}), order, Step("wait", {"cycles": 5}), Step("read", {"sensor_group": "tier1", "cycles": 1}),
+        assert check_plan(plan(Step("declare_insufficient_evidence", {"sensor_group": group, "cycles": 1})), board) == [], group
+    assert any("unknown sensor group 'tier9'" in p for p in check_plan(plan(Step("declare_insufficient_evidence", {"sensor_group": "tier9", "cycles": 1})), board))
+    good = plan(Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1), order, Step("wait_for_notification", {"timeout": 5}), Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}),
                 Step("finish"))
     # the evidence guard is advice: while the ranking reports insufficient evidence and a read fits, the board advises
     # the reads before a diagnosis, and a plan that diagnoses first passes the check
     assert check_plan(good, board) == [] and check_plan(good, _synthetic_board(read_first=False)) == []
     assert advice(board)[0].startswith("Advised reads, the separating test of E10: tier2 x1.")
     assert not [line for line in advice(_synthetic_board(read_first=False)) if line.startswith("Advised reads")]
-    wrong = plan(Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("diagnose", {"rank": 1}, {"top_rank": 1}), mode="test_first")
+    wrong = plan(Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1))
     assert check_plan(wrong, board) == [] and check_plan(rule_plan(board, 6), board) == []
-    expensive = plan(Step("read", {"sensor_group": "tier3", "cycles": 40}))
+    expensive = plan(Step("read_sensors", {"sensor_group": "tier3", "cycles": 40}))
     assert any("exceed the budget left" in p for p in check_plan(expensive, board))
-    late = plan(Step("wait", {"cycles": 59}), Step("finish"))
+    late = plan(Step("wait_for_notification", {"timeout": 59}), Step("finish"))
     assert any("ends at the horizon" in p for p in check_plan(late, board))
-    assert any("not among the 2 ranked candidates" in p for p in check_plan(plan(Step("diagnose", {"rank": 3}, {"top_rank": 3})), board))
+    assert any("not among the 2 ranked candidates" in p for p in check_plan(plan(Step("submit_diagnosis", {}, {"top_rank": 3}, candidate=3)), board))
     # the rule reads the separating test while the evidence is insufficient and affordable, else acts on the top candidate
     reading = rule_plan(board, 6)
-    assert reading.mode == "test_first" and [s.kind for s in reading.steps] == ["read"] and reading.steps[0].args["sensor_group"] == "tier2"
+    assert mode_of(reading) == "test_first" and [s.kind for s in reading.steps] == ["read"] and reading.steps[0].args["sensor_group"] == "tier2"
     assert reading.steps[0].evidence == ["obs/1/CE_CoolingEfficiency_percent_1Hz_mean"]  # the one channel mean outside its normal range
     acting = rule_plan(_synthetic_board(read_first=False), 6)
-    assert [s.kind for s in acting.steps] == ["diagnose", "order", "wait", "read", "finish"] and acting.steps[1].args["prediction_id"] == "pred/b1"
-    assert acting.steps[2].args["cycles"] == 5 and check_plan(acting, _synthetic_board(read_first=False)) == []
+    assert [s.kind for s in acting.steps] == ["diagnose", "order", "wait", "read", "finish"] and acting.steps[1].evidence == ["pred/b1"]
+    assert acting.steps[2].args["timeout"] == 5 and check_plan(acting, _synthetic_board(read_first=False)) == []
     # a finish follows a read at or after the last close where a cycle runs after a close, since the controller verifies a repair
     # only on a reading a plan names, and a row on which no cycle runs after a close needs none
-    unread = plan(Step("diagnose", {"rank": 1}, {"top_rank": 1}), order, Step("wait", {"cycles": 5}), Step("finish"))
+    unread = plan(Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1), order, Step("wait_for_notification", {"timeout": 5}), Step("finish"))
     refusal = [p for p in check_plan(unread, _synthetic_board(read_first=False)) if "verifies the repair" in p]
     assert len(refusal) == 1 and "read tier1 for 1 cycle at or after cycle 6" in refusal[0]
     no_clock = _synthetic_board(read_first=False)
     no_clock.clock_runs = False
     # where no cycle runs after a close no read verifies a repair, and no wait is possible either
     assert not [p for p in check_plan(unread, no_clock) if "verifies the repair" in p]
-    assert "step 3 (wait): leave this step out, since no cycle passes on this row" in check_plan(unread, no_clock)
+    assert "step 3 (wait_for_notification): leave this step out, since no cycle passes on this row" in check_plan(unread, no_clock)
     assert [s.kind for s in rule_plan(_synthetic_board(read_first=False), 1).steps] == ["diagnose"]
     without = rule_plan(_synthetic_board(read_first=False, branches=False), 6)
-    assert without.steps[1].args["prediction_id"] == ESTIMATE and _synthetic_board(branches=False).branches() == []
+    assert "prediction_id" not in without.steps[1].args and _synthetic_board(branches=False).branches() == []
     # the board hides the troubleshooting plans under the ablation switches, and with them their prediction identifiers
     hidden = Board(show_branches=False)
     hidden.set_profile(board.profile)
@@ -1291,7 +1363,7 @@ def test_the_plan_check_enforces_the_guards_and_the_rule_plan_follows_the_decisi
     assert keyed.branch(1) is keyed.branch(3) is not None and keyed.branch(2) is None
     assert branch_prediction_id(keyed.branch(3), "pump") == "pred/b5"
     ordered = rule_plan(_synthetic_board(read_first=False), 6).steps[1]
-    assert ordered.args["prediction_id"] == "pred/b1"
+    assert ordered.args == {"component": "pump"} and ordered.evidence == ["pred/b1"]  # the controller writes pred/b1 as the warrant
     # a plan's prediction is pending once every order citing it has closed, and a not yet observable verdict keeps it pending
     two.add_order({"work_order": {"id": "wo-1", "component": "pump", "created_t": 1, "expected_close_t": 6, "status": "open"}}, "pred/b4")
     two.add_order({"work_order": {"id": "wo-2", "component": "valve", "created_t": 1, "expected_close_t": 5, "status": "open"}}, "pred/b4")
@@ -1405,10 +1477,10 @@ def test_consecutive_planning_requests_share_every_part_that_held_and_the_status
 
     def plans(prompt, call, truth):
         start = {c: v for c, v in truth().items() if v != HEALTHY[c]}
-        candidates = [{"levels": start, "failure_mode_ids": []}]
-        steps = ([{"kind": "read", "args": {"sensor_group": groups[call % 3], "cycles": 1}, "expect": {}, "evidence": []}] if call <= 4
-                 else [{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
-        return json.dumps({"branch": 1, "mode": "test_first", "why": "scripted", "candidates": candidates, "steps": steps})
+        candidates = [{**start, "cites": []}]
+        steps = ([{"tool": "read_sensors", "args": {"sensor_group": groups[call % 3], "cycles": 1}, "expect": {}, "evidence": []}] if call <= 4
+                 else [{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
+        return json.dumps({"follow": 1, "why": "scripted", "candidates": candidates, "steps": steps})
     _ep_dir, _row, backend = _play_without_server(tmp_path, plans)
     prompts = [p for p in backend.inner.prompts if PLANNING_HEADING in p and "## Evidence" in p and "| obs/" in p]
     assert len(prompts) >= 3
@@ -1426,21 +1498,21 @@ def test_the_rule_acts_on_the_cheapest_branch_and_the_advice_without_the_server_
     """The rule of E10, an internal test tool, acts on the previewed branch of the cheapest act now cost. The advice of the board
     has no cost rule: without the server's advice it names rank 1, and the cost choice, its switch and its flag
     are gone."""
-    def plan(*steps, branch=1, mode="act_now"):
-        return Plan(branch=branch, mode=mode, why="", steps=list(steps))
+    def plan(*steps, branch=1):
+        return Plan(follow=branch, why="", steps=list(steps))
 
     def act(rank, component, prediction):
-        order = Step("order", {"component": component, "prediction_id": prediction}, {"prediction_id": prediction})
-        return plan(Step("diagnose", {"rank": rank}, {"top_rank": 1}), order, Step("wait", {"cycles": 5}), Step("read", {"sensor_group": "tier3", "cycles": 1}),
+        order = Step("create_work_order", {"component": component}, {"prediction_id": prediction})
+        return plan(Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=rank), order, Step("wait_for_notification", {"timeout": 5}), Step("read_sensors", {"sensor_group": "tier3", "cycles": 1}),
                     Step("finish"), branch=rank)
     board = _synthetic_board(read_first=False, second=True)
     # the options are the act now costs of the previewed branches, cheapest first; acting on rank 1 at 72 lies more than 10
     # percent above rank 2 at 60, so the rule acts on rank 2 and a plan acting on rank 1 is refused with the cheapest options
     assert act_options(board) == [(60, 2), (72, 1)]
     acting = rule_plan(board, 6)
-    assert acting.branch == 2 and acting.mode == "act_now" and [s.kind for s in acting.steps] == ["diagnose", "order", "wait", "read", "finish"]
-    assert acting.steps[0].args == {"rank": 2} and acting.steps[0].expect == {"top_rank": 1}  # rank 1 stays on top until a reading
-    assert acting.steps[1].args == {"component": "valve", "prediction_id": "pred/b2"} and check_plan(acting, board) == []
+    assert acting.follow == 2 and mode_of(acting) == "act_now" and [s.kind for s in acting.steps] == ["diagnose", "order", "wait", "read", "finish"]
+    assert acting.steps[0].args == {} and acting.steps[0].candidate == 2 and acting.steps[0].expect == {"top_rank": 1}  # rank 1 stays on top until a reading
+    assert acting.steps[1].args == {"component": "valve"} and acting.steps[1].evidence == ["pred/b2"] and check_plan(acting, board) == []
     # the board advises rank 1 without the server's advice, and a plan acting on either rank passes the check
     assert "Advised repair plan, with no troubleshooting plan shown: act on rank 1, the top candidate." in advice(board)
     assert not any("cost choice" in line or "percent" in line for line in advice(board))
@@ -1449,25 +1521,25 @@ def test_the_rule_acts_on_the_cheapest_branch_and_the_advice_without_the_server_
     board.branch(1)["cost_to_restored"]["act_now"] = 65
     assert check_plan(act(1, "pump", "pred/b1"), board) == []
     board.branch(1)["cost_to_restored"]["act_now"] = 60
-    assert act_options(board) == [(60, 1), (60, 2)] and rule_plan(board, 6).steps[0].args == {"rank": 1}
+    assert act_options(board) == [(60, 1), (60, 2)] and rule_plan(board, 6).steps[0].candidate == 1
     board.branch(1)["cost_to_restored"]["act_now"] = 72
     # an act_now plan diagnoses the branch it follows, and a read of the branch's confirm test makes the diagnosis a test
-    mismatch = plan(Step("diagnose", {"rank": 1}, {"top_rank": 1}), branch=2)
+    mismatch = plan(Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1), branch=2)
     assert check_plan(mismatch, board) == []
-    tested = plan(Step("read", {"sensor_group": "tier3", "cycles": 1}), Step("diagnose", {"rank": 1}, {"top_rank": 1}), mode="test_first")
+    tested = plan(Step("read_sensors", {"sensor_group": "tier3", "cycles": 1}), Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1))
     assert check_plan(tested, board) == []
     # while the evidence is insufficient the guard decides first: the rule reads the separating test and a plan that
     # diagnoses before it is refused, even on the cheapest branch
     guarded = _synthetic_board(read_first=True, second=True)
     guarded.parallel = False  # the rule without the schedule of candidate plans, since both plans share the confirm test tier3, which a schedule adds
     reading = rule_plan(guarded, 6)
-    assert reading.mode == "test_first" and [s.kind for s in reading.steps] == ["read"] and reading.steps[0].args["sensor_group"] == "tier2"
+    assert mode_of(reading) == "test_first" and [s.kind for s in reading.steps] == ["read"] and reading.steps[0].args["sensor_group"] == "tier2"
     assert check_plan(act(2, "valve", "pred/b2"), guarded) == [] and advice(guarded)[0].startswith("Advised reads")
     # after the diagnosis of rank 2 the rule cites branch 2's prediction for what is left to order
     board.diagnosis = {"diagnosis": dict(board.candidate(2)["combination"]), "evidence_ids": []}
     assert act_options(board) == []
     after = rule_plan(board, 6)
-    assert after.branch == 2 and after.steps[0].args == {"component": "valve", "prediction_id": "pred/b2"}
+    assert after.follow == 2 and after.steps[0].args == {"component": "valve"} and after.steps[0].evidence == ["pred/b2"]
     board.diagnosis = None
     assert act_options(_synthetic_board(read_first=False, second=True, branches=False)) == []
     # the cost choice is gone: no option, no label suffix, no flag, and one form of the prompt, where a diagnosis expects the candidate on top
@@ -1487,11 +1559,11 @@ def test_a_plan_that_declares_before_any_reading_is_refused_and_a_read_before_it
     board.absorbed_ids.clear()
     for candidate in board.ranking["candidates"]:
         candidate["evidence_ids"] = []
-    declare = Step("declare", {"sensor_group": "tier2", "cycles": 1})
+    declare = Step("declare_insufficient_evidence", {"sensor_group": "tier2", "cycles": 1})
     refusal = "a declaration counts only when it cites a reading"
-    assert any(refusal in p for p in check_plan(Plan(branch=1, mode="declare", why="", steps=[declare]), board))
-    read = Step("read", {"sensor_group": "tier1", "cycles": 1}, {"top_rank": 1})
-    assert not any(refusal in p for p in check_plan(Plan(branch=1, mode="declare", why="", steps=[read, declare]), board))
+    assert any(refusal in p for p in check_plan(Plan(follow=1, why="", steps=[declare]), board))
+    read = Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}, {"top_rank": 1})
+    assert not any(refusal in p for p in check_plan(Plan(follow=1, why="", steps=[read, declare]), board))
 
 
 def test_a_declaration_of_the_controller_cites_a_reading_even_when_the_top_candidate_bears_on_none(tmp_path, monkeypatch):
@@ -1506,9 +1578,9 @@ def test_a_declaration_of_the_controller_cites_a_reading_even_when_the_top_candi
         # the plan reads before it declares, since no read batch runs before the model's turn and a declaration
         # needs a reading to cite
         group = re.search(r"Separating test: (\w+) for", prompt).group(1)
-        return plan_json([{"kind": "read", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []},
-                          {"kind": "declare", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []},
-                          {"kind": "finish", "args": {}, "expect": {}, "evidence": []}], mode="declare")
+        return plan_json([{"tool": "read_sensors", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []},
+                          {"tool": "declare_insufficient_evidence", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []},
+                          {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
 
     monkeypatch.setattr(InProcessServers, "forced_read_first", without_bearing)
     ep_dir, _row, _backend = _play(tmp_path, ScriptedPlanner(declares), {}, force_read_first=99)
@@ -1573,12 +1645,12 @@ def test_a_diagnosis_while_the_ranking_says_read_first_runs_with_the_advice_on_t
     reads to take before a diagnosis; the controller reads nothing on its own before it."""
     def diagnose_at_once(prompt, call):
         if "Commitment: none" in prompt:
-            return plan_json([{"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": []}])
-        return plan_json([{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+            return plan_json([{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": []}])
+        return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
     ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(diagnose_at_once), {}, force_read_first=99)
     verdict = _assert_episode_files(ep_dir, row)
     first = decision_plans(read_json(ep_dir / "plans.json"))[0]
-    assert first["source"] == "model" and first["check_problems"] == [] and [s["kind"] for s in first["plan"]["steps"]] == ["diagnose"]
+    assert first["source"] == "model" and first["check_problems"] == [] and [kind_of(s) for s in first["plan"]["steps"]] == ["diagnose"]
     prompt = next(c["prompt"] for c in backend.calls
                   if PLANNING_HEADING in c["prompt"] and "Commitment: none" in c["prompt"] and "No profile read yet" not in c["prompt"])
     assert ADVISED.search(prompt) and "before a diagnosis" in _section(prompt, "## Advice of the CausalDiagnosis MCP")
@@ -1618,7 +1690,7 @@ def test_no_tool_call_on_the_rig_precedes_the_first_planning_call_whose_board_ho
     assert ORIENTATION_HEADING in events[second][1] and opening[0] == "get_asset_profile"
     assert set(opening) == {"get_asset_profile", "get_failure_modes", "get_fix_history"}
     plan = read_json(ep_dir / "plans.json")["plans"][0]
-    assert plan["source"] == "model" and [s["kind"] for s in plan["plan"]["steps"]] == ["profile", "failure_modes", "fix_history"]
+    assert plan["source"] == "model" and [kind_of(s) for s in plan["plan"]["steps"]] == ["profile", "failure_modes", "fix_history"]
 
 
 def test_a_refuted_verdict_leads_to_the_cheapest_other_plan_and_the_ablation_keeps_the_surprise_only(tmp_path):
@@ -1635,14 +1707,14 @@ def test_a_refuted_verdict_leads_to_the_cheapest_other_plan_and_the_ablation_kee
     assert surprise["surprise"]["observed"]["refuted"] == [refuted[0]["components"]]
     later = [p for p in plans["plans"] if p["index"] > surprise["index"]]
     assert later and later[0]["plan"]["why"].startswith("rule: the last repair plan was refuted, so repair rank")
-    ordered_after = [s["args"]["component"] for p in later for s in p["plan"]["steps"] if s["kind"] == "order"]
+    ordered_after = [s["args"]["component"] for p in later for s in p["plan"]["steps"] if kind_of(s) == "order"]
     assert ordered_after == ["valve"] and sorted(set(ordered_after)) != refuted[0]["components"]
     assert any("Refuted repair plans" in c["prompt"] for c in backend.calls)  # the summary turn sees the refuted plan on the board
     assert verdict["end_reason"] == "finish"
     # the reading that verified the plan is the rule's read step after the wait, of a group whose channels indicate the repaired
     # components, and the refutation stopped the plan at that step
     verifying = surprise["plan"]["steps"][surprise["surprise"]["step"] - 1]
-    assert surprise["surprise"]["kind"] == "read" and verifying["kind"] == "read" and verifying["args"]["sensor_group"] != "tier1"
+    assert kind_of(surprise["surprise"]) == "read" and kind_of(verifying) == "read" and verifying["args"]["sensor_group"] != "tier1"
 
     ep_dir, row, backend = _play(tmp_path / "noback", planner, {"rule_only": True, "backtracking": False}, refute_first=True, seed=1)
     _assert_episode_files(ep_dir, row)
@@ -1651,7 +1723,7 @@ def test_a_refuted_verdict_leads_to_the_cheapest_other_plan_and_the_ablation_kee
     surprise = next(p for p in plans["plans"] if p["surprise"] and "inconsistent with" in p["surprise"]["reason"])
     assert "was refuted" not in surprise["surprise"]["reason"] and not any("was refuted" in (p["surprise"] or {}).get("reason", "") for p in plans["plans"])
     later = [p for p in plans["plans"] if p["index"] > surprise["index"]]
-    assert later and not any(s["kind"] == "order" for p in later for s in p["plan"]["steps"])
+    assert later and not any(kind_of(s) == "order" for p in later for s in p["plan"]["steps"])
 
 
 def test_a_manifest_without_prices_or_budget_prices_every_tool_at_zero_and_never_declares():
@@ -1672,7 +1744,7 @@ def test_a_manifest_without_prices_or_budget_prices_every_tool_at_zero_and_never
     plan = rule_plan(board, 6)
     assert plan.steps[0].kind == "read" and not any(s.kind == "declare" for s in plan.steps) and check_plan(plan, board) == []
     board.diagnosis = {"diagnosis": dict(board.top()["combination"]), "evidence_ids": []}
-    order = Plan(branch=1, mode="act_now", why="x", steps=[Step("order", {"component": "pump", "prediction_id": "pred/b1"}, {}, []), Step("finish", {}, {}, [])])
+    order = Plan(follow=1, why="x", steps=[Step("create_work_order", {"component": "pump"}, {}, []), Step("finish", {}, {}, [])])
     assert not [p for p in check_plan(order, board) if "budget" in p or "price" in p]
     text = board.render()
     assert "No budget limit" in text and "no horizon" in text and "No step cap" in text and "Read prices per cycle: tier1 0" in text
@@ -1689,7 +1761,7 @@ def test_a_read_pays_and_takes_only_the_cycles_not_yet_paid_or_recorded():
     board.reads_take_time = False
     board.status.update(recorded_from=board.time - 3, recorded_until=board.time - 1)  # cycles -2 to 0, the board has paid for cycle 0 of tier1
     assert board.read_price("tier1", 3) == 2 and board.read_duration(3) == 0 and board.read_price("tier2", 3) == 9
-    plan = Plan(branch=1, mode="test_first", why="x", steps=[Step("read", {"sensor_group": "tier1", "cycles": 3}, {"top_rank": 1}, []), Step("finish", {}, {}, [])])
+    plan = Plan(follow=1, why="x", steps=[Step("read_sensors", {"sensor_group": "tier1", "cycles": 3}, {"top_rank": 1}, []), Step("finish", {}, {}, [])])
     assert check_plan(plan, board) == []
 
 
@@ -1714,7 +1786,7 @@ def test_compaction_collapses_only_what_the_request_needs_to_fit_and_loses_no_re
     assert len(board.render()) < full and "Absorbed by the ranking and collapsed" in board.render()
     # past the trigger the latest observation collapses too, and one summary of the earlier turns replaces the notes and every
     # surprise but the latest; the refuted plans stay and every collapsed identifier stays citable
-    board.surprises = [{"plan": i, "step": 1, "kind": "read", "reason": "x" * 50} for i in range(6)]
+    board.surprises = [{"plan": i, "step": 1, "tool": "read_sensors", "reason": "x" * 50} for i in range(6)]
     board.notes = [f"note {i}" for i in range(5)]
     tight = len(board.render()) - 1500
     asked = []
@@ -1755,7 +1827,7 @@ def test_the_reserve_holds_the_top_plan_and_a_visit_charge_without_the_fault_rul
     assert repair_options(board) == [(72, 1)] and "REFUTED" in board.render()
     board.diagnosis = {"diagnosis": dict(board.candidate(2)["combination"]), "evidence_ids": []}
     after = rule_plan(board, 6)
-    assert after.branch == 1 and after.steps[0].args == {"component": "pump", "prediction_id": "pred/b1"} and after.why.startswith("rule: the last repair plan was refuted")
+    assert after.follow == 1 and after.steps[0].args == {"component": "pump"} and after.steps[0].evidence == ["pred/b1"] and after.why.startswith("rule: the last repair plan was refuted")
     board.diagnosis = None
     # a later ranking after a further reading that names the refuted set first releases it
     board.add_reading({"sensor_group": "tier1", "served": [{"n": 2, "t": 1, "values": {"CE_CoolingEfficiency_percent_1Hz_mean": 45.0}}]})
@@ -1777,8 +1849,8 @@ def test_the_advice_keeps_the_refuted_set_out_until_a_later_ranking_names_it_fir
     board.record_refuted(["valve"], "the reading after the last close is inconsistent with the plan's prediction")
 
     def plan(component, prediction):
-        order = Step("order", {"component": component, "prediction_id": prediction}, {"prediction_id": prediction})
-        return Plan(branch=2, mode="act_now", why="", steps=[order, Step("wait", {"cycles": 5}), Step("read", {"sensor_group": "tier3", "cycles": 1}), Step("finish")])
+        order = Step("create_work_order", {"component": component}, {"prediction_id": prediction})
+        return Plan(follow=2, why="", steps=[order, Step("wait_for_notification", {"timeout": 5}), Step("read_sensors", {"sensor_group": "tier3", "cycles": 1}), Step("finish")])
     assert check_plan(plan("valve", "pred/b2"), board) == [] and check_plan(plan("pump", "pred/b1"), board) == []
     assert any(line.startswith("The last repair plan was refuted, so the advice is to repair rank 1, the cheapest other plan") for line in advice(board))
     assert "REFUTED" in board.render() and "Refuted repair plans" in board.render()
@@ -1820,13 +1892,13 @@ def test_the_batch_rule_the_declaration_and_the_switches():
     board.ranking["effective_hypotheses"], board.ranking["belief_time"] = 2.0, 1
     assert "effective hypotheses 2.000 at cycle 1" in board.render()
     # the advice names the batch before a diagnosis, and a plan that diagnoses first passes the check
-    diagnose = Plan(branch=1, mode="act_now", why="", steps=[Step("diagnose", {"rank": 1}, {"top_rank": 1})])
+    diagnose = Plan(follow=1, why="", steps=[Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1)])
     assert check_plan(diagnose, board) == [] and advice(board)[0].startswith("Advised reads, the read batch by information gain per unit cost: tier3 x1")
     # when no read is affordable the rule declares the separating test and repairs the cheapest plan after it
     board.status["budget_left"] = board.plan_price(["pump"]) + 1
     assert batch_reads(board) == []
     plan = rule_plan(board, 6)
-    assert plan.mode == "declare" and [s.kind for s in plan.steps][:2] == ["declare", "order"] and plan.steps[0].args == {"sensor_group": "tier2", "cycles": 1}
+    assert mode_of(plan) == "declare" and [s.kind for s in plan.steps][:2] == ["declare", "order"] and plan.steps[0].args == {"sensor_group": "tier2", "cycles": 1}
     assert plan.steps[1].args["component"] == "valve" and plan.why.startswith("rule: the ranking says read first and no separating read is affordable")
     problems = check_plan(plan, board)
     assert problems == [] or all("exceed the budget left" in p for p in problems)
@@ -1856,19 +1928,19 @@ def act_now_on_assetopsbench(prompt, call):
         return advised
     steps = []
     if "Commitment: none" in prompt:
-        steps.append({"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]})
+        steps.append({"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]})
     ordered = set(ORDERED.findall(prompt))
     ids = branch_predictions(prompt)
     for component in top_faulty(prompt):
         if component in ordered:
             continue
         pid = ids.get(component, ESTIMATE)
-        steps.append({"kind": "order", "args": {"component": component, "prediction_id": pid},
-                      "expect": {"prediction_id": pid, "recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
+        steps.append({"tool": "create_work_order", "args": {"component": component},
+                      "expect": {"recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
     if "no clock runs)" not in prompt:  # the status of the board, which says whether a clock runs on the row
-        steps.append({"kind": "wait", "args": {"cycles": 1}, "expect": {"no_new_alarm": True}, "evidence": []})
+        steps.append({"tool": "wait_for_notification", "args": {"timeout": 1}, "expect": {"no_event": ["alarm"]}, "evidence": []})
         steps.append(dict(VERIFYING_READ))
-    steps.append({"kind": "finish", "args": {}, "expect": {}, "evidence": []})
+    steps.append({"tool": "finish", "args": {}, "expect": {}, "evidence": []})
     return plan_json(steps)
 
 
@@ -1999,34 +2071,34 @@ def test_the_driver_runs_the_causal_agent_on_the_assetopsbench_rows(tmp_path, mo
 # evidence lists, empty component openings and unnamed time tools, one test each -----
 
 def _order(component, **extra):
-    return {"kind": "order", "args": {"component": component, "prediction_id": "pred/b1"}, "expect": {"recovery_at_least": 0.5}, "evidence": ["pred/b1"], **extra}
+    return {"tool": "create_work_order", "args": {"component": component}, "expect": {"recovery_at_least": 0.5}, "evidence": ["pred/b1"], **extra}
 
 
 def test_the_parser_splits_the_joined_components_of_an_order_step_into_one_order_each():
-    finish = {"kind": "finish"}
+    finish = {"tool": "finish"}
     for joined, names in (("cooler+accumulator", ["cooler", "accumulator"]), ("valve, pump, accumulator", ["valve", "pump", "accumulator"]),
                           ("cooler and valve", ["cooler", "valve"]), ("pump/valve", ["pump", "valve"])):
-        plan = parse_plan(json.dumps({"mode": "act_now", "steps": [_order(joined), finish]}), 6, COMPONENTS)
+        plan = parse_plan(json.dumps({"steps": [_order(joined), finish]}), 6, COMPONENTS)
         assert [s.args.get("component") for s in plan.steps] == [*names, None]
-        assert all(s.args["prediction_id"] == "pred/b1" and s.expect["prediction_id"] == "pred/b1" and s.evidence == ["pred/b1"] for s in plan.steps[:-1])
+        assert all(s.expect == {"recovery_at_least": 0.5} and s.evidence == ["pred/b1"] for s in plan.steps[:-1])  # each order keeps what the step expects and cites
     # the split orders count against the step limit, and the refusal says so
     with pytest.raises(PlanError, match="once the joined components"):
-        parse_plan(json.dumps({"mode": "act_now", "steps": [_order("cooler+valve"), *[{"kind": "wait", "args": {"cycles": 1}}] * 4, finish]}), 6,
+        parse_plan(json.dumps({"steps": [_order("cooler+valve"), *[{"tool": "wait_for_notification", "args": {"timeout": 1}}] * 4, finish]}), 6,
                    COMPONENTS)
     # before the profile is read no name is split, so the order names what the model wrote
-    joined = parse_plan(json.dumps({"mode": "act_now", "steps": [_order("cooler+valve"), finish]}), 6)
+    joined = parse_plan(json.dumps({"steps": [_order("cooler+valve"), finish]}), 6)
     assert [s.args.get("component") for s in joined.steps] == ["cooler+valve", None]
 
 
 def test_a_wait_of_zero_cycles_reads_as_one_and_the_prompt_says_so():
-    assert parse_plan('{"mode": "act_now", "steps": [{"kind": "wait", "args": {"cycles": "0"}}]}', 6).steps[0].args == {"cycles": 1}
+    assert parse_plan('{"steps": [{"tool": "wait_for_notification", "args": {"timeout": "0"}}]}', 6).steps[0].args == {"timeout": 1}
     assert "0 is read as 1" in system_prompt(6)
 
 
 def test_a_plan_over_the_step_limit_is_refused_and_the_prompt_states_the_limit():
-    steps = [{"kind": "wait", "args": {"cycles": 1}}] * 7
+    steps = [{"tool": "wait_for_notification", "args": {"timeout": 1}}] * 7
     with pytest.raises(PlanError, match="the plan has 7 steps, at most 6 are allowed"):
-        parse_plan(json.dumps({"mode": "act_now", "steps": steps}), 6)
+        parse_plan(json.dumps({"steps": steps}), 6)
     assert "at most 6 entries under steps, finish included" in system_prompt(6) and "at most 3 entries under steps" in system_prompt(3)
 
 
@@ -2035,8 +2107,8 @@ def test_without_a_count_a_plan_is_bounded_by_the_budget_the_horizon_and_the_ste
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import DEFAULT_PLAN_LENGTH
     assert DEFAULT_PLAN_LENGTH is None and CausalLoopOptions().plan_length is None and CausalLoopOptions().label() == "causal"
     assert CausalLoopOptions(plan_length=1).label() == "causal_len1"
-    steps = [{"kind": "wait", "args": {"cycles": 1}}] * 9
-    assert len(parse_plan(json.dumps({"mode": "act_now", "steps": steps}), None).steps) == 9
+    steps = [{"tool": "wait_for_notification", "args": {"timeout": 1}}] * 9
+    assert len(parse_plan(json.dumps({"steps": steps}), None).steps) == 9
     # both system prompts, with and without the diagnostics server, state the bound in the same words, and with a count the
     # sentence of the count stays
     for server in (True, False):
@@ -2064,10 +2136,10 @@ def test_a_step_keeps_every_identifier_it_cites_and_the_prompt_asks_for_few():
     candidates, and the prompt asks for the few that moved the model without a number."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent import plan as plan_module
     ids = [f"obs/1/F{i}_mean" for i in range(30)]
-    plan = parse_plan(json.dumps({"mode": "act_now", "steps": [{"kind": "diagnose", "args": {"rank": 1}, "evidence": ids}]}), 6)
+    plan = parse_plan(json.dumps({"steps": [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "evidence": ids}]}), 6)
     assert plan.steps[0].evidence == ids and not hasattr(plan_module, "MAX_CITED") and not hasattr(plan_module, "MAX_CANDIDATES")
-    many = [{"levels": {"pump": 3}, "failure_mode_ids": ids}] * 9
-    assert len(plan_module.parse_candidates(many)) == 9
+    many = [{"pump": 3, "cites": ids}] * 9
+    assert len(plan_module.parse_candidates(many, reader_table())) == 9
     for server in (True, False):
         text = system_prompt(6, server=server)
         assert "the few that moved you" in text and "at most 8" not in text and "at most 5 candidates" not in text
@@ -2158,9 +2230,9 @@ def test_a_read_of_a_group_with_every_recorded_cycle_read_makes_no_call(tmp_path
     that names the change, no surprise, and the next plan acts (the model decides what follows)."""
     def plans(prompt, call):
         if call == 1:
-            return plan_json([{"kind": "read", "args": {"sensor_group": "tier1", "cycles": 6}, "expect": {}, "evidence": []}], mode="test_first")
+            return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 6}, "expect": {}, "evidence": []}])
         if call == 2:
-            return plan_json([{"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []}], mode="test_first")
+            return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []}])
         return act_now_on_assetopsbench(prompt, call)
     ep_dir, row, _backend = _aob_run(tmp_path, "base", ScriptedPlanner(plans), {})
     _assert_episode_files(ep_dir, row)
@@ -2187,13 +2259,13 @@ def test_a_read_of_a_group_with_every_recorded_cycle_read_stands_on_a_declared_c
 
     def plans(prompt, call):
         if call == 1:
-            return plan_json([{"kind": "read", "args": {"sensor_group": "tier3", "cycles": 200}, "expect": {}, "evidence": []}], mode="test_first")
+            return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 200}, "expect": {}, "evidence": []}])
         if call >= 3:  # reached only where the surprise stopped the second plan
-            return plan_json([{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
-        steps = [{"kind": "wait", "args": {"cycles": 2}, "expect": {}, "evidence": []}] if case == "wait_first" else []
-        steps += [{"kind": "read", "args": {"sensor_group": "tier3", "cycles": 2}, "expect": {}, "evidence": []},
-                  {"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]},
-                  {"kind": "finish", "args": {}, "expect": {}, "evidence": []}]
+            return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
+        steps = [{"tool": "wait_for_notification", "args": {"timeout": 2}, "expect": {}, "evidence": []}] if case == "wait_first" else []
+        steps += [{"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 2}, "expect": {}, "evidence": []},
+                  {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]},
+                  {"tool": "finish", "args": {}, "expect": {}, "evidence": []}]
         return plan_json(steps)
     ep_dir, row, _backend = _aob_run(tmp_path, "deterioration_thinking_off", ScriptedPlanner(plans), {})
     assert row["error"] == "" and row["end_reason"] == "finish", (row["error"], row["end_reason"])
@@ -2232,26 +2304,26 @@ def bands_plans(order_first=None, wait=LONGEST_REPAIR, forward=None):
     wait and the read, its window playing the cycles to the close; with wait 0 the plan finishes after its orders."""
     def plans(prompt, call, truth):
         if "No reading yet." in prompt:
-            return plan_json([dict(VERIFYING_READ, expect={"outside": []})], mode="test_first")
+            return plan_json([dict(VERIFYING_READ, expect={"outside": []})])
         start = {c: v for c, v in truth().items() if v != HEALTHY[c]}
         ordered = set(ORDERED.findall(prompt))
         steps = []
         if "Commitment: none" in prompt:
             first = order_first(start) if order_first else start
-            candidates = [{"levels": first, "failure_mode_ids": []}] + ([{"levels": start, "failure_mode_ids": []}] if order_first else [])
-            steps.append({"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:3]})
+            candidates = [{**first, "cites": []}] + ([{**start, "cites": []}] if order_first else [])
+            steps.append({"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:3]})
             faulty = list(first)
         else:
-            candidates = [{"levels": start, "failure_mode_ids": []}]
+            candidates = [{**start, "cites": []}]
             faulty = [c for c in start if c not in ordered]
-        steps += [{"kind": "order", "args": {"component": c}, "expect": {}, "evidence": []} for c in faulty]
+        steps += [{"tool": "create_work_order", "args": {"component": c}, "expect": {}, "evidence": []} for c in faulty]
         if (faulty or ordered) and forward:
             steps.append(dict(VERIFYING_READ, args={"sensor_group": VERIFYING_READ["args"]["sensor_group"], "cycles": forward}))
         elif (faulty or ordered) and wait:  # wait=0: no tail, as on a row that serves no wait and plays no cycle by a read
-            steps += [{"kind": "wait", "args": {"cycles": wait}, "expect": {"no_new_alarm": True}, "evidence": []},
+            steps += [{"tool": "wait_for_notification", "args": {"timeout": wait}, "expect": {"no_event": ["alarm"]}, "evidence": []},
                       dict(VERIFYING_READ)]
-        steps.append({"kind": "finish", "args": {}, "expect": {}, "evidence": []})
-        return json.dumps({"branch": 1, "mode": "act_now", "why": "scripted: the channels outside their normal ranges read as the start", "candidates": candidates,
+        steps.append({"tool": "finish", "args": {}, "expect": {}, "evidence": []})
+        return json.dumps({"follow": 1, "why": "scripted: the channels outside their normal ranges read as the start", "candidates": candidates,
                            "steps": steps})
     return plans
 
@@ -2318,9 +2390,9 @@ def test_without_the_server_a_repair_the_bands_refute_is_recorded_and_the_next_p
     refuted = plans["board"]["refuted"]
     assert [r["components"] for r in refuted] == [["pump"]] and refuted[0]["reason"] == "the reading after the last close shows a channel mean outside its normal range"
     surprise = next(p for p in plans["plans"] if p["surprise"] and "was refuted" in p["surprise"]["reason"])
-    assert surprise["surprise"]["kind"] == "read" and surprise["surprise"]["observed"]["refuted"] == [["pump"]]
+    assert kind_of(surprise["surprise"]) == "read" and surprise["surprise"]["observed"]["refuted"] == [["pump"]]
     later = [p for p in plans["plans"] if p["index"] > surprise["index"]]
-    ordered_after = [s["args"]["component"] for p in later for s in p["plan"]["steps"] if s["kind"] == "order"]
+    ordered_after = [s["args"]["component"] for p in later for s in p["plan"]["steps"] if kind_of(s) == "order"]
     assert ordered_after == ["cooler"]
     verdicts = [v["consistent"] for v in plans["board"]["verifications"].values()]
     assert verdicts == [False, True] and "Refuted repair plans" in backend.calls[-1]["prompt"]
@@ -2377,9 +2449,9 @@ def test_the_driver_plays_the_causal_agent_without_the_server_and_refuses_the_sw
     a switch that only changes what the server shows is refused before any episode."""
     def plans(prompt, call):
         if "No reading yet." in prompt:
-            return plan_json([dict(VERIFYING_READ)], mode="test_first")
-        return json.dumps({"branch": 1, "mode": "act_now", "why": "scripted", "candidates": [{"levels": {}, "failure_mode_ids": []}],
-                           "steps": [{"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": []}, {"kind": "finish"}]})
+            return plan_json([dict(VERIFYING_READ)])
+        return json.dumps({"follow": 1, "why": "scripted", "candidates": [{"cites": []}],
+                           "steps": [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": []}, {"tool": "finish"}]})
     server, requests = _planner_endpoint(ScriptedPlanner(plans))
     monkeypatch.setenv("API_KEY", "stand-in-key")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -2429,27 +2501,28 @@ def test_the_board_and_the_check_without_the_server_take_the_model_candidates_an
     assert "## Ranking" not in text and "Read advice" not in text and "## Predictions" not in text and "## Your candidates" not in text
 
     def plan(*steps, candidates=()):
-        return Plan(branch=1, mode="act_now", why="", steps=list(steps), candidates=list(candidates))
-    diagnose = Step("diagnose", {"rank": 1}, {})
-    order = Step("order", {"component": "cooler", "prediction_id": ESTIMATE}, {})
-    tail = [Step("wait", {"cycles": 4}), Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("finish")]
+        return Plan(follow=1, why="", steps=list(steps), candidates=list(candidates))
+    diagnose = Step("submit_diagnosis", {}, {}, candidate=1)
+    order = Step("create_work_order", {"component": "cooler"}, {})
+    tail = [Step("wait_for_notification", {"timeout": 4}), Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("finish")]
     assert any("no candidate exists yet" in p for p in check_plan(plan(diagnose), board))
-    cooler = {"levels": {"cooler": 20}, "failure_mode_ids": ["fmea/src/cooler_reduced_efficiency"]}
+    cooler = {"cooler": 20, "cites": ["fmea/src/cooler_reduced_efficiency"]}
     assert check_plan(plan(diagnose, order, *tail, candidates=[cooler]), board) == []
-    assert any("cooler has the levels 3, 20, 100, not 7" in p for p in check_plan(plan(diagnose, candidates=[{"levels": {"cooler": 7}, "failure_mode_ids": []}]), board))
-    assert any("unknown component 'fan'" in p for p in check_plan(plan(diagnose, candidates=[{"levels": {"fan": 1}, "failure_mode_ids": []}]), board))
-    assert any("rank 2 is not among the 1 candidates of yours" in p for p in check_plan(plan(Step("diagnose", {"rank": 2}, {}), candidates=[cooler]), board))
+    assert any("cooler has the levels 3, 20, 100, not 7" in p for p in check_plan(plan(diagnose, candidates=[{"cooler": 7, "cites": []}]), board))
+    assert any("unknown component 'fan'" in p for p in check_plan(plan(diagnose, candidates=[{"fan": 1, "cites": []}]), board))
+    assert any("rank 2 is not among the 1 candidates of yours" in p for p in check_plan(plan(Step("submit_diagnosis", {}, {}, candidate=2), candidates=[cooler]), board))
     # any sensor group may name a declaration after a reading, and the finish still needs the reading after the last close
-    assert check_plan(plan(Step("declare", {"sensor_group": "tier3", "cycles": 1})), board) == []
-    assert any("verifies the repair" in p for p in check_plan(plan(diagnose, order, Step("wait", {"cycles": 4}), Step("finish"), candidates=[cooler]), board))
+    assert check_plan(plan(Step("declare_insufficient_evidence", {"sensor_group": "tier3", "cycles": 1})), board) == []
+    assert any("verifies the repair" in p for p in check_plan(plan(diagnose, order, Step("wait_for_notification", {"timeout": 4}), Step("finish"), candidates=[cooler]), board))
     # the candidates the model listed become the board's, ranked in its order, with the healthy levels filled in
-    board.set_candidates([cooler])
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import internal_candidates
+    board.set_candidates(internal_candidates([cooler]))
     assert board.candidates()[0]["combination"] == {"cooler": 20, "valve": 100, "pump": 0, "accumulator": 130} and "## Your candidates" in board.render()
     assert check_plan(plan(diagnose, order, *tail), board) == []
     bare = Board(server=False)
     bare.set_profile(board.profile)
     bare.status = {"time": 0, "open_work_orders": [], "episode_over": False}
-    assert any("counts only when it cites a reading" in p for p in check_plan(plan(Step("declare", {"sensor_group": "tier3", "cycles": 1})), bare))
+    assert any("counts only when it cites a reading" in p for p in check_plan(plan(Step("declare_insufficient_evidence", {"sensor_group": "tier3", "cycles": 1})), bare))
 
 
 def _serve_bands(monkeypatch, make_band):
@@ -2567,7 +2640,7 @@ def _controller(tmp_path, planner, options=None, config=None, seed=0):
         started = runner.start(ep_dir, seed, config)  # the launchers and the question come first, whatever follows them
     episode.hand_over(ep_dir / run_episodes.STATE_FILE)  # as the driver's attempt does before run_agent
     planner.start_episode()
-    loop_runner = controller.CausalLoopRunner(llm=planner, server_paths=dict(started[0]), options=CausalLoopOptions(**switches))
+    loop_runner = controller.CausalLoopRunner(llm=planner, server_paths=dict(started[0]), options=CausalLoopOptions(**switches), surface=rig_surface())
     return ep_dir, loop_runner, started[1]
 
 
@@ -2706,7 +2779,7 @@ EARLIER_RULE = {"read_first": True, "margin": 0.0, "separating_test": {"sensor_g
 
 def first_step(board, reads="gain"):
     step = rule_plan(board, 6, reads=reads).steps[0]
-    return step.kind, dict(step.args)
+    return step.kind, dict(step.args), step.candidate
 
 
 def test_an_arm_keeps_its_own_choice_and_the_registered_agent_follows_the_advice():
@@ -2714,14 +2787,14 @@ def test_an_arm_keeps_its_own_choice_and_the_registered_agent_follows_the_advice
     earlier rule name other reads: the main settings plan the advised read with its cycles, each read arm plans its own read
     and prints the advice of the server as one line. A ranking that advises rank 2 (a planted reply, the server advises rank 1):
     every setting diagnoses rank 2, a run with a read arm included."""
-    assert first_step(_advised(ADVISED_READ)) == ("read", {"sensor_group": "tier3", "cycles": 5})
+    assert first_step(_advised(ADVISED_READ)) == ("read", {"sensor_group": "tier3", "cycles": 5}, None)
     for arm, own in (("separating", "tier2"), ("ec2", "tier1")):
         board = _advised(ADVISED_READ, EARLIER_RULE, read_advice=arm)
-        assert first_step(board, reads=arm) == ("read", {"sensor_group": own, "cycles": 1})
+        assert first_step(board, reads=arm) == ("read", {"sensor_group": own, "cycles": 1}, None)
         assert "Advice of the server: read tier3 for 5 cycles before a diagnosis" in advice(board)
-    assert first_step(_advised(ADVISED_RANK_2)) == ("diagnose", {"rank": 2})
+    assert first_step(_advised(ADVISED_RANK_2)) == ("diagnose", {}, 2)
     no_read = dict(EARLIER_RULE, read_first=False, separating_test=None)
-    assert first_step(_advised(ADVISED_RANK_2, no_read, read_advice="separating"), reads="separating") == ("diagnose", {"rank": 2})
+    assert first_step(_advised(ADVISED_RANK_2, no_read, read_advice="separating"), reads="separating") == ("diagnose", {}, 2)
 
 
 def test_a_ranking_without_advice_is_planned_as_before_under_every_setting():
@@ -2730,7 +2803,7 @@ def test_a_ranking_without_advice_is_planned_as_before_under_every_setting():
     for reads in ("gain", "separating", "ec2"):
         board = _synthetic_board(read_first=True, second=True)
         board.read_advice = reads
-        assert first_step(board, reads=reads) == ("read", {"sensor_group": "tier2", "cycles": 1})
+        assert first_step(board, reads=reads) == ("read", {"sensor_group": "tier2", "cycles": 1}, None)
         assert not any(line.startswith("Advice of the server") for line in advice(board))
 
 
@@ -2914,29 +2987,29 @@ def test_a_read_takes_no_time_where_recorded_cycles_are_served():
     board = _synthetic_board(read_first=False)
     board.reads_take_time = False
     board.status["time"] = board.horizon - 2
-    reads = Plan(branch=1, mode="test_first", why="x", steps=[Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("read", {"sensor_group": "tier2", "cycles": 1}),
+    reads = Plan(follow=1, why="x", steps=[Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("read_sensors", {"sensor_group": "tier2", "cycles": 1}),
                                                               Step("finish")])
     assert board.read_duration(5) == 0 and check_plan(reads, board) == []
     board.status["time"] = 1
     board.diagnosis = {"diagnosis": dict(board.top()["combination"]), "evidence_ids": []}
     board.status["budget_left"] = board.plan_price(["pump", "valve"]) + board.read_price("tier1") + board.visit_charge - 1  # a second visit charge exceeds it
-    visit = Plan(branch=1, mode="act_now", why="x", steps=[Step("order", {"component": "pump", "prediction_id": "pred/b1"}),
-                                                          Step("read", {"sensor_group": "tier1", "cycles": 1}),
-                                                          Step("order", {"component": "valve", "prediction_id": "pred/b1"})])
+    visit = Plan(follow=1, why="x", steps=[Step("create_work_order", {"component": "pump"}),
+                                                          Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}),
+                                                          Step("create_work_order", {"component": "valve"})])
     assert any("exceed the budget left" in p for p in check_plan(visit, board))
     board.status["budget_left"] += board.visit_charge  # the second visit charge fits
     assert check_plan(visit, board) == []
     board.reads_take_time = True
     board.status["budget_left"] -= board.visit_charge
     assert any("exceed the budget left" in p for p in check_plan(visit, board))
-    one_visit = Plan(branch=1, mode="act_now", why="x", steps=[visit.steps[0], visit.steps[2], visit.steps[1]])
+    one_visit = Plan(follow=1, why="x", steps=[visit.steps[0], visit.steps[2], visit.steps[1]])
     assert check_plan(one_visit, board) == []
 
 
 def _recorded_surface(board, oldest, newest):
     """An AssetOpsBench surface after its opening, the record of the board's groups known from oldest to newest, and the
     board's status as the envelope of the extent leaves it."""
-    surface = AobSurface()
+    surface = with_contract(AobSurface())
     surface.site, surface.asset_id, surface.seconds_per_cycle = "MAIN", "hyd_1", 60
     surface.sensor_groups = {g: list(fields) for g, fields in board.profile["sensor_groups"].items()}
     surface.anchor, surface.oldest, surface.newest = (0, datetime(2026, 1, 1)), oldest, newest
@@ -2995,7 +3068,7 @@ def _recorded_reader(clock, rows, mode="declared"):
 
 
 def _read_one(loop_runner):
-    step = Step("read", {"sensor_group": "tier1", "cycles": 1}, {}, [])
+    step = Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}, {}, [])
     return asyncio.run(loop_runner._read_step(step, episode_result.PlanRecord(index=1, source="model", plan={}, candidates=[]), 1))
 
 
@@ -3034,9 +3107,9 @@ def own_candidate_plans(rank_of_own):
     def plans(prompt, call):
         if "Commitment: none" in prompt:
             rank = rank_of_own(prompt)
-            return json.dumps({"branch": rank, "mode": "act_now", "why": "scripted: a candidate of its own", "candidates": [{"levels": OWN, "failure_mode_ids": []}],
-                               "steps": [{"kind": "diagnose", "args": {"rank": rank}, "expect": {}, "evidence": []}, {"kind": "finish"}]})
-        return plan_json([{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+            return json.dumps({"follow": rank, "why": "scripted: a candidate of its own", "candidates": [{**OWN, "cites": []}],
+                               "steps": [{"tool": "submit_diagnosis", "args": {"candidate": rank}, "expect": {}, "evidence": []}, {"tool": "finish"}]})
+        return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
     return plans
 
 
@@ -3090,10 +3163,11 @@ def test_the_options_of_the_agent_hold_no_threshold_card():
 def test_the_reserve_is_the_plan_of_the_first_candidate():
     """Guard of unchanged behavior: the order reserve keeps the completion of the repair plan of the first candidate: the
     diagnosis, the pump's order, the waits of its visit (it begins at cycle 4 and closes at 6, so one wait ends at 5 and one at
-    6) with the change summary, the verifying read and finish, and their price. A reserve of two plans fails it."""
+    6), the verifying read and finish, and their price; no change summary follows a wait (change 2 of the plan page). A reserve of
+    two plans fails it."""
     board = _synthetic_board(read_first=False, second=True)
     assert order_reserve(board) == board.plan_price(["pump"]) + board.read_price(board.verification_group(["pump"]))
-    assert order_reserve_calls(board) == 1 + 1 + 3 + 1 + 1
+    assert order_reserve_calls(board) == 1 + 1 + 2 + 1 + 1
 
 
 def test_the_prompt_says_of_the_advice_what_the_board_shows():
@@ -3151,11 +3225,11 @@ def test_the_board_with_the_server_shows_every_section_of_the_board_without_it()
 def test_a_diagnosis_below_rank_one_without_an_expectation_expects_the_candidate_on_top(tmp_path):
     """A plan that diagnoses rank 2 and names no expectation: the step expects the candidate on top, which rank 1 is, so the
     diagnosis is submitted."""
-    finish = {"kind": "finish", "args": {}, "expect": {}, "evidence": []}
+    finish = {"tool": "finish", "args": {}, "expect": {}, "evidence": []}
 
     def rank_two(prompt, call):
         if call == 1:
-            return plan_json([{"kind": "diagnose", "args": {"rank": 2}, "expect": {}, "evidence": []}, finish])
+            return plan_json([{"tool": "submit_diagnosis", "args": {"candidate": 2}, "expect": {}, "evidence": []}, finish])
         return plan_json([finish])
     ep_dir, row, _backend = _play(tmp_path / "cost", ScriptedPlanner(rank_two), {})
     assert row["error"] == "" and "submit_diagnosis" in _tools(ep_dir)
@@ -3185,16 +3259,15 @@ def test_an_incomplete_plan_object_is_reported_as_incomplete():
     """A reply whose plan object breaks off is an incomplete object and not a reply without JSON, also when a complete object
     without steps stands before it, and a complete plan still parses."""
     with pytest.raises(PlanError, match="the JSON object of the plan is not complete"):
-        parse_plan('{"mode": "act_now", "steps": [{"kind": "read", "args": {"sensor_group": "tier1"', 6)
+        parse_plan('{"steps": [{"tool": "read_sensors", "args": {"sensor_group": "tier1"', 6)
     with pytest.raises(PlanError, match="the JSON object of the plan is not complete"):
-        parse_plan('{"note": "a first object"} {"mode": "act_now", "steps": [{"kind": "finish"', 6)
-    assert parse_plan(json.dumps({"mode": "act_now", "steps": [{"kind": "finish"}]}), 6).steps[0].kind == "finish"
+        parse_plan('{"note": "a first object"} {"steps": [{"tool": "finish"', 6)
+    assert parse_plan(json.dumps({"steps": [{"tool": "finish"}]}), 6).steps[0].kind == "finish"
 
 
 def test_the_texts_of_the_registered_asset_keep_their_words():
     """The driver builds the surface of either server from the text of the asset file, so the texts of the registered asset name
     it by its short noun and give its example channel, and a surface built without them names the asset and gives no example."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface
     from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
     config = load_config("static")[1]
     text = get_profile(config.asset_id).text
@@ -3202,7 +3275,7 @@ def test_the_texts_of_the_registered_asset_keep_their_words():
         surface = run_episodes.causal_surface(config.asset_id, store)
         assert type(surface) is kind and (surface.noun, surface.example_tag) == (text["short_noun"], text.get("example_channel"))
     surface = run_episodes.causal_surface(config.asset_id)
-    assert f"Five kinds act on the {text['short_noun']}:" in system_prompt(6, surface=surface)
+    assert f"Five tools act on the {text['short_noun']}:" in system_prompt(6, surface=surface)
     without = system_prompt(6, surface=surface, server=False)
     assert f"its tag such as {text['example_channel']}>" in without and f"healthy {text['short_noun']} shows no channel mean" in without
     plain = system_prompt(6, server=False)
@@ -3214,13 +3287,12 @@ def test_levels_and_component_names_are_taken_as_the_profile_spells_them():
     value or as its written form, a flag names none, an order of that component stays one order, and names of the profile
     joined in one order step still split."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import profile_level
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import parse_step
     profile = {"components": ["inlet/valve", "pump", "fan"], "levels": {"inlet/valve": ["open", "stuck"], "pump": [0, 1, 2], "fan": [0, 1]}}
     assert profile_level(profile, "inlet/valve", "stuck") == "stuck" and profile_level(profile, "pump", "1") == 1
     assert profile_level(profile, "pump", True) is None and profile_level(profile, "inlet/valve", "half") is None
     components = profile["components"]
-    one = parse_step({"kind": "order", "args": {"component": "inlet/valve"}}, 1, components)
-    two = parse_step({"kind": "order", "args": {"component": "pump and fan"}}, 1, components)
+    one = parse_step({"tool": "create_work_order", "args": {"component": "inlet/valve"}}, 1, components)
+    two = parse_step({"tool": "create_work_order", "args": {"component": "pump and fan"}}, 1, components)
     assert [s.args["component"] for s in one] == ["inlet/valve"] and [s.args["component"] for s in two] == ["pump", "fan"]
 
 
@@ -3267,7 +3339,7 @@ def test_the_orientation_waits_for_the_failure_modes(tmp_path):
         def generate(self, prompt, temperature=0.0):
             if PLANNING_HEADING in prompt and "No profile read yet" in prompt:
                 self.prompts.append(prompt)
-                return plan_json([{"kind": "profile"}], mode="test_first")
+                return plan_json([{"tool": "get_asset_profile"}])
             return super().generate(prompt, temperature)
     planner = ProfileFirst(act_now)
     ep_dir, row, _backend = _play(tmp_path, planner, {})
@@ -3308,7 +3380,7 @@ def test_a_group_counts_every_channel_the_board_holds_for_its_cycle():
 def test_without_the_server_a_repair_is_not_judged_while_another_order_is_open():
     """Without the server the normal ranges judge the whole asset: a repair plan whose orders closed and whose reading came in is not judged
     while another order of the agent is open, and is judged once that order has closed as well."""
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused"}, options=CausalLoopOptions())
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused"}, options=CausalLoopOptions(), surface=rig_surface())
     board = loop_runner.board = _synthetic_board_without_server()
     del board.status["open_work_orders"]  # the orders close by their notifications alone
     for order, component, key in (("wo-1", "cooler", "plan/1"), ("wo-2", "pump", "plan/2")):
@@ -3326,12 +3398,12 @@ def test_without_the_server_a_repair_is_not_judged_while_another_order_is_open()
 
 def healthy_plans(prompt, call):
     """List the combination with no faulty component as a candidate of its own and diagnose it, then finish without a work order."""
-    finish = {"kind": "finish", "args": {}, "expect": {}, "evidence": []}
+    finish = {"tool": "finish", "args": {}, "expect": {}, "evidence": []}
     if "Commitment: none" not in prompt:
         return plan_json([finish])
     rank = len(_ranked_rows(prompt)) + 1 if "## Ranking" in prompt else 1
-    return json.dumps({"branch": rank, "mode": "act_now", "why": "scripted: a start with no fault", "candidates": [{"levels": {}, "failure_mode_ids": []}],
-                       "steps": [{"kind": "diagnose", "args": {"rank": rank}, "expect": {}, "evidence": []}, finish]})
+    return json.dumps({"follow": rank, "why": "scripted: a start with no fault", "candidates": [{"cites": []}],
+                       "steps": [{"tool": "submit_diagnosis", "args": {"candidate": rank}, "expect": {}, "evidence": []}, finish]})
 
 
 @pytest.mark.parametrize("server", [True, False])
@@ -3364,7 +3436,7 @@ def test_a_candidate_without_a_fault_is_an_option_of_the_rule():
     board.set_ranking(board.ranking)
     assert act_options(board)[0] == (40, 2)
     plan = rule_plan(board, 6)
-    assert [s.kind for s in plan.steps] == ["diagnose", "finish"] and plan.steps[0].args == {"rank": 2}
+    assert [s.kind for s in plan.steps] == ["diagnose", "finish"] and plan.steps[0].args == {} and plan.steps[0].candidate == 2
 
 
 def test_after_a_refuted_plan_a_candidate_without_a_fault_is_no_option_of_backtracking():
@@ -3383,7 +3455,7 @@ def test_after_a_refuted_plan_a_candidate_without_a_fault_is_no_option_of_backtr
     assert repair_options(board) == [(60, 2)]
     assert any(line.startswith("The last repair plan was refuted, so the advice is to repair rank 2, the cheapest other plan") for line in advice(board))
     plan = rule_plan(board, 6)
-    assert plan.branch == 2 and plan.why.startswith("rule: the last repair plan was refuted, so repair rank 2")
+    assert plan.follow == 2 and plan.why.startswith("rule: the last repair plan was refuted, so repair rank 2")
     assert [s.args["component"] for s in plan.steps if s.kind == "order"] == ["valve"]
 
 
@@ -3436,18 +3508,18 @@ def _visit_plans(ordered, idle_after_orders=False):
             return advised
         if "Commitment: none" in prompt:
             ids = branch_predictions(prompt)
-            steps = [{"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]}]
+            steps = [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": AOB_EVIDENCE_ID.findall(prompt)[:3]}]
             for component in ordered:
                 pid = ids.get(component, ESTIMATE)
-                steps.append({"kind": "order", "args": {"component": component, "prediction_id": pid},
-                              "expect": {"prediction_id": pid, "recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
+                steps.append({"tool": "create_work_order", "args": {"component": component},
+                              "expect": {"recovery_at_least": 0.0}, "evidence": [pid] if pid != ESTIMATE else []})
             return plan_json(steps)
         if idle_after_orders:
             return "Still thinking."
-        wait = {"kind": "wait", "args": {"cycles": 1}, "expect": {}, "evidence": []}
+        wait = {"tool": "wait_for_notification", "args": {"timeout": 1}, "expect": {}, "evidence": []}
         if any(row[4] == "open" for row in ORDER_ROW.findall(_section(prompt, "## Work orders"))):
             return plan_json([wait])
-        return plan_json([wait, dict(VERIFYING_READ), {"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+        return plan_json([wait, dict(VERIFYING_READ), {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
     return plans
 
 
@@ -3492,7 +3564,7 @@ def test_the_agent_repairs_two_components_in_one_visit_on_the_rows_with_lead_tim
     assert "end" in histories[-1]["tool_args"]  # the read after the last close asks for recorded cycles
     verifications = plans["board"]["verifications"]
     assert verifications and all(v["status"] == "verified" for v in verifications.values()), verifications
-    assert [s["status"] for p in plans["plans"] for s in p["steps"] if s["kind"] == "finish"] == ["done"]
+    assert [s["status"] for p in plans["plans"] for s in p["steps"] if kind_of(s) == "finish"] == ["done"]
 
 
 def test_the_summary_gives_an_open_order_as_open_with_the_close_of_its_visit(tmp_path):
@@ -3525,7 +3597,7 @@ def test_an_episode_that_a_failure_ends_reads_its_end_reason(tmp_path):
     _name, config = load_config("deterioration")
     assert config.fault_rule["min_faulty"] <= 1 <= config.fault_rule["max_faulty"]
     start = _first_start(config, blocks, lambda faulty: len(faulty) == 1 and faulty[0][1] == worst_level(config, faulty[0][0]))
-    wait = plan_json([{"kind": "wait", "args": {"cycles": 5}, "expect": {}, "evidence": []}])
+    wait = plan_json([{"tool": "wait_for_notification", "args": {"timeout": 5}, "expect": {}, "evidence": []}])
     ep_dir, row, _backend = _aob_run(tmp_path, "deterioration", ScriptedPlanner(lambda prompt, call: wait), {}, start=start)
     receipts = [split_receipt(t["response"])[1] or {} for t in read_json(ep_dir / "trajectory.json")]
     ends = [n.get("reason") for r in receipts for n in r.get("notifications") or [] if isinstance(n, dict) and n.get("event") == "end"]
@@ -3576,6 +3648,7 @@ def test_the_texts_the_agent_builds_for_the_tiny_asset_hold_no_word_of_another_a
     group, a channel tag or the asset id of a registered asset that the tiny asset does not hold itself. The words are read from
     the asset files, so a further registered asset needs no change of the test."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import advice
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import internal_candidates
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import summary_turn
     from CausalDiagnosis.datasets.dataset_loader import recordings as records
     from CausalDiagnosis.datasets.dataset_loader.profile_registry import ASSETS_DIR, register_profile, unregister_profile
@@ -3607,13 +3680,13 @@ def test_the_texts_the_agent_builds_for_the_tiny_asset_hold_no_word_of_another_a
         failure_modes = modes["result"]["failure_modes"]
         ranking = _tiny_ranking(profile, failure_modes, group)
         component = profile["components"][0]
-        own = [{"levels": {component: ranking["candidates"][0]["combination"][component]}, "failure_mode_ids": []}]
-        broken = [Plan(1, "test_first", "x", [Step("read", {"sensor_group": "no_such_group", "cycles": 1})]),
-                  Plan(1, "act_now", "x", [Step("order", {"component": component, "prediction_id": "pred/b1"})]),
-                  Plan(1, "act_now", "x", [Step("diagnose", {"rank": 9})]),
-                  Plan(1, "act_now", "x", [Step("diagnose", {"rank": 1}), Step("order", {"component": component, "prediction_id": "pred/b1"}), Step("finish")]),
-                  Plan(1, "test_first", "x", [Step("read", {"sensor_group": group, "cycles": 10 ** 6})]),
-                  Plan(1, "act_now", "x", [Step("finish")], candidates=[{"levels": {"no_such_part": 1}, "failure_mode_ids": []}])]
+        own = [{component: ranking["candidates"][0]["combination"][component], "cites": []}]
+        broken = [Plan(1, "x", [Step("read_sensors", {"sensor_group": "no_such_group", "cycles": 1})]),
+                  Plan(1, "x", [Step("create_work_order", {"component": component})]),
+                  Plan(1, "x", [Step("submit_diagnosis", {}, candidate=9)]),
+                  Plan(1, "x", [Step("submit_diagnosis", {}, candidate=1), Step("create_work_order", {"component": component}), Step("finish")]),
+                  Plan(1, "x", [Step("read_sensors", {"sensor_group": group, "cycles": 10 ** 6})]),
+                  Plan(1, "x", [Step("finish")], candidates=[{"no_such_part": 1, "cites": []}])]
         for store in (None, {"kind": "memory"}):
             surface = run_episodes.causal_surface(tiny.asset_id, store)
             for server in (True, False):
@@ -3630,8 +3703,8 @@ def test_the_texts_the_agent_builds_for_the_tiny_asset_hold_no_word_of_another_a
                 texts.append(board.render())
                 if server:
                     board.set_ranking(ranking)
-                else:
-                    board.set_candidates(own)
+                else:  # the candidates of a plan as the controller hands them to the board
+                    board.set_candidates(internal_candidates(own, profile["healthy"]))
                 texts += [board.render(), planning_turn(board, 6, retry="The reply could not be parsed.", surface=surface),
                           summary_turn(board, 6, note="The episode ended.", surface=surface), *advice(board)]
                 texts += [reason for plan in broken for reason in check_plan(plan, board)]
@@ -3698,10 +3771,10 @@ def test_the_agent_reads_the_flag_under_its_new_name_alone():
     read and the rule acts on the top candidate."""
     old = "insufficient" + "_evidence"
     board = _synthetic_board(read_first=True)
-    assert board.read_first() and rule_plan(board, 6).mode == "test_first"
+    assert board.read_first() and mode_of(rule_plan(board, 6)) == "test_first"
     legacy = _synthetic_board(read_first=True)
     legacy.set_ranking({(old if key == "read_first" else key): value for key, value in legacy.ranking.items()})
-    assert not legacy.read_first() and rule_plan(legacy, 6).mode == "act_now"
+    assert not legacy.read_first() and mode_of(rule_plan(legacy, 6)) == "act_now"
     assert not [line for line in advice(legacy) if line.startswith("Advised reads")]
 
 
@@ -3831,17 +3904,17 @@ def _tail_planner(components_of):
         if not board.committed:
             components = components_of(prompt)
             seen["components"], seen["tail"] = components, board.completion(components, commit=False)
-            steps = [{"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2] or AOB_EVIDENCE_ID.findall(prompt)[:2]}]
+            steps = [{"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": EVIDENCE_ID.findall(prompt)[:2] or AOB_EVIDENCE_ID.findall(prompt)[:2]}]
             # every order asks for an estimate, so each repair carries its own prediction and is verified alone
-            steps += [{"kind": "order", "args": {"component": c, "prediction_id": ESTIMATE}, "expect": {}, "evidence": []} for c in components]
+            steps += [{"tool": "create_work_order", "args": {"component": c}, "expect": {}, "evidence": []} for c in components]
             return plan_json(steps)
         tail = board.completion(commit=False)
         steps = []
         if tail.first is not None and tail.first > board.time:
-            steps.append({"kind": "wait", "args": {"cycles": tail.first - board.time}, "expect": {}, "evidence": []})
+            steps.append({"tool": "wait_for_notification", "args": {"timeout": tail.first - board.time}, "expect": {}, "evidence": []})
         if tail.reads:
-            steps.append({"kind": "read", "args": {"sensor_group": board.verification_group(board.repaired()), "cycles": 1}, "expect": {}, "evidence": []})
-        return plan_json(steps + [{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+            steps.append({"tool": "read_sensors", "args": {"sensor_group": board.verification_group(board.repaired()), "cycles": 1}, "expect": {}, "evidence": []})
+        return plan_json(steps + [{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
     check = controller.step_problems
 
     def spy(plan, board):
@@ -3908,14 +3981,14 @@ def _open_order_board():
 def test_near_the_step_cap_one_plan_passes_and_the_finish_guard_agrees():
     """With an open order, at every number of steps left either the plan that waits, reads and finishes or
     the finish alone passes the check, and the runner's finish guard refuses the finish exactly when the check does."""
-    finish = Plan(branch=1, mode="act_now", why="", steps=[Step("finish")])
-    full = Plan(branch=1, mode="act_now", why="", steps=[Step("wait", {"cycles": 5}), Step("read", {"sensor_group": "tier3", "cycles": 1}), Step("finish")])
+    finish = Plan(follow=1, why="", steps=[Step("finish")])
+    full = Plan(follow=1, why="", steps=[Step("wait_for_notification", {"timeout": 5}), Step("read_sensors", {"sensor_group": "tier3", "cycles": 1}), Step("finish")])
     for steps_left in range(1, 12):  # finish alone needs one call
         board = _open_order_board()
         board.status["steps_left"] = steps_left
         passing = [check_plan(p, board) == [] for p in (finish, full)]
         assert any(passing), (steps_left, check_plan(finish, board), check_plan(full, board))
-        loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused"})
+        loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused"}, surface=rig_surface())
         loop_runner.board = board
         assert (loop_runner._unverified_reason() is None) == passing[0], steps_left
 
@@ -3939,10 +4012,10 @@ def test_only_a_read_of_a_group_that_indicates_the_repair_verifies_it(server):
     board = _modes_board(server)
     board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
     assert board.verifies("tier3", ["pump"]) and not board.verifies("tier1", ["pump"]) and board.verification_group(["pump"]) == "tier3"
-    order = Step("order", {"component": "pump", "prediction_id": "pred/b1"}, {})
+    order = Step("create_work_order", {"component": "pump"}, {})
 
     def plan(group):
-        return Plan(branch=1, mode="act_now", why="", steps=[order, Step("wait", {"cycles": 5}), Step("read", {"sensor_group": group, "cycles": 1}), Step("finish")])
+        return Plan(follow=1, why="", steps=[order, Step("wait_for_notification", {"timeout": 5}), Step("read_sensors", {"sensor_group": group, "cycles": 1}), Step("finish")])
     refused = [p for p in check_plan(plan("tier1"), board) if "verifies the repair" in p]
     assert len(refused) == 1 and "read tier3 for 1 cycle" in refused[0]
     assert check_plan(plan("tier3"), board) == []
@@ -3956,7 +4029,7 @@ def test_the_controller_verifies_a_repair_on_its_first_verifying_reading(server)
     del board.status["open_work_orders"]
     board.add_order({"work_order": {"id": "wo-1", "component": "pump", "created_t": 1, "expected_close_t": None, "status": "open"}}, "pred/b1")
     board.add_notifications([{"event": "work_order_closed", "id": "wo-1", "component": "pump", "t": 6}])
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})}, surface=rig_surface())
     loop_runner.board, calls = board, []
 
     async def diag(kind, **fields):
@@ -3986,7 +4059,8 @@ def test_with_the_server_a_verdict_that_is_not_confirmed_is_asked_again_after_a_
     board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
     board.add_order({"work_order": {"id": "wo-1", "component": "pump", "created_t": 1, "expected_close_t": None, "status": "open"}}, "pred/b1")
     board.add_notifications([{"event": "work_order_closed", "id": "wo-1", "component": "pump", "t": 6}])
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"},
+                                              surface=rig_surface())
     loop_runner.board, calls, answers = board, [], iter([False, True])
 
     async def diag(kind, **fields):
@@ -4062,7 +4136,8 @@ def test_a_verdict_asked_again_that_finds_the_reading_inconsistent_refutes_the_p
     board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
     board.add_order({"work_order": {"id": "wo-1", "component": "pump", "created_t": 1, "expected_close_t": None, "status": "open"}}, "pred/b1")
     board.add_notifications([{"event": "work_order_closed", "id": "wo-1", "component": "pump", "t": 6}])
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"},
+                                              surface=rig_surface())
     loop_runner.board, verdicts = board, iter([True, False])
 
     async def diag(kind, **fields):
@@ -4084,37 +4159,38 @@ def test_time_and_extent_wait_for_the_profile_on_every_surface():
     so no surface ever calls a kind it does not bind, and the reason names the change: the step leaves the plan for the next
     request, since the profile says whether the row needs it, as the tool line of the rows with the two kinds says."""
     board = Board()
-    for kinds in (["profile", "extent", "finish"], ["profile", "time"], ["time"]):
-        plan = Plan(branch=None, mode="test_first", why="", steps=[Step(k) for k in kinds])
+    for tools in (["get_asset_profile", "stream_extent", "finish"], ["get_asset_profile", "get_current_time"], ["get_current_time"]):
+        plan = Plan(follow=None, why="", steps=[Step(t) for t in tools])
         problems = check_plan(plan, board)
         assert problems and all("leave this step out and plan it in the next request, once the profile is on the board, since the profile "
-                                "says whether this row needs it" in p for p in problems), (kinds, problems)
-    assert "Two more kinds of the opening exist on this row, in a plan after the profile is read" in AobSurface().prompt_tools
+                                "says whether this row needs it" in p for p in problems), (tools, problems)
+    assert "Two more tools of the opening exist on this row, in a plan after the profile is read" in AobSurface().prompt_tools
 
 
 def test_a_first_plan_with_an_extent_step_on_the_rig_ends_without_an_error(tmp_path):
-    """End to end: the rig binds no extent kind, so the first plan [profile, extent, finish] is refused and the episode runs on."""
+    """End to end: the rig's table holds no stream_extent, so the reader cuts the first plan [get_asset_profile, stream_extent, finish] at
+    that step and the episode runs on."""
     def plans(prompt, call):
-        return plan_json([{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+        return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
 
     class ExtentFirst(ScriptedPlanner):
         def generate(self, prompt, temperature=0.0):
             if PLANNING_HEADING in prompt and "No profile read yet" in prompt and RETRY_HEADING not in prompt:
                 self.prompts.append(prompt)
-                return plan_json([{"kind": "profile"}, {"kind": "extent"}, {"kind": "finish"}], mode="test_first")
+                return plan_json([{"tool": "get_asset_profile"}, {"tool": "stream_extent"}, {"tool": "finish"}])
             return super().generate(prompt, temperature)
     ep_dir, row, _backend = _play(tmp_path, ExtentFirst(plans), {})
     assert row["error"] == "", row["error"]
     first = read_json(ep_dir / "plans.json")["plans"][0]
-    assert any("leave this step out and plan it in the next request" in p for p in first["check_problems"][0])
+    assert first["cut"]["step"] == 2 and any(r.startswith("step 2: stream_extent is no tool of this episode") for r in first["cut"]["reasons"])
 
 
 def test_a_wait_on_a_row_without_a_clock_is_refused_with_the_sentence_of_the_prompt():
     """No clock runs on the row, so the plan check refuses a wait step as the prompt of the row says it."""
     board = _synthetic_board(read_first=False)
     board.clock_runs = False
-    problems = check_plan(Plan(branch=1, mode="act_now", why="", steps=[Step("wait", {"cycles": 1}), Step("finish")]), board)
-    assert problems == ["step 1 (wait): leave this step out, since no cycle passes on this row"]
+    problems = check_plan(Plan(follow=1, why="", steps=[Step("wait_for_notification", {"timeout": 1}), Step("finish")]), board)
+    assert problems == ["step 1 (wait_for_notification): leave this step out, since no cycle passes on this row"]
     surface = AobSurface()
     before = surface.prompt_tools
     surface.site = "MAIN"  # a surface that has read the profile of a row without a clock
@@ -4137,9 +4213,9 @@ def test_the_closing_summary_words_the_limits_as_the_board_does():
 def test_an_answer_that_is_not_json_keeps_its_text():
     """The diagnostics answer, the rig's answer and the answer of AssetOpsBench's servers that is not a JSON
     object reach the board with the start of their text."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface, not_json
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import not_json
     message = "Error executing tool rank_root_causes: the fits are missing"
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(act_now), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     loop_runner.board = _synthetic_board()
 
     async def call(server, tool, args):
@@ -4192,10 +4268,9 @@ def test_an_open_window_is_priced_at_most_what_thinking_lets_the_engine_charge(r
         meter, engine, store, _sessions = harness.memory_engine_episode(world, row, seed=1)
         sessions = Thinking(engine)
         meter._sessions = sessions
-        surface = AobSurface("rig", "PS1", ("mean", "std"))
+        surface = with_contract(AobSurface("rig", "PS1", ("mean", "std")))
         runner = controller.CausalLoopRunner(llm=None, server_paths={"iot": "x", "fmsr": "x", "wo": "x", "task": "x"}, surface=surface)
-        runner.board = board = Board(server=False, evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun="rig",
-                                     summary_call=surface.summary_is_call)
+        runner.board = board = Board(server=False, evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun="rig")
         runner.trajectory, runner.plans, runner.surprises, runner._served = [], [], [], {}
         runner._sessions = Calls(meter)
 
@@ -4258,10 +4333,10 @@ def test_a_second_order_on_a_component_is_refused_only_while_the_first_is_open()
     refuses the second order only while the first is open at that step, with that reason."""
     board = _synthetic_board(read_first=False)
     board.diagnosis = {"diagnosis": dict(board.candidate(1)["combination"]), "evidence_ids": []}
-    order = Step("order", {"component": "pump", "prediction_id": "pred/b1"}, {"prediction_id": "pred/b1"})
-    twice = Plan(branch=1, mode="act_now", why="", steps=[order, order])
+    order = Step("create_work_order", {"component": "pump"}, {"prediction_id": "pred/b1"})
+    twice = Plan(follow=1, why="", steps=[order, order])
     assert any("is still open at this step and the environment takes no second one on it" in p for p in check_plan(twice, board))
-    after_close = Plan(branch=1, mode="act_now", why="", steps=[order, Step("wait", {"cycles": 5}), order])
+    after_close = Plan(follow=1, why="", steps=[order, Step("wait_for_notification", {"timeout": 5}), order])
     assert not [p for p in check_plan(after_close, board) if "is still open at this step" in p]
 
 
@@ -4320,13 +4395,13 @@ def test_the_plan_check_charges_one_visit_per_run_of_orders():
     board = _synthetic_board()
     board.profile = dict(board.profile, prices=dict(board.profile.get("prices") or {}, visit=7))
     board.diagnosis = {"diagnosis": {}, "evidence_ids": []}
-    order = lambda c: Step("order", {"component": c, "prediction_id": "p"}, {}, [])  # noqa: E731
-    read = Step("read", {"sensor_group": next(iter(board.profile["sensor_groups"])), "cycles": 1}, {}, [])
+    order = lambda c: Step("create_work_order", {"component": c}, {}, [])  # noqa: E731
+    read = Step("read_sensors", {"sensor_group": next(iter(board.profile["sensor_groups"])), "cycles": 1}, {}, [])
     a, b = COMPONENTS[0], COMPONENTS[1]
 
     def visit_charges(steps, run=None):
         board.run = run
-        problems = check_plan(Plan(branch=1, mode="act_now", why="", steps=list(steps)), board)
+        problems = check_plan(Plan(follow=1, why="", steps=list(steps)), board)
         money = re.search(r"the plan's prices \(([0-9.]+)\)", " ".join(problems))
         return problems, money
     budget = board.budget_left
@@ -4397,10 +4472,9 @@ def test_two_orders_with_thinking_between_them_form_one_visit_and_cost_what_the_
         meter, engine, store, _sessions = harness.memory_engine_episode(world, row, seed=1)
         sessions = Thinking(engine)
         meter._sessions = sessions
-        surface = AobSurface("rig", "PS1", ("mean", "std"))
+        surface = with_contract(AobSurface("rig", "PS1", ("mean", "std")))
         runner = controller.CausalLoopRunner(llm=None, server_paths={"iot": "x", "fmsr": "x", "wo": "x", "task": "x"}, surface=surface)
-        runner.board = board = Board(server=False, evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun="rig",
-                                     summary_call=surface.summary_is_call)
+        runner.board = board = Board(server=False, evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun="rig")
         runner.trajectory, runner.plans, runner.surprises, runner._served = [], [], [], {}
         runner._sessions = Calls(meter)
         first, second = engine.config.components[:2]
@@ -4450,15 +4524,20 @@ def test_no_text_states_the_visit_of_one_cycle():
 
 # made-up replies written for these tests, of four shapes of a reply before the profile is read: the opening followed by further
 # steps, a plan that starts with a reading, a plan with an unknown step kind in the middle, and prose without JSON
-MADE_UP_OPENING_AND_MORE = plan_json([{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}}, {"kind": "fix_history"},
-                                      {"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []},
-                                      {"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": []},
-                                      {"kind": "finish", "args": {}, "expect": {}, "evidence": []}], mode="test_first")
-MADE_UP_READ_FIRST = plan_json([{"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []},
-                                {"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 1}, "evidence": []}], mode="test_first")
-MADE_UP_UNKNOWN_KIND = plan_json([{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}}, {"kind": "fix_history"},
-                                  {"kind": "check_the_repair", "args": {}, "expect": {}, "evidence": []},
-                                  {"kind": "finish", "args": {}, "expect": {}, "evidence": []}], mode="test_first")
+MADE_UP_OPENING_AND_MORE = plan_json([{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": ""}}, {"tool": "get_fix_history"},
+                                      {"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []},
+                                      {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": []},
+                                      {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
+# the same on a row whose failure modes come one component per call once the profile names them (change 3 of the plan page)
+MADE_UP_OPENING_AND_MORE_PER_COMPONENT = plan_json([{"tool": "get_asset_profile"}, {"tool": "get_fix_history"},
+                                                    {"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []},
+                                                    {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": []},
+                                                    {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
+MADE_UP_READ_FIRST = plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []},
+                                {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 1}, "evidence": []}])
+MADE_UP_UNKNOWN_KIND = plan_json([{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": ""}}, {"tool": "get_fix_history"},
+                                  {"tool": "check_the_repair", "args": {}, "expect": {}, "evidence": []},
+                                  {"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
 MADE_UP_PROSE = "The profile comes first, so the plan starts there and goes on to the readings."
 MADE_UP_REPLIES = (MADE_UP_OPENING_AND_MORE, MADE_UP_READ_FIRST, MADE_UP_UNKNOWN_KIND, MADE_UP_PROSE)
 NOTE_OF_A_TURN = re.compile(r"Your plan of turn (\d+) ")
@@ -4489,7 +4568,8 @@ class OpeningAfterTheNotes(ScriptedPlanner):
         if PLANNING_HEADING in prompt and "No profile read yet" in prompt:
             self.prompts.append(prompt)
             seen = len(set(NOTE_OF_A_TURN.findall(prompt)))
-            return RUN_NOTHING[seen] if seen < len(RUN_NOTHING) else MADE_UP_OPENING_AND_MORE
+            opening = MADE_UP_OPENING_AND_MORE_PER_COMPONENT if "one step per component" in prompt else MADE_UP_OPENING_AND_MORE
+            return RUN_NOTHING[seen] if seen < len(RUN_NOTHING) else opening
         return super().generate(prompt, temperature)
 
 
@@ -4502,7 +4582,7 @@ def act_now_reading_as_told(prompt, call):
         return act_now(prompt, call)
     group, start = told.group(1), int(told.group(2))
     steps = act_now_steps(prompt) if "## Troubleshooting plans" in prompt else act_now_steps(prompt, prediction=ESTIMATE)
-    steps = [{**s, "args": {"cycles": max(1, start - int(now.group(1)))}} if s["kind"] == "wait" else s for s in steps]
+    steps = [{**s, "args": {"timeout": max(1, start - int(now.group(1)))}} if kind_of(s) == "wait" else s for s in steps]
     return plan_json([{**s, "args": {**s["args"], "sensor_group": group}} if s == VERIFYING_READ else s for s in steps])
 
 
@@ -4527,20 +4607,25 @@ def _assert_no_claim_of_steps_that_did_not_run(request, record):
     statuses = {n: s["status"] for n, s in enumerate(record["steps"], 1)}
     table = _section(request, "## Last plan")
     for n, step in enumerate(record["plan"]["steps"], 1):
-        assert re.search(rf"^\| {n} \| {step['kind']} \|.*\| {statuses.get(n, 'pending')} \|$", table, re.MULTILINE), (n, table)
+        assert re.search(rf"^\| {n} \| {step['tool']} \|.*\| {statuses.get(n, 'pending')} \|$", table, re.MULTILINE), (n, table)
 
 
 def _assert_the_cut_of_the_opening(plans, prompts):
     """The third plan, the made-up opening followed by further steps, ran its opening and was cut at its first step after it: the
     record names that step, the steps that did not run and the reasons, and the next planning request, the first after the profile,
-    names those steps with the reasons, says that the steps before them ran and asks for a plan from the board as it stands."""
+    names those steps with the reasons, says that the steps before them ran and asks for a plan from the board as it stands. On a row
+    whose failure modes come one component per call the opening before the profile is the profile and the fix history (change 3)."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import NOT_RUN_CLOSING, NOT_RUN_HEADING
     assert [p["source"] for p in plans[:3]] == ["no_plan_after_check_failure", "no_plan_after_parse_failure", "model_cut"], plans[:3]
     cut = plans[2]
-    assert [s["kind"] for s in cut["plan"]["steps"]] == ["profile", "failure_modes", "fix_history"] and [s["status"] for s in cut["steps"]] == ["done"] * 3
-    assert cut["cut"]["step"] == 4 and cut["cut"]["steps"] == ["read", "diagnose", "finish"] and len(cut["cut"]["reasons"]) == 2
+    per_component = any("one step per component" in p for p in prompts if PLANNING_HEADING in p)
+    opening = ["profile", "fix_history"] if per_component else ["profile", "failure_modes", "fix_history"]
+    assert [kind_of(s) for s in cut["plan"]["steps"]] == opening and [s["status"] for s in cut["steps"]] == ["done"] * len(opening)
+    first = len(opening) + 1
+    assert cut["cut"]["step"] == first and cut["cut"]["steps"] == ["read_sensors", "submit_diagnosis", "finish"] and len(cut["cut"]["reasons"]) == 2
     after = next(p for p in prompts if PLANNING_HEADING in p and "No profile read yet" not in p)
-    assert f"{NOT_RUN_HEADING}\nSteps 4 (read), 5 (diagnose) and 6 (finish) did not run, for these reasons:" in after
+    assert (f"{NOT_RUN_HEADING}\nSteps {first} (read_sensors), {first + 1} (submit_diagnosis) and {first + 2} (finish) did not run, "
+            "for these reasons:") in after
     assert all(reason in after for reason in cut["cut"]["reasons"]) and after.endswith(NOT_RUN_CLOSING) and RETRY_HEADING not in after
     _assert_no_claim_of_steps_that_did_not_run(after, cut)
 
@@ -4552,12 +4637,13 @@ def test_before_the_profile_the_request_states_the_rule_that_the_check_refuses_b
     of a made-up plan that reads the opening and goes on names the change first and its rule in the words of the board line."""
     board = Board(noun="unit", question="q", server=server)
     reasons = check_plan(parse_plan(MADE_UP_OPENING_AND_MORE, None), board)
-    assert [r.split(":", 1)[0] for r in reasons] == ["step 4 (read)", "step 5 (diagnose)"]
+    assert [r.split(":", 1)[0] for r in reasons] == ["step 4 (read_sensors)", "step 5 (submit_diagnosis)"]
     for surface in (None, AobSurface()):
         request = planning_turn(board, None, surface=surface)
-        assert ("A plan made before the profile is read holds only the reads of the opening: profile first, then failure_modes and fix_history. "
+        assert ("A plan made before the profile is read holds only the reads of the opening: get_asset_profile first, then get_failure_modes and get_fix_history. "
                 "It lists no candidates. Plan every other step in the next request, once the profile is on the board.") in request
-        assert "before the profile is read, a step that is neither a read of the opening nor a finish, or a failure_modes step before the profile step;" in request
+        assert ("before the profile is read, a step that is neither a read of the opening nor a finish, or a get_failure_modes step before the get_asset_profile "
+                "step;") in request
         assert ("A plan made before the profile is read lists no candidates, since a candidate names levels of the profile, and the controller "
                 "keeps none that such a plan lists.") in request
         assert "Before the profile is read this plan holds only the reads of the opening, and the next request asks for the rest." in request
@@ -4626,40 +4712,40 @@ def test_through_the_driver_a_model_that_reads_the_board_leaves_the_opening_on_t
 
 # made-up replies with heads and fields that are malformed or out of place, each written once with no profile and once after it
 ODD_PLANS = [
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": [{"levels": {"pump": 1}, "failure_mode_ids": []}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": [{"levels": {"fan": 1}}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": [{"levels": {"pump": "high"}}, {"levels": {"pump": [1]}}, {"levels": {"pump": {"x": 1}}}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": {"levels": {}}},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": ["pump"]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "candidates": [{"levels": {"pump": 1}, "failure_mode_ids": "fmea/x/y"}]},
-    {"mode": "test_first", "branch": "x", "steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "branch": 0, "steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "branch": True, "steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "branch": 99, "steps": [{"kind": "profile"}]},
-    {"mode": "declare", "steps": [{"kind": "profile"}]},
-    {"mode": 5, "steps": [{"kind": "profile"}]},
-    {"steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "why": 5, "steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "why": None, "steps": [{"kind": "profile"}]},
-    {"mode": "test_first", "steps": []},
-    {"mode": "test_first", "steps": "profile"},
-    {"mode": "test_first", "steps": [5]},
-    {"mode": "test_first", "steps": [{"kind": "read"}]},
-    {"mode": "test_first", "steps": [{"kind": "read", "args": {"sensor_group": 5, "cycles": 1}}]},
-    {"mode": "test_first", "steps": [{"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {"top_rank": "x"}}]},
-    {"mode": "test_first", "steps": [{"kind": "profile", "args": [1]}]},
-    {"mode": "test_first", "steps": [{"kind": "profile", "args": {"x": 1}, "expect": {"y": 2}, "evidence": ["obs/1/x"]}]},
-    {"mode": "test_first", "steps": [{"kind": "profile", "evidence": "obs/1/x"}]},
-    {"mode": "test_first", "steps": [{"kind": "profile", "evidence": [5]}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": 5}}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": "fan"}}]},
-    {"mode": "test_first", "steps": [{"kind": "finish"}, {"kind": "profile"}]},
-    {"mode": "test_first", "steps": [{"kind": "recall", "args": {"sensor_group": "tier1", "observations": [1, 2]}}]},
-    {"mode": "act_now", "steps": [{"kind": "order", "args": {"component": "pump+valve", "prediction_id": ["p"]}}]},
-    {"mode": "act_now", "steps": [{"kind": "order", "args": {"component": "pump+valve"}}, {"kind": "diagnose", "args": {"rank": "1"}}]},
-    {"mode": "test_first", "steps": [{"kind": "advance", "args": {"cycles": 2}}, {"kind": "time"}, {"kind": "extent"}]},
-    {"mode": "test_first", "steps": [{"kind": "profile"}], "differential": [{"component": "pump"}]},
-    {"plan": {"mode": "test_first", "steps": [{"kind": "profile"}]}},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": [{"pump": 1, "cites": []}]},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": [{"fan": 1}]},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": [{"pump": "high"}, {"pump": [1]}, {"pump": {"x": 1}}]},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": {}},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": ["pump"]},
+    {"steps": [{"tool": "get_asset_profile"}], "candidates": [{"pump": 1, "cites": "fmea/x/y"}]},
+    {"follow": "x", "steps": [{"tool": "get_asset_profile"}]},
+    {"follow": 0, "steps": [{"tool": "get_asset_profile"}]},
+    {"follow": True, "steps": [{"tool": "get_asset_profile"}]},
+    {"follow": 99, "steps": [{"tool": "get_asset_profile"}]},
+    {"steps": [{"tool": "get_asset_profile"}]},
+    {"mode": 5, "steps": [{"tool": "get_asset_profile"}]},
+    {"steps": [{"tool": "get_asset_profile"}]},
+    {"why": 5, "steps": [{"tool": "get_asset_profile"}]},
+    {"why": None, "steps": [{"tool": "get_asset_profile"}]},
+    {"steps": []},
+    {"steps": "profile"},
+    {"steps": [5]},
+    {"steps": [{"tool": "read_sensors"}]},
+    {"steps": [{"tool": "read_sensors", "args": {"sensor_group": 5, "cycles": 1}}]},
+    {"steps": [{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {"top_rank": "x"}}]},
+    {"steps": [{"tool": "get_asset_profile", "args": [1]}]},
+    {"steps": [{"tool": "get_asset_profile", "args": {"x": 1}, "expect": {"y": 2}, "evidence": ["obs/1/x"]}]},
+    {"steps": [{"tool": "get_asset_profile", "evidence": "obs/1/x"}]},
+    {"steps": [{"tool": "get_asset_profile", "evidence": [5]}]},
+    {"steps": [{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": 5}}]},
+    {"steps": [{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": "fan"}}]},
+    {"steps": [{"tool": "finish"}, {"tool": "get_asset_profile"}]},
+    {"steps": [{"tool": "recall", "args": {"series": "tier1", "observations": [1, 2]}}]},
+    {"steps": [{"tool": "create_work_order", "args": {"component": "pump+valve", "prediction_id": ["p"]}}]},
+    {"steps": [{"tool": "create_work_order", "args": {"component": "pump+valve"}}, {"tool": "submit_diagnosis", "args": {"candidate": "1"}}]},
+    {"steps": [{"tool": "wait_for_notification", "args": {"timeout": 2}}, {"tool": "get_current_time"}, {"tool": "stream_extent"}]},
+    {"steps": [{"tool": "get_asset_profile"}], "differential": [{"component": "pump"}]},
+    {"plan": {"steps": [{"tool": "get_asset_profile"}]}},
 ]
 
 
@@ -4686,7 +4772,7 @@ def test_no_reply_raises_out_of_the_planning_call_before_or_after_the_profile(pr
     name yet."""
     for reply in [json.dumps(p) for p in ODD_PLANS] + ["[1, 2, 3]", "{\"mode\": \"test_first\", \"steps\": [{\"kind\": \"profile\"}"]:
         board = (_synthetic_board(read_first=False) if server else _synthetic_board_without_server()) if profile_read else Board(server=server)
-        loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})})
+        loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})}, surface=rig_surface())
         loop_runner.board, loop_runner.plans, loop_runner._retry, loop_runner._not_run, loop_runner._stood, loop_runner._schemas = board, [], None, None, None, {}
         loop_runner.fallbacks = loop_runner.model_calls = loop_runner.revisions = 0
         loop_runner.mode_of_first_plan = None
@@ -4703,8 +4789,8 @@ def test_the_candidates_of_a_plan_before_the_profile_are_set_aside_and_the_episo
     """A made-up opening that lists candidates of its own runs before the profile is read with its candidates set aside, the next
     request says in one sentence that they were not kept and asks for them again, the note stays until a plan lists candidates
     again, and the episode plays to its finish on a development start, where before it the controller raised."""
-    listed = plan_json([{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}}, {"kind": "fix_history"}], mode="test_first")
-    candidates = [{"levels": {"pump": 1}, "failure_mode_ids": []}]
+    listed = plan_json([{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": ""}}, {"tool": "get_fix_history"}])
+    candidates = [{"pump": 1, "cites": []}]
     listed = json.dumps({**json.loads(listed), "candidates": candidates})
     note = "The candidates of your plan of turn 1 were not kept, since no profile was on the board; list them again in your next plan."
 
@@ -4736,43 +4822,43 @@ def _limits_board(steps_left):
 
 # rows of the table of reasons, each a board, a plan that breaks the rule and the head of the reason, which names the change
 MENDED_REASONS = {
-    "opening": (Board, [Step("profile"), Step("read", {"sensor_group": "tier1", "cycles": 1})],
-                "step 2 (read): leave this step out and plan it in the next request, once the profile is on the board, since a plan made"),
-    "time or extent": (Board, [Step("profile"), Step("time")],
-                       "step 2 (time): leave this step out and plan it in the next request, once the profile is on the board, since the profile says"),
-    "failure modes first": (Board, [Step("failure_modes", {"component": ""}), Step("profile")],
-                            "step 1 (failure_modes): put the profile step before this step, since the profile names the components"),
+    "opening": (Board, [Step("get_asset_profile"), Step("read_sensors", {"sensor_group": "tier1", "cycles": 1})],
+                "step 2 (read_sensors): leave this step out and plan it in the next request, once the profile is on the board, since a plan made"),
+    "time or extent": (Board, [Step("get_asset_profile"), Step("get_current_time")],
+                       "step 2 (get_current_time): leave this step out and plan it in the next request, once the profile is on the board, since the profile says"),
+    "failure modes first": (Board, [Step("get_failure_modes", {"component": ""}), Step("get_asset_profile")],
+                            "step 1 (get_failure_modes): put the get_asset_profile step before this step, since the profile names the components"),
     "order of an unknown component": (lambda: _synthetic_board(read_first=False),
-                                      [Step("diagnose", {"rank": 1}, {"top_rank": 1}), Step("order", {"component": "fan", "prediction_id": "pred/b1"})],
-                                      "step 2 (order): unknown component 'fan', and the components are " + ", ".join(COMPONENTS)),
+                                      [Step("submit_diagnosis", {}, {"top_rank": 1}, candidate=1), Step("create_work_order", {"component": "fan"})],
+                                      "step 2 (create_work_order): unknown component 'fan', and the components are " + ", ".join(COMPONENTS)),
     "budget": (lambda: _synthetic_board(read_first=False),
-               [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("read", {"sensor_group": "tier3", "cycles": 40})],
-               "step 2 (read): end the plan before this step or make the steps up to it cheaper, since the plan's prices"),
-    "horizon": (lambda: _synthetic_board(read_first=False), [Step("wait", {"cycles": 5}), Step("wait", {"cycles": 59}), Step("finish")],
-                "step 2 (wait): end the plan before this step or shorten the waits and reads up to it, since the plan reaches cycle"),
-    "step cap": (lambda: _limits_board(2), [Step("read", {"sensor_group": g, "cycles": 1}) for g in ("tier1", "tier2", "tier3")],
-                 "step 3 (read): end the plan before this step, since the plan needs 3 tool calls on the action server but 2 steps are left, and this step "
+               [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("read_sensors", {"sensor_group": "tier3", "cycles": 40})],
+               "step 2 (read_sensors): end the plan before this step or make the steps up to it cheaper, since the plan's prices"),
+    "horizon": (lambda: _synthetic_board(read_first=False), [Step("wait_for_notification", {"timeout": 5}), Step("wait_for_notification", {"timeout": 59}), Step("finish")],
+                "step 2 (wait_for_notification): end the plan before this step or shorten the waits and reads up to it, since the plan reaches cycle"),
+    "step cap": (lambda: _limits_board(2), [Step("read_sensors", {"sensor_group": g, "cycles": 1}) for g in ("tier1", "tier2", "tier3")],
+                 "step 3 (read_sensors): end the plan before this step, since the plan needs 3 tool calls on the action server but 2 steps are left, and this step "
                  "passes them"),
     "second commitment": (lambda: _with(_synthetic_board(read_first=False), diagnosis={"diagnosis": dict(_synthetic_board().candidate(1)["combination"]),
                                                                                        "evidence_ids": []}),
-                          [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("diagnose", {"rank": 2})],
-                          "step 2 (diagnose): leave this step out, since another commitment already stands"),
-    "open repair": (_open_order_board, [Step("read", {"sensor_group": "tier3", "cycles": 1}), Step("order", {"component": "pump", "prediction_id": "pred/b1"})],
-                    "step 2 (order): leave this step out, since the work order on the component pump"),
+                          [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("submit_diagnosis", {}, candidate=2)],
+                          "step 2 (submit_diagnosis): leave this step out, since another commitment already stands"),
+    "open repair": (_open_order_board, [Step("read_sensors", {"sensor_group": "tier3", "cycles": 1}), Step("create_work_order", {"component": "pump"})],
+                    "step 2 (create_work_order): leave this step out, since the work order on the component pump"),
     "a kind the row does not serve": (lambda: _with(_synthetic_board(read_first=False), unserved=frozenset({"declare"})),
-                                      [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("declare", {"sensor_group": "tier2", "cycles": 1})],
-                                      "step 2 (declare): leave this step out, since this row serves no declare step"),
-    "a kind the row does not need": (lambda: _synthetic_board(read_first=False), [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("time")],
-                                     "step 2 (time): leave this step out, since this row needs no time step"),
+                                      [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("declare_insufficient_evidence", {"sensor_group": "tier2", "cycles": 1})],
+                                      "step 2 (declare_insufficient_evidence): leave this step out, since this row serves no declare_insufficient_evidence step"),
+    "a kind the row does not need": (lambda: _synthetic_board(read_first=False), [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("get_current_time")],
+                                     "step 2 (get_current_time): leave this step out, since this row needs no get_current_time step"),
     "a wait where no cycle passes": (lambda: _with(_synthetic_board(read_first=False), clock_runs=False),
-                                     [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("wait", {"cycles": 1})],
-                                     "step 2 (wait): leave this step out, since no cycle passes on this row"),
+                                     [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("wait_for_notification", {"timeout": 1})],
+                                     "step 2 (wait_for_notification): leave this step out, since no cycle passes on this row"),
     "a recall the run does not offer": (lambda: _with(_synthetic_board(read_first=False), recall_offered=False),
-                                        [Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("recall", {"sensor_group": "tier1", "observations": [1, 1]})],
+                                        [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("recall", {"series": "tier1", "observations": [1, 1]})],
                                         "step 2 (recall): leave this step out, since this run offers no recall step"),
     "a recall of rows that no compaction collapsed": (lambda: _synthetic_board(read_first=False),
-                                                      [Step("read", {"sensor_group": "tier1", "cycles": 1}),
-                                                       Step("recall", {"sensor_group": "tier1", "observations": [1, 1]})],
+                                                      [Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}),
+                                                       Step("recall", {"series": "tier1", "observations": [1, 1]})],
                                                       "step 2 (recall): leave this step out, since no row of sensor group tier1 in observations 1 to 1"),
 }
 
@@ -4789,11 +4875,11 @@ def test_a_mended_reason_names_the_change_and_the_steps_before_its_step_pass(row
     """Each reason of these rows names the change first, and the steps before the step it names pass the check, so the reason points
     at the step to change."""
     board_of, steps, head = MENDED_REASONS[row]
-    reasons = check_plan(Plan(branch=1, mode="test_first", why="", steps=steps), board_of())
+    reasons = check_plan(Plan(follow=1, why="", steps=steps), board_of())
     named = [r for r in reasons if r.startswith(head)]
     assert len(named) == 1, (row, reasons)
     step = int(named[0].split(" ", 2)[1])
-    assert step == 1 or check_plan(Plan(branch=1, mode="test_first", why="", steps=steps[:step - 1]), board_of()) == [], row
+    assert step == 1 or check_plan(Plan(follow=1, why="", steps=steps[:step - 1]), board_of()) == [], row
 
 
 # Every reason that the plan check, the parser and the reader of a reply can give, keyed by a fragment of its text in the code, with
@@ -4803,26 +4889,25 @@ REASON_RULES = {
     # plan/plan_check.py
     "{plan_schema.OPENING_RULE}": "before the profile is read, a step that is neither a read of the opening nor a finish",
     "since the profile says whether this row needs it": "in a plan after the profile is read",
-    "put the profile step before this step": "a failure_modes step before the profile step",
+    "step before this step, since the profile names the components": "a get_failure_modes step before the get_asset_profile step",
     "candidate {i}: unknown component": "no candidate of yours with a component or a level that the profile does not hold",
     "has the levels": "no candidate of yours with a component or a level that the profile does not hold",
-    "branch {plan.branch} is not among": "no step or branch with a rank outside the candidates shown",
-    "mode {plan.mode}: choose a mode among": None,  # the plan schema of such a row lists no such mode (prompts.WITHOUT_KIND)
+    "follow {plan.follow} is not among": "no step or follow with a rank outside the candidates shown",
     "leave candidates out of a plan made before the profile is read": "and the controller keeps none that such a plan lists",
-    "{name}: leave this step out, since this row serves no": "no step of a kind this row does not serve",
-    "this row needs no": "no step of a kind this row does not serve or does not need",
+    "{name}: leave this step out, since this row serves no": "no step of a tool this row does not serve",
+    "this row needs no": "no step of a tool this row does not serve or does not need",
     "{name}: unknown component": "no step that names a component or a sensor group that the profile does not hold",
     "unknown sensor group": "no step that names a component or a sensor group that the profile does not hold",
     "a reading on this row needs the steps": "no reading before the steps this row needs first",
-    "expect.top_rank {rank} is not among": "no step or branch with a rank outside the candidates shown",
-    "no ranking exists yet": "no step or branch with a rank outside the candidates shown",
+    "expect.top_rank {rank} is not among": "no step or follow with a rank outside the candidates shown",
+    "no ranking exists yet": "no step or follow with a rank outside the candidates shown",
     "no candidate exists yet": "no diagnosis without your candidates",
-    "rank {rank} is not among": "no step or branch with a rank outside your candidates",
+    "rank {rank} is not among": "no step or follow with a rank outside your candidates",
     "since another commitment already stands": "that differs from the commitment that stands",
     "a declaration counts only when it cites a reading": "no declaration before a reading it can cite",
     "must precede every work order": "no work order without a prior diagnosis or declaration",
     "is still open at this step": "no work order on a component with an open order",
-    "passes on this row": "no wait where no clock runs",
+    "passes on this row": "no wait_for_notification where no clock runs",
     "since this run offers no": None,  # with the recall step off the prompts name no recall (prompts.without_recall)
     "so nothing would come back": "no recall of observations the board did not collapse",
     "finish precedes the close of a work order": "no finish before the close of every work order",
@@ -4836,23 +4921,26 @@ REASON_RULES = {
     "the plan needs a non empty list under steps": "with at least one",
     "steps, at most {plan_length} are allowed": "and at most 6 entries under steps",
     "once the joined components of its order steps are split": "a step that joins several names is split into one order per component",
-    "mode must be one of": '"mode": "test_first" | "act_now" | "repair_as_test" | "declare"',
     "why must be a string": '"why": "<one line>"',
     "must be an integer, got": '"cycles": <n, at least 1>',
     "must be an integer of at least": '"cycles": <n, at least 1>',
-    "must lie between 0 and 1": "<probability>",
-    "must be a number between 0 and 1": "<probability>",
+    "must lie {bounds}": "<probability>",
     "must be a non empty string": '"sensor_group": <group>',
-    "is not an object": '"steps": [{"kind": ..., "args": {...}, "expect": {...}}',
-    "kind must be one of": "Step kinds.",
+    "is not an object": '"steps": [{"tool": ..., "args": {...}, "expect": {...}}',
+    'names no tool; name the tool of every step under "tool"': '"steps": [{"tool": ..., "args": {...}, "expect": {...}}',
+    "is no tool of this episode": "The tools.",
+    "is a required argument of": 'args {"sensor_group": <group>, "cycles": <n, at least 1>}',
     "args and expect must be objects": '"args": {...}, "expect": {...}',
     "evidence must be a list of identifier strings": 'carries "evidence", a list of the identifiers from the board',
     "finish must be the last step of the plan": "it is the last step of the plan",
-    "candidates must be a list": '"candidates": [{"levels": {"<component>": <level>, ...}, "failure_mode_ids": ["fmea/<source>/<code>", ...]}, ...]',
-    "needs levels, an object from component to level": '{"levels": {"<component>": <level>, ...}',
-    "failure_mode_ids must be a list of identifier strings": '"failure_mode_ids": ["fmea/<source>/<code>", ...]',
-    "expect.outside must be a list of channel names": 'expect {"outside": [<the channel',
-    "must be a finite number": None,  # a field of the rule's own plans (rule_controller.read_step), which no prompt offers
+    "candidates must be a list": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
+    "must be an object of the arguments that state the answer": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
+    "cites must be a list of identifier strings": '"candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...]',
+    # plan/readers.py: the typed readers, whose reasons read_step gives with the head of its step
+    "must be a list, got": 'expect {"outside": [<the channel',
+    "must be an object, got": '"args": {...}, "expect": {...}',
+    "must be one of {names": None,  # read_name, which no form of this agent binds; the generator writes its shape as an enum
+    "must be a finite number": "<probability>",
     "must be an integer of at most": "an integer of at most 9007199254740991",
     "the reply nests its lists and objects deeper than the controller can read": "return one JSON object",
     "the reply could not be read": None,  # the last guard of the reader: a fault of the reader, which the records name with its class
@@ -4860,7 +4948,6 @@ REASON_RULES = {
     # controller.py
     "the reply was cut at the token cap": None,  # the cap is the serving's, and the reason names the change
     "observations must be [first, last]": '"observations": [<first>, <last>]',
-    "component must be a component name, or empty for every component": '"component": <a component, or "" for every component>',
     "the reply needs a list under differential": '{"differential": [{"component": "<component>"',
     "differential entry {i} needs a component": '{"differential": [{"component": "<component>"',
     "differential entry {i}: failure_mode_ids must be a list of strings": '"failure_mode_ids": ["fmea/<source>/<code>", ...]',
@@ -4875,9 +4962,10 @@ REASON_RULES = {
 
 def _reason_texts(path):
     """The text of every reason a module gives, read from its code: the argument of each problems.append, of each raise of
-    PlanError, the reason of each Refusal and each f-string that a function named for a problem returns, a value written in braces
-    as its expression, a module constant as its text and a (step, reason) as its reason; a reason handed on whole, as
-    problems.append(problem), is read where it is written."""
+    PlanError, the reason of each Refusal and of each Unusable, the reason of each (None, reason) that a typed reader returns and each
+    f-string that a function named for a problem returns, a value written in braces as its expression, a module constant as its text
+    and a (step, reason) as its reason; a reason handed on whole, as problems.append(problem) or f"{name}: {reason}", is read where it
+    is written."""
     import ast
 
     tree = ast.parse(Path(path).read_text(encoding="utf-8"))
@@ -4913,7 +5001,14 @@ def _reason_texts(path):
             texts += [text(n.value) for n in ast.walk(node) if isinstance(n, ast.Return) and isinstance(n.value, ast.JoinedStr)]
         elif isinstance(node, ast.Call) and ast.unparse(node.func) == "Standing":  # the reason of a standing step
             texts.append(text(node.args[1]))
-    return [t for t in texts if not re.fullmatch(r"\{[^{}]*\}", t)]
+        elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith("Unusable"):  # the reasons of a step the reader cannot use
+            texts += [text(e) for keyword in node.keywords if keyword.arg == "reasons" and isinstance(keyword.value, ast.Tuple)
+                      for e in keyword.value.elts if not isinstance(e, ast.Starred)]
+        elif (isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 2
+              and isinstance(node.value.elts[0], ast.Constant) and node.value.elts[0].value is None
+              and isinstance(node.value.elts[1], (ast.JoinedStr, ast.Constant))):  # the (None, reason) of a typed reader
+            texts.append(text(node.value.elts[1]))
+    return [t for t in texts if not re.fullmatch(r"(?:\{[^{}]*\}[:\s]*)+", t)]
 
 
 def test_every_reason_of_the_plan_check_and_the_parser_has_its_rule_in_the_texts_a_model_reads():
@@ -4924,7 +5019,7 @@ def test_every_reason_of_the_plan_check_and_the_parser_has_its_rule_in_the_texts
     its rule are written."""
     package = Path(__file__).resolve().parents[1]
     reasons = (_reason_texts(package / "plan" / "plan_check.py") + _reason_texts(package / "plan" / "reply_parser.py") + _reason_texts(package / "controller.py")
-               + _reason_texts(package / "plan" / "standing.py"))
+               + _reason_texts(package / "plan" / "standing.py") + _reason_texts(package / "plan" / "readers.py"))
     assert len(reasons) > 40
     unmatched = [r for r in reasons if not any(fragment in r for fragment in REASON_RULES)]
     stale = [fragment for fragment in REASON_RULES if not any(fragment in r for r in reasons)]
@@ -4954,19 +5049,19 @@ def test_a_rule_of_a_standing_step_or_a_second_commitment_taken_out_of_the_texts
 
 # ----- a plan runs up to its first step that the controller cannot use -----
 
-PASSING_READ = {"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []}
-UNKNOWN_RANK = {"kind": "diagnose", "args": {"rank": 9}, "expect": {}, "evidence": []}
+PASSING_READ = {"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": {}, "evidence": []}
+UNKNOWN_RANK = {"tool": "submit_diagnosis", "args": {"candidate": 9}, "expect": {}, "evidence": []}
 # made-up replies, each the steps of a plan and its branch, with the source of the turn, the kinds of the steps that run and the
 # step at which the plan is cut
 CUT_ROWS = {
     "a step that the check refuses after one that passes": ([PASSING_READ, UNKNOWN_RANK], 1, "model_cut", ["read"], 2),
     "a first step that the check refuses": ([UNKNOWN_RANK, PASSING_READ], 1, "no_plan_after_check_failure", [], None),
-    "a plan that the budget cannot pay": ([PASSING_READ, {"kind": "read", "args": {"sensor_group": "tier3", "cycles": 40}, "expect": {}, "evidence": []}],
+    "a plan that the budget cannot pay": ([PASSING_READ, {"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 40}, "expect": {}, "evidence": []}],
                                           1, "no_plan_after_check_failure", [], None),
     "a branch outside the candidates": ([PASSING_READ], 9, "no_plan_after_check_failure", [], None),
-    "a step that does not parse after one that does": ([PASSING_READ, {"kind": "check_the_repair"}], 1, "model_cut", ["read"], 2),
-    "a first step that does not parse": ([{"kind": "check_the_repair"}, PASSING_READ], 1, "no_plan_after_parse_failure", [], None),
-    "a finish with steps after it": ([PASSING_READ, {"kind": "finish"}, {"kind": "diagnose", "args": {"rank": 1}}], 1, "model_cut", ["read"], 2),
+    "a step that does not parse after one that does": ([PASSING_READ, {"tool": "check_the_repair"}], 1, "model_cut", ["read"], 2),
+    "a first step that does not parse": ([{"tool": "check_the_repair"}, PASSING_READ], 1, "no_plan_after_parse_failure", [], None),
+    "a finish with steps after it": ([PASSING_READ, {"tool": "finish"}, {"tool": "submit_diagnosis", "args": {"candidate": 1}}], 1, "model_cut", ["read"], 2),
     "a plan that passes": ([PASSING_READ], 1, "model", ["read"], None),
 }
 
@@ -4978,8 +5073,8 @@ def test_a_plan_runs_up_to_its_first_step_that_the_controller_cannot_use(row):
     and the next request with the reasons; a plan whose first step cannot be used, or that a reason on the whole of it refuses,
     here the budget and the branch, runs nothing, as before. A cut plan is no fallback."""
     steps, branch, source, kinds, cut = CUT_ROWS[row]
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(lambda prompt, call: plan_json(steps, mode="test_first", branch=branch)),
-                                              server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(lambda prompt, call: plan_json(steps, follow=branch)),
+                                              server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     loop_runner.board = _synthetic_board(read_first=False)
     loop_runner._retry = loop_runner._not_run = loop_runner._stood = None
     loop_runner._schemas = {}
@@ -4991,7 +5086,7 @@ def test_a_plan_runs_up_to_its_first_step_that_the_controller_cannot_use(row):
     if cut is None:
         assert record.cut is None and loop_runner._not_run is None and (source == "model") == (loop_runner._retry is None), row
         return
-    left = [s["kind"] for s in steps[cut - 1:]]
+    left = [s["tool"] for s in steps[cut - 1:]]
     assert record.cut == {"step": cut, "steps": left, "reasons": record.cut["reasons"]} and record.cut["reasons"] and loop_runner._retry is None
     named = controller.named_steps(cut, left)
     assert loop_runner._not_run.startswith(f"{named[0].upper()}{named[1:]} did not run, for these reasons:\n- " + record.cut["reasons"][0])
@@ -5003,13 +5098,13 @@ def test_a_plan_before_the_profile_runs_its_opening_with_its_candidates_set_asid
     """With the diagnostics server and without it, a made-up plan before the profile that reads the opening, goes on and lists
     candidates of its own is cut after the opening and keeps no candidate, and the board says so in one note; the planning call
     does not raise."""
-    reply = json.dumps({**json.loads(MADE_UP_OPENING_AND_MORE), "candidates": [{"levels": {"pump": 1}, "failure_mode_ids": []}]})
-    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})})
+    reply = json.dumps({**json.loads(MADE_UP_OPENING_AND_MORE), "candidates": [{"pump": 1, "cites": []}]})
+    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", **({CAUSAL_SERVER: "unused"} if server else {})}, surface=rig_surface())
     loop_runner.board, loop_runner.plans, loop_runner._retry, loop_runner._not_run, loop_runner._stood, loop_runner._schemas = Board(server=server), [], None, None, None, {}
     loop_runner.fallbacks = loop_runner.model_calls = loop_runner.revisions = 0
     loop_runner.mode_of_first_plan = None
     record = loop_runner._plan()
-    assert record.source == "model_cut" and [s["kind"] for s in record.plan["steps"]] == ["profile", "failure_modes", "fix_history"]
+    assert record.source == "model_cut" and [kind_of(s) for s in record.plan["steps"]] == ["profile", "failure_modes", "fix_history"]
     assert record.cut["step"] == 4 and loop_runner.board.model_candidates == [] and "candidates" not in record.plan
     assert "The candidates of your plan of turn 1 were not kept, since no profile was on the board; list them again in your next plan." in loop_runner.board.notes
 
@@ -5017,8 +5112,8 @@ def test_a_plan_before_the_profile_runs_its_opening_with_its_candidates_set_asid
 def test_equal_notes_on_candidates_that_were_not_kept_stand_once_with_their_count():
     """Two plans before the profile that list candidates leave one note on them, the latest, with the count of the earlier one,
     as equal notes of plans stand; it stays past the profile, since it speaks of the candidates."""
-    reply = json.dumps({**json.loads(MADE_UP_OPENING_AND_MORE), "candidates": [{"levels": {"pump": 1}, "failure_mode_ids": []}]})
-    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    reply = json.dumps({**json.loads(MADE_UP_OPENING_AND_MORE), "candidates": [{"pump": 1, "cites": []}]})
+    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     loop_runner.board, loop_runner.plans, loop_runner._retry, loop_runner._not_run, loop_runner._stood, loop_runner._schemas = Board(), [], None, None, None, {}
     loop_runner.fallbacks = loop_runner.model_calls = loop_runner.revisions = 0
     loop_runner.mode_of_first_plan = None
@@ -5041,9 +5136,9 @@ def test_after_a_cut_no_sentence_of_the_next_request_claims_a_step_that_did_not_
         def plans(prompt, call):
             if state["first"]:
                 state["first"] = False
-                return plan_json([{"kind": "read", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": first_read_expect, "evidence": []},
-                                  {"kind": "wait", "args": {"cycles": 1}, "expect": {"no_new_alarm": True}, "evidence": []},
-                                  dict(UNKNOWN_RANK)], mode="test_first")
+                return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 1}, "expect": first_read_expect, "evidence": []},
+                                  {"tool": "wait_for_notification", "args": {"timeout": 1}, "expect": {"no_event": ["alarm"]}, "evidence": []},
+                                  dict(UNKNOWN_RANK)])
             return act_now_reading_as_told(prompt, call)
         return plans
     for case, expect, statuses in (("all run", {}, ["done", "done"]), ("surprise", {"top_rank": 1, "top_mass_at_least": 1.0}, ["surprise"])):
@@ -5051,23 +5146,23 @@ def test_after_a_cut_no_sentence_of_the_next_request_claims_a_step_that_did_not_
         record = next(p for p in read_json(ep_dir / "plans.json")["plans"] if p["source"] == "model_cut")
         assert [s["status"] for s in record["steps"]] == statuses and record["cut"]["step"] == 3, (case, record["steps"])
         after = next(c["prompt"] for c in backend.calls if PLANNING_HEADING in c["prompt"] and "### Steps of your previous plan" in c["prompt"])
-        assert "Step 3 (diagnose) did not run, for these reasons:" in after, case
+        assert "Step 3 (submit_diagnosis) did not run, for these reasons:" in after, case
         _assert_no_claim_of_steps_that_did_not_run(after, record)
         assert row["error"] == "", (case, row["error"])
 
 
 def test_each_reason_of_the_check_belongs_to_its_step_or_to_the_whole_plan():
     """step_problems gives each reason the step it belongs to, and None to a reason on the plan as a whole, its candidates, its
-    branch, its mode and the fit to the budget, the horizon and the step cap, which also name the first step past the limit, so
+    rank it follows and the fit to the budget, the horizon and the step cap, which also name the first step past the limit, so
     that only a reason on one step cuts a plan."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import step_problems
     board = _synthetic_board(read_first=False)
     board.unserved, board.status["steps_left"] = frozenset({"declare"}), 2
-    plan = Plan(branch=9, mode="declare", why="", steps=[Step("read", {"sensor_group": "tier1", "cycles": 1}), Step("diagnose", {"rank": 9}),
-                                                          Step("wait", {"cycles": 59}), Step("read", {"sensor_group": "tier3", "cycles": 40})],
-                candidates=[{"levels": {"fan": 1}, "failure_mode_ids": []}])
+    plan = Plan(follow=9, why="", steps=[Step("read_sensors", {"sensor_group": "tier1", "cycles": 1}), Step("submit_diagnosis", {}, candidate=9),
+                                                          Step("wait_for_notification", {"timeout": 59}), Step("read_sensors", {"sensor_group": "tier3", "cycles": 40})],
+                candidates=[{"fan": 1, "cites": []}])
     owned = step_problems(plan, board)
-    whole = ("candidate 1: unknown component", "branch 9 is not among", "mode declare: choose a mode among", "exceed the budget left",
+    whole = ("candidate 1: unknown component", "follow 9 is not among", "exceed the budget left",
              "ends at the horizon", "steps are left")
     assert [step for step, reason in owned if "rank 9 is not among" in reason] == [2]
     assert all(any(w in reason for w in whole) == (step is None) for step, reason in owned), owned
@@ -5078,29 +5173,33 @@ def test_the_parser_cuts_a_plan_at_its_first_step_that_does_not_parse_and_refuse
     """parse_usable_plan keeps the steps before the first step that does not parse, or before a finish with steps after it, and
     names that step, the kinds written from it on and the reasons; a head, candidates or a count that do not parse refuse the
     whole reply, as parse_plan refuses it."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import parse_usable_plan, plan_schema
-    plan, unusable = parse_usable_plan(MADE_UP_UNKNOWN_KIND, None)
-    assert [s.kind for s in plan.steps] == ["profile", "failure_modes", "fix_history"] and (unusable.step, unusable.kinds) == (4, ["check_the_repair", "finish"])
-    assert unusable.reasons == ["step 4: kind must be one of " + ", ".join(plan_schema.KINDS) + ", got 'check_the_repair'"]
-    zero = plan_json([dict(PASSING_READ), {"kind": "read", "args": {"sensor_group": "tier1", "cycles": 0}}, {"kind": "finish"}])
-    plan, unusable = parse_usable_plan(zero, None)
-    assert [s.kind for s in plan.steps] == ["read"] and unusable.reasons == ["step 2 (read): cycles must be an integer of at least 1, got 0"]
-    plan, unusable = parse_usable_plan(plan_json([dict(PASSING_READ), {"kind": "finish"}, {"kind": "read", "args": {"sensor_group": "x", "cycles": 0}}]), None)
-    assert [s.kind for s in plan.steps] == ["read"] and unusable.step == 2 and unusable.kinds == ["finish", "read"] and len(unusable.reasons) == 2
-    assert parse_usable_plan(plan_json([dict(PASSING_READ), {"kind": "finish"}]), None)[1] is None
-    for broken, error in (('{"mode": "wander", "steps": [{"kind": "finish"}]}', "mode must be one of"),
-                          (json.dumps({"mode": "act_now", "steps": [PASSING_READ], "candidates": {"levels": {}}}), "candidates must be a list"),
-                          (json.dumps({"mode": "act_now", "steps": [PASSING_READ, PASSING_READ]}), "at most 1 are allowed"), ("prose", "no JSON object")):
-        with pytest.raises(PlanError, match=error):
-            parse_usable_plan(broken, 1)
+    table = reader_table()
+
+    def usable(text, plan_length=None):
+        parsed = reply_parser.parse_usable_plan(text, table, readers.expectation_forms(table, ()), plan_length)
+        return (parsed.plan, parsed.unusable) if parsed.refusal is None else parsed.refusal
+    plan, unusable = usable(MADE_UP_UNKNOWN_KIND)
+    assert [s.tool for s in plan.steps] == ["get_asset_profile", "get_failure_modes", "get_fix_history"] and (unusable.step, unusable.kinds) == (4, ("check_the_repair", "finish"))
+    assert unusable.reasons[0].startswith("step 4: check_the_repair is no tool of this episode, and the tools are get_asset_profile, ")
+    zero = plan_json([dict(PASSING_READ), {"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": 0}}, {"tool": "finish"}])
+    plan, unusable = usable(zero)
+    assert [s.tool for s in plan.steps] == ["read_sensors"] and unusable.reasons == ("step 2 (read_sensors): cycles must be an integer of at least 1, got 0",)
+    plan, unusable = usable(plan_json([dict(PASSING_READ), {"tool": "finish"}, {"tool": "read_sensors", "args": {"sensor_group": "x", "cycles": 0}}]))
+    assert [s.tool for s in plan.steps] == ["read_sensors"] and unusable.step == 2 and unusable.kinds == ("finish", "read_sensors") and len(unusable.reasons) == 2
+    assert usable(plan_json([dict(PASSING_READ), {"tool": "finish"}]))[1] is None
+    for broken, error in (('{"follow": "x", "steps": [{"tool": "finish"}]}', "follow must be an integer"),
+                          (json.dumps({"steps": [PASSING_READ], "candidates": {}}), "candidates must be a list"),
+                          (json.dumps({"steps": [PASSING_READ, PASSING_READ]}), "at most 1 are allowed"), ("prose", "no JSON object")):
+        refusal = usable(broken, 1)
+        assert error in refusal.reason, (broken, refusal)
 
 
 # malformed replies, each with the source of the planning turn before the profile, the kinds of the steps that run, and the start
 # of the reason that the reader refuses it by, None where the reader returns the plan
 MALFORMED_REPLIES = {
     "prose around the JSON object": (f"The profile comes first.\n{MADE_UP_UNKNOWN_KIND}\nThe repair is checked after the reads.",
-                                     "model_cut", ["profile", "failure_modes", "fix_history"], None),
-    "a JSON object that breaks off": (MADE_UP_OPENING_AND_MORE[:MADE_UP_OPENING_AND_MORE.index('"kind": "read"')], "no_plan_after_parse_failure", [],
+                                     "model_cut", ["get_asset_profile", "get_failure_modes", "get_fix_history"], None),
+    "a JSON object that breaks off": (MADE_UP_OPENING_AND_MORE[:MADE_UP_OPENING_AND_MORE.index('"tool": "read_sensors"')], "no_plan_after_parse_failure", [],
                                       "the JSON object of the plan is not complete ("),
     "an empty reply": ("", "no_plan_after_parse_failure", [], NO_OBJECT),
 }
@@ -5113,20 +5212,19 @@ def test_the_reader_takes_a_plan_out_of_prose_and_refuses_a_truncated_or_empty_r
     reply breaks off and an empty reply are refused with the reason that names each, and none raises. Before the profile, the
     planning call runs the opening of the plan in prose and nothing of the other two, whose reason it keeps."""
     reply, source, kinds, reason = MALFORMED_REPLIES[row]
-    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=FixedReply(reply), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     loop_runner.board, loop_runner.plans, loop_runner._retry, loop_runner._not_run, loop_runner._stood, loop_runner._schemas = Board(server=True), [], None, None, None, {}
     loop_runner.fallbacks = loop_runner.model_calls = loop_runner.revisions = 0
     loop_runner.mode_of_first_plan = None
     record = loop_runner._plan()
-    assert (record.source, [s["kind"] for s in record.plan["steps"]]) == (source, kinds), (row, record)
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import parse_usable_plan, plan_schema, read_reply
-    read = read_reply(parse_usable_plan, reply, None)
+    assert (record.source, [s["tool"] for s in record.plan["steps"]]) == (source, kinds), (row, record)
+    table = reader_table()
+    read = reply_parser.parse_usable_plan(reply, table, readers.expectation_forms(table, ()), None)
     if reason is None:
-        plan, unusable = read
-        assert [s.kind for s in plan.steps] == kinds and (unusable.step, unusable.kinds) == (4, ["check_the_repair", "finish"]), (row, read)
+        assert [s.tool for s in read.plan.steps] == kinds and (read.unusable.step, read.unusable.kinds) == (4, ("check_the_repair", "finish")), (row, read)
         return
-    assert isinstance(read, plan_schema.Refusal) and read.fault is None and read.reason.startswith(reason), (row, read)
-    assert record.parse_errors == [read.reason], (row, record.parse_errors)
+    assert read.plan is None and read.refusal.fault is None and read.refusal.reason.startswith(reason), (row, read)
+    assert record.parse_errors == [read.refusal.reason], (row, record.parse_errors)
 
 
 # ----- the reader of a reply is total: no reply makes the planning call raise -----
@@ -5143,25 +5241,28 @@ ODD_VALUES = ('"x"', "5", "0.5", "true", "false", "null", "[]", "[1]", "{}", '{"
 KEY_FORMS = (("capitals", None), ("odd_last", '"x"'), ("odd_first", '"x"'))
 
 
-def _plan_of_every_field(board):
+def _plan_of_every_field(board, table):
     """A made-up plan that writes every field of the plan schema once: the head, one candidate of the model's own and one step of
-    every kind with every argument and expectation that its kind reads, in the names of the profile once it is on the board."""
+    every tool of the episode's table and of the own step recall, with every argument and expectation that its row reads, in the
+    names of the profile once it is on the board. A tool that the table does not hold is left out, since the reader stops at it."""
     profile = board.profile or {}
     component = (profile.get("components") or ["pump"])[0]
     group = next(iter(profile.get("sensor_groups") or {"tier1": None}))
     channel = ((profile.get("sensor_groups") or {}).get(group) or ["PS1"])[0]
     level = ((profile.get("levels") or {}).get(component) or [1])[-1]
 
-    def step(kind, args=None, expect=None, evidence=None):
-        return {"kind": kind, "args": args or {}, "expect": expect or {}, "evidence": evidence or []}
-    return {"branch": 1, "mode": "test_first", "why": "made up", "candidates": [{"levels": {component: level}, "failure_mode_ids": ["fmea/made_up/1"]}],
-            "steps": [step("profile"), step("failure_modes", {"component": ""}), step("fix_history"), step("time"), step("extent"),
-                      step("read", {"sensor_group": group, "cycles": 1}, {"top_rank": 1, "top_mass_at_least": 0.5, "effective_at_most": 2.0,
+    def step(tool, args=None, expect=None, evidence=None):
+        return {"tool": tool, "args": args or {}, "expect": expect or {}, "evidence": evidence or []}
+    steps = [step("get_asset_profile"), step("get_failure_modes", {"component": component}), step("get_fix_history"), step("get_current_time"),
+             step("stream_extent"), step("summarize_changes_since", {"cycle": 1}),
+             step("read_sensors", {"sensor_group": group, "cycles": 1}, {"top_rank": 1, "top_mass_at_least": 0.5, "effective_at_most": 2.0,
                                                                          "outside": [channel]}, ["obs/1/made_up"]),
-                      step("diagnose", {"rank": 1}, {"top_rank": 1}), step("declare", {"sensor_group": group, "cycles": 1}),
-                      step("order", {"component": component, "prediction_id": ESTIMATE}, {"prediction_id": ESTIMATE, "recovery_at_least": 0.5}),
-                      step("wait", {"cycles": 1}, {"no_new_alarm": True}), step("recall", {"sensor_group": group, "observations": [1, 2]}),
-                      step("finish")]}
+             step("submit_diagnosis", {"candidate": 1}, {"top_rank": 1}), step("declare_insufficient_evidence", {"sensor_group": group, "cycles": 1}),
+             step("create_work_order", {"component": component}, {"recovery_at_least": 0.5}),
+             step("wait_for_notification", {"timeout": 1}, {"no_event": ["alarm"]}), step("recall", {"series": group, "observations": [1, 2]}),
+             step("finish")]
+    return {"follow": 1, "why": "made up", "candidates": [{component: level, "cites": ["fmea/made_up/1"]}],
+            "steps": [s for s in steps if s["tool"] in table.tools or s["tool"] == "recall"]}
 
 
 def _differential_of_every_field(board):
@@ -5299,7 +5400,7 @@ def _odd_replies_through_the_driver(tmp_path, monkeypatch, surface, server, repl
             raise _Enough("every call had its replies")
         when = "planning before the profile" if self.board.profile is None else "planning after the orientation" if self._oriented else None
         if when is not None and when not in found:
-            found[when] = hand(self, replies(_plan_of_every_field(self.board), _deepest_nesting()), plan)
+            found[when] = hand(self, replies(_plan_of_every_field(self.board, self.table), _deepest_nesting()), plan)
             if len(found) == 3:
                 raise _Enough("every call had its replies")
         return plan(self)
@@ -5433,7 +5534,7 @@ def test_a_summary_of_the_earlier_turns_with_a_lone_surrogate_is_kept_with_it_re
     board = _synthetic_board()
     entries = board.replaceable()
     written = "earlier " + chr(0xD83D) + " turns " + chr(0xDE00)
-    runner = controller.CausalLoopRunner(llm=OneReply(written), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    runner = controller.CausalLoopRunner(llm=OneReply(written), server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     runner.board, runner.model_calls, runner._cut, runner.replaced_characters = board, 0, False, []
     text, k = runner._summary_of_earlier_turns(board, entries)
     assert text == "earlier " + chr(0xFFFD) + " turns " + chr(0xFFFD), ascii(text)
@@ -5478,36 +5579,35 @@ def test_a_closing_summary_with_a_lone_surrogate_ends_its_episode_with_it_replac
 
 def _first_reason(text):
     """The reason that the parser gives for the first step that it cannot use, or for the reply as a whole."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import parse_usable_plan
-    try:
-        _plan, unusable = parse_usable_plan(text, None)
-    except PlanError as exc:
-        return str(exc)
-    return unusable.reasons[0] if unusable is not None else None
+    table = reader_table()
+    parsed = reply_parser.parse_usable_plan(text, table, readers.expectation_forms(table, ()), None)
+    if parsed.refusal is not None:
+        return parsed.refusal.reason
+    return parsed.unusable.reasons[0] if parsed.unusable is not None else None
 
 
 def _odd_read(**fields):
-    return plan_json([{"kind": "read", "args": {"sensor_group": "tier1", "cycles": fields.pop("cycles", 1)}, "expect": fields, "evidence": []}])
+    return plan_json([{"tool": "read_sensors", "args": {"sensor_group": "tier1", "cycles": fields.pop("cycles", 1)}, "expect": fields, "evidence": []}])
 
 
 # the odd values that made the planning call raise before the reader was total, each with the reason that now names it
 NAMED_REASONS = {
-    "a kind written as a list": (plan_json([{"kind": ["profile"]}]), "step 1: kind must be one of read, "),
-    "a kind written as an object": (plan_json([{"kind": {"name": "profile"}}]), "step 1: kind must be one of read, "),
-    "a count with a doubled sign": (_odd_read(cycles="--5"), "step 1 (read): cycles must be an integer of at least 1, got '--5'"),
-    "a count in superscript digits": (_odd_read(cycles="²"), "step 1 (read): cycles must be an integer of at least 1, got '²'"),
-    "a count in circled digits": (_odd_read(cycles="①"), "step 1 (read): cycles must be an integer of at least 1, got '①'"),
-    "a rank with a doubled sign": (plan_json([{"kind": "diagnose", "args": {"rank": "--2"}}]), "step 1 (diagnose): rank must be an integer of at least 1, got '--2'"),
-    "a branch in superscript digits": (plan_json([{"kind": "profile"}], branch="²"), "branch must be an integer of at least 1, got '²'"),
-    "a count past the largest integer": (_odd_read(cycles=2 ** 53), "step 1 (read): cycles must be an integer of at most 9007199254740991, got 9007199254740992"),
+    "a tool written as a list": (plan_json([{"tool": ["get_asset_profile"]}]), 'step 1 names no tool; name the tool of every step under "tool"'),
+    "a tool written as an object": (plan_json([{"tool": {"name": "get_asset_profile"}}]), 'step 1 names no tool; name the tool of every step under "tool"'),
+    "a count with a doubled sign": (_odd_read(cycles="--5"), "step 1 (read_sensors): cycles must be an integer of at least 1, got '--5'"),
+    "a count in superscript digits": (_odd_read(cycles="²"), "step 1 (read_sensors): cycles must be an integer of at least 1, got '²'"),
+    "a count in circled digits": (_odd_read(cycles="①"), "step 1 (read_sensors): cycles must be an integer of at least 1, got '①'"),
+    "a rank with a doubled sign": (plan_json([{"tool": "submit_diagnosis", "args": {"candidate": "--2"}}]), "step 1 (submit_diagnosis): candidate must be an integer of at least 1, got '--2'"),
+    "a followed rank in superscript digits": (plan_json([{"tool": "get_asset_profile"}], follow="²"), "follow must be an integer of at least 1, got '²'"),
+    "a count past the largest integer": (_odd_read(cycles=2 ** 53), "step 1 (read_sensors): cycles must be an integer of at most 9007199254740991, got 9007199254740992"),
     "a count with more digits than int() converts": (_odd_read().replace('"cycles": 1', '"cycles": ' + "9" * 5_000),
-                                                      "step 1 (read): cycles must be an integer of at most 9007199254740991, got inf"),
-    "a probability written as a huge integer": (_odd_read(top_mass_at_least=10 ** 400), "step 1 (read): expect.top_mass_at_least must lie between 0 and 1, got 1000"),
-    "a recovery written as a huge integer": (plan_json([{"kind": "order", "args": {"component": "pump"}, "expect": {"recovery_at_least": 10 ** 400}}]),
-                                             "step 1 (order): expect.recovery_at_least must lie between 0 and 1, got 1000"),
-    "an effective count written as a huge integer": (_odd_read(effective_at_most=10 ** 400), "step 1 (read): expect.effective_at_most must be a finite number, got 1000"),
-    "an effective count written as NaN": (_odd_read(effective_at_most=math.nan), "step 1 (read): expect.effective_at_most must be a finite number, got nan"),
-    "lists nested past the decoder": ('{"mode": "test_first", "steps": [{"kind": "profile"}], "x": ' + "[" * 100_000 + "]" * 100_000 + "}",
+                                                      "step 1 (read_sensors): cycles must be an integer of at most 9007199254740991, got inf"),
+    "a probability written as a huge integer": (_odd_read(top_mass_at_least=10 ** 400), "step 1 (read_sensors): expect.top_mass_at_least must lie between 0 and 1, got 1000"),
+    "a recovery written as a huge integer": (plan_json([{"tool": "create_work_order", "args": {"component": "pump"}, "expect": {"recovery_at_least": 10 ** 400}}]),
+                                             "step 1 (create_work_order): expect.recovery_at_least must lie between 0 and 1, got 1000"),
+    "an effective count written as a huge integer": (_odd_read(effective_at_most=10 ** 400), "step 1 (read_sensors): expect.effective_at_most must be a finite number, got 1000"),
+    "an effective count written as NaN": (_odd_read(effective_at_most=math.nan), "step 1 (read_sensors): expect.effective_at_most must be a finite number, got nan"),
+    "lists nested past the decoder": ('{"steps": [{"tool": "get_asset_profile"}], "x": ' + "[" * 100_000 + "]" * 100_000 + "}",
                                       "the reply nests its lists and objects deeper than the controller can read; return one JSON object"),
 }
 
@@ -5525,15 +5625,15 @@ def test_a_fault_of_the_reader_is_refused_by_its_last_guard_and_recorded_with_it
     """The last guard of the reader: a fault planted in the parser of a step, an exception that no reply should cause, leaves no
     planning call. The turn of the first decision runs nothing with the reason that the reply could not be read, plans.json names
     the model call, the reader and the class of the exception under reader_faults, and the episode plays on to its finish."""
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import reply_parser
-    parse_step, planted = reply_parser.parse_step, []
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import HANDLER_OF_TOOL
+    read_step, planted = reply_parser.read_step, []
 
-    def faulty(raw, index, components=()):
-        if not planted and isinstance(raw, dict) and raw.get("kind") not in (*OPENING_KINDS, "finish"):
-            planted.append(raw.get("kind"))
+    def faulty(raw, index, table, forms, facts=None):
+        if not planted and isinstance(raw, dict) and HANDLER_OF_TOOL.get(raw.get("tool")) not in (*OPENING_KINDS, "finish"):
+            planted.append(raw.get("tool"))
             raise KeyError("a fault planted in the reader")
-        return parse_step(raw, index, components)
-    monkeypatch.setattr(reply_parser, "parse_step", faulty)
+        return read_step(raw, index, table, forms, facts)
+    monkeypatch.setattr(reply_parser, "read_step", faulty)
     ep_dir, row, backend = _play(tmp_path, ScriptedPlanner(act_now_reading_as_told), {}, development=True)
     verdict = _assert_episode_files(ep_dir, row)
     plans = read_json(ep_dir / "plans.json")
@@ -5547,8 +5647,8 @@ def test_a_fault_of_the_reader_is_refused_by_its_last_guard_and_recorded_with_it
 def test_a_plan_without_a_usable_step_on_a_board_at_its_horizon_runs_nothing_and_raises_nothing():
     """A reply whose first step does not parse leaves a plan without a step, which passes no limit by a step of its own: on a board
     that has reached its horizon the check gives no reason of the limits, and the turn runs nothing with the reason of the parser."""
-    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(lambda prompt, call: plan_json([{"kind": "check_the_repair"}], mode="test_first")),
-                                              server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"})
+    loop_runner = controller.CausalLoopRunner(llm=ScriptedPlanner(lambda prompt, call: plan_json([{"tool": "check_the_repair"}])),
+                                              server_paths={RIG_SERVER: "unused", CAUSAL_SERVER: "unused"}, surface=rig_surface())
     loop_runner.board = _synthetic_board(read_first=False)
     loop_runner.board.status["time"] = loop_runner.board.horizon
     loop_runner._retry = loop_runner._not_run = loop_runner._stood = None
@@ -5557,4 +5657,4 @@ def test_a_plan_without_a_usable_step_on_a_board_at_its_horizon_runs_nothing_and
     record = episode_result.PlanRecord(index=1, source="", plan={}, candidates=[])
     plan, source = loop_runner._model_plan(record)
     assert (source, plan.steps, record.check_problems) == ("no_plan_after_parse_failure", [], []), record
-    assert record.parse_errors and record.parse_errors[0].startswith("step 1: kind must be one of"), record.parse_errors
+    assert record.parse_errors and record.parse_errors[0].startswith("step 1: check_the_repair is no tool of this episode"), record.parse_errors

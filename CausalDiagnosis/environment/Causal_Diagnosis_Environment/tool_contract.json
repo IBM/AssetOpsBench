@@ -29,7 +29,9 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "task",
+      "facts": true
     },
     "read_sensors": {
       "server": "hydraulic_rig",
@@ -38,7 +40,13 @@
       "duration": {"rule": "cycles times durations.read_per_cycle, since the rig has to run the cycles it records", "cycles_per_unit": 1},
       "price": {"rule": "prices.read[sensor_group] for every cycle that returns a reading"},
       "scored": false,
-      "aliases": ["inspect"]
+      "aliases": ["inspect"],
+      "role": "observe",
+      "values": {"sensor_group": "sensor_groups"},
+      "series": "sensor_group",
+      "answer": "records",
+      "minimum": {"cycles": 1},
+      "omitted": {"cycles": "fixed:1"}
     },
     "get_current_time": {
       "server": "hydraulic_rig",
@@ -47,7 +55,9 @@
       "duration": {"rule": "none in every clock mode, since no tool sets the time", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "task",
+      "withheld": true
     },
     "wait_for_notification": {
       "server": "hydraulic_rig",
@@ -56,7 +66,11 @@
       "duration": {"rule": "the clock runs one cycle at a time until a notification is pending or the timeout in cycles is reached, the cycles left before the horizon when the timeout is empty, one cycle in the instant clock mode", "cycles_per_unit": 1},
       "price": {"rule": "free, while the downtime accrues as the rig runs"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "task",
+      "waits": "timeout",
+      "minimum": {"timeout": 1},
+      "omitted": {"timeout": "fixed:1"}
     },
     "summarize_changes_since": {
       "server": "hydraulic_rig",
@@ -65,7 +79,8 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "task"
     },
     "get_failure_modes": {
       "server": "hydraulic_rig",
@@ -74,7 +89,11 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "knowledge",
+      "values": {"component": "components"},
+      "orients": true,
+      "each": "component"
     },
     "get_fix_history": {
       "server": "hydraulic_rig",
@@ -83,7 +102,8 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "knowledge"
     },
     "lookup_fix": {
       "server": "hydraulic_rig",
@@ -92,7 +112,10 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "knowledge",
+      "values": {"component": "components"},
+      "withheld": true
     },
     "submit_diagnosis": {
       "server": "hydraulic_rig",
@@ -101,7 +124,14 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": true,
-      "aliases": ["diagnose"]
+      "aliases": ["diagnose"],
+      "role": "task",
+      "write": "answer",
+      "commits": true,
+      "candidate": ["cooler", "valve", "pump", "accumulator"],
+      "values": {"cooler": "levels.cooler", "valve": "levels.valve", "pump": "levels.pump", "accumulator": "levels.accumulator"},
+      "omitted": {"cooler": "healthy.cooler", "valve": "healthy.valve", "pump": "healthy.pump", "accumulator": "healthy.accumulator"},
+      "fills": {"evidence_ids": "evidence"}
     },
     "declare_insufficient_evidence": {
       "server": "hydraulic_rig",
@@ -110,7 +140,15 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": true,
-      "aliases": []
+      "aliases": [],
+      "role": "task",
+      "write": "answer",
+      "commits": true,
+      "requires_observation": true,
+      "values": {"sensor_group": "sensor_groups"},
+      "minimum": {"cycles": 1},
+      "omitted": {"cycles": "fixed:1"},
+      "fills": {"evidence_ids": "evidence"}
     },
     "create_work_order": {
       "server": "hydraulic_rig",
@@ -120,7 +158,13 @@
       "price": {"rule": "prices.parts[component] plus prices.repair_charge, times emergency.surcharge for an emergency order, plus prices.visit for the order that opens a visit, charged at creation; the stopped downtime rate accrues during the repairs"},
       "scored": true,
       "card_clauses": {"emergency": {"parameters": ["mode"], "duration": [", and an emergency order forms its own", ", emergency.lead for an emergency order"], "price": [", times emergency.surcharge for an emergency order"]}},
-      "aliases": ["replace"]
+      "aliases": ["replace"],
+      "role": "act",
+      "write": "repair",
+      "target": "component",
+      "values": {"component": "components"},
+      "after": [["submit_diagnosis", "declare_insufficient_evidence"]],
+      "fills": {"prediction_id": "warrant", "evidence_ids": "evidence", "mode": "fixed:standard"}
     },
     "finish": {
       "server": "hydraulic_rig",
@@ -129,7 +173,11 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": true,
-      "aliases": []
+      "aliases": [],
+      "role": "task",
+      "write": "answer",
+      "ends": true,
+      "fills": {"summary": "closing_summary"}
     },
     "get_episode_evidence": {
       "server": "causal_diagnosis",
@@ -138,7 +186,9 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "advice",
+      "advice": "evidence"
     },
     "rank_root_causes": {
       "server": "causal_diagnosis",
@@ -147,7 +197,10 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "advice",
+      "advice": "ranking",
+      "call": {"detail": "branch_detail", "top": "top_k"}
     },
     "estimate_intervention_effect": {
       "server": "causal_diagnosis",
@@ -156,7 +209,10 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "advice",
+      "advice": "plan_assessment",
+      "call": {"action": "action"}
     },
     "verify_outcome": {
       "server": "causal_diagnosis",
@@ -165,7 +221,10 @@
       "duration": {"rule": "none", "cycles_per_unit": 0},
       "price": {"rule": "free"},
       "scored": false,
-      "aliases": []
+      "aliases": [],
+      "role": "advice",
+      "advice": "outcome_check",
+      "call": {"warrant": "prediction_id"}
     }
   }
 }

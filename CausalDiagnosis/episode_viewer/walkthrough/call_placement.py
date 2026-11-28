@@ -35,7 +35,7 @@ def plan_column(ep):
             if not mine:
                 silent.append(f"Plan {plan['index']} step {k} made no tool call, {step_text(plan, k, ep.components)}.")
                 continue
-            anchor = next((i for i in mine if ep.calls[i].tool == ep.tools.get(step["kind"])), mine[0])
+            anchor = next((i for i in mine if ep.calls[i].tool == ep.tools.get(controller_walk.step_kind(step))), mine[0])
             texts[anchor] = step_text(plan, k, ep.components)
         if plan.get("after_surprise") and indices:
             texts[indices[0]] = "**re-plan** " + texts[indices[0]]
@@ -73,12 +73,13 @@ def step_outcome(step):
 
 def step_args_text(step):
     args = step.get("args") or {}
+    levels = ", ".join(f"{c} {formatting.num(v)}" for c, v in args.items())
     return {"read": lambda: f"read {args.get('sensor_group')} for {formatting.plural(args.get('cycles'), 'cycle')}",
-            "diagnose": lambda: f"diagnose rank {args.get('rank')}",
+            "diagnose": lambda: f"diagnose rank {step.get('candidate')}" if step.get("candidate") is not None else f"diagnose {levels}",
             "declare": lambda: f"declare with {args.get('sensor_group')} for {formatting.plural(args.get('cycles'), 'cycle')}",
-            "order": lambda: f"order the {args.get('component')} citing {args.get('prediction_id')}",
-            "wait": lambda: f"wait {formatting.plural(args.get('cycles'), 'cycle')}",
-            "finish": lambda: "finish"}.get(step["kind"], lambda: step["kind"])()
+            "order": lambda: f"order the {args.get('component')}",
+            "wait": lambda: f"wait {formatting.plural(args.get('timeout'), 'cycle')}",
+            "finish": lambda: "finish"}.get(controller_walk.step_kind(step), lambda: step["tool"])()
 
 
 def expectation_text(step, plan, components):
@@ -89,7 +90,7 @@ def expectation_text(step, plan, components):
             return f"rank {rank} {formatting.short_levels(candidates[rank - 1]['combination'], components)}"
         return f"rank {formatting.num(rank)}"
 
-    kind = step["kind"]
+    kind = controller_walk.step_kind(step)
     if kind == "read" and expect.get("effective_at_most") is not None:
         return f"expects at most {formatting.effective_count(expect['effective_at_most'])} after the reading"
     if kind == "read" and "top_rank" in expect:
@@ -97,12 +98,10 @@ def expectation_text(step, plan, components):
                                                                 if expect.get("top_mass_at_least") is not None else "")
     if kind == "diagnose" and "top_rank" in expect:
         return f"expects {ranked(expect['top_rank'])} on top"
-    if kind == "order" and expect:
-        return f"expects prediction {expect.get('prediction_id')}" + (f" with predicted recovery at least {formatting.prob(expect['recovery_at_least'])}"
-                                                                     if expect.get("recovery_at_least") is not None else "")
-    if kind == "wait":
-        wants = [w for w, key in (("no new alarm", "no_new_alarm"),) if expect.get(key, True)]
-        return "expects " + formatting.joined(wants) if wants else "no expectation"
+    if kind == "order" and expect.get("recovery_at_least") is not None:
+        return f"expects a predicted recovery of at least {formatting.prob(expect['recovery_at_least'])}"
+    if expect.get("no_event"):
+        return "expects no " + formatting.joined(f"new {event}" for event in expect["no_event"])
     return "no expectation"
 
 
@@ -175,7 +174,7 @@ def causal_counts(ep):
     if requests is None:
         return unplaced
     n = len(ep.calls)
-    profiled = next((p["index"] for p in plans if any(s.get("kind") == "profile" and s.get("status") == "done" for s in p.get("steps") or [])), None)
+    profiled = next((p["index"] for p in plans if any(controller_walk.step_kind(s) == "profile" and s.get("status") == "done" for s in p.get("steps") or [])), None)
     oriented = next((i for i, label in enumerate(labels) if profiled is not None and label[0] > profiled), n)
     starts = plan_starts(labels, plans)
     finishes = [i for i, c in enumerate(ep.calls) if c.tool == "finish"]

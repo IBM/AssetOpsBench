@@ -16,7 +16,7 @@ import pytest
 from CausalDiagnosis.experiments.episode_runners import run_episodes  # the driver, whose option turns the switch off
 from CausalDiagnosis.episode_viewer import walkthrough  # a reader of the batches that plans.json records
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests import test_causal_diagnosis_agent as causal
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (ORIENTATION_HEADING, ScriptedPlanner, _aob_run, _assert_aob_surface, _assert_episode_files, _play,
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (ORIENTATION_HEADING, ScriptedPlanner, kind_of, _aob_run, _assert_aob_surface, _assert_episode_files, _play,
                                     act_now, act_now_on_assetopsbench, act_now_steps, decision_plans, plan_json, read_json)
 from CausalDiagnosis.episode_viewer.tests.test_walkthrough import STEPS, parts_of, step_rows
 
@@ -219,8 +219,8 @@ def test_a_paid_cycle_is_priced_once_inside_one_plan():
     profile = made_up_profile(groups, read_price={"small": 4, "big": 10}, budget=10)
     board = ranked_board(profile, [(1, 1.0, [], "small", 1)], flag=False,
                          status={"time": 5, "budget_left": 10, "steps_left": 20, "recorded_from": 4, "recorded_until": 4, "open_work_orders": []})
-    plan = Plan(branch=1, mode="test_first", why="x", steps=[Step("read", {"sensor_group": "big", "cycles": 1}, {}, []),
-                                                             Step("read", {"sensor_group": "small", "cycles": 1}, {}, []), Step("finish", {}, {}, [])])
+    plan = Plan(follow=1, why="x", steps=[Step("read_sensors", {"sensor_group": "big", "cycles": 1}, {}, []),
+                                                             Step("read_sensors", {"sensor_group": "small", "cycles": 1}, {}, []), Step("finish", {}, {}, [])])
     assert check_plan(plan, board) == []
     walk = ReadWalk(board)
     assert walk.take("big", 1)[0] == 10 and walk.take("small", 1)[0] == 0 and walk.price == 10 and walk.calls == 2
@@ -389,9 +389,9 @@ def reads_first(count, expect=None):
     expectation, and which acts on the top candidate after it."""
     def plans(prompt, call):
         if call == 1:
-            reads = [{"kind": "read", "args": {"sensor_group": g, "cycles": 1}, "expect": dict((expect or {}).get(i, {})), "evidence": []}
+            reads = [{"tool": "read_sensors", "args": {"sensor_group": g, "cycles": 1}, "expect": dict((expect or {}).get(i, {})), "evidence": []}
                      for i, g in enumerate(groups_of(prompt)[:count])]
-            return plan_json(reads, mode="test_first")
+            return plan_json(reads)
         return act_now(prompt, call)
     return ScriptedPlanner(plans)
 
@@ -422,7 +422,7 @@ def test_consecutive_read_steps_run_with_one_ranking_after_the_last(tmp_path, pa
         assert head == ["read_sensors", "rank_root_causes"] * 3
     plans = read_json(ep_dir / "plans.json")
     batch_plan = decision_plans(plans)[0]
-    reads = [s for s in batch_plan["steps"] if s["kind"] == "read"]
+    reads = [s for s in batch_plan["steps"] if kind_of(s) == "read"]
     assert len(reads) == 3 and all(s["status"] == "done" for s in reads)
     if parallel:
         assert len({json.dumps(s["observed"]["top"]) for s in reads}) == 1
@@ -476,22 +476,25 @@ def test_a_read_that_is_refused_ends_the_batch_and_the_reads_before_it_are_ranke
 
 
 def test_the_surprise_of_a_batch_is_the_first_expectation_that_fails(tmp_path):
-    """A batch of three reads whose second expects fewer effective hypotheses than any belief holds: the first read is done, the
-    second is the surprise, and the third, made before the ranking, is done with its expectation not judged."""
-    ep_dir, row, _backend = _play(tmp_path, reads_first(3, expect={1: {"effective_at_most": 0.5}}), {})
+    """A batch of three reads whose second expects the set of the candidate at rank 1 before the batch on top after it: the first
+    read is done, the second is the surprise, and the third, made before the ranking, is done with its expectation not judged. The
+    premise rests on the data of the start and is asserted first: rank 1 before the batch is the healthy combination, and the
+    readings of this faulty start put a faulty set on top."""
+    ep_dir, row, _backend = _play(tmp_path, reads_first(3, expect={1: {"top_rank": 1}}), {})
     plan = decision_plans(read_json(ep_dir / "plans.json"))[0]
+    assert not plan["candidates"][0]["faults"] and plan["steps"][0]["observed"]["top_set"], (plan["candidates"][0], plan["steps"][0]["observed"])
     assert [s["status"] for s in plan["steps"]] == ["done", "surprise", "done"] and plan["surprise"]["step"] == 2
-    assert plan["steps"][2]["note"] == UNJUDGED and "eliminated nothing" in plan["surprise"]["reason"]
+    assert plan["steps"][2]["note"] == UNJUDGED and "not that of the planned rank 1" in plan["surprise"]["reason"]
 
 
 def acts_then_reads_twice(prompt):
     """Diagnose and order the top candidate's repair, wait past its close, then read twice in a row, the first read with an
-    expectation that no belief meets, without a finish, so that the verification after the batch decides."""
+    expectation of at most one effective hypothesis, without a finish, so that the verification after the batch decides."""
     steps = act_now_steps(prompt)[:-2]  # the diagnosis, the orders and the wait, without the verifying read and the finish
-    steps[-1] = {**steps[-1], "args": {"cycles": 2 * steps[-1]["args"]["cycles"]}}
+    steps[-1] = {**steps[-1], "args": {"timeout": 2 * steps[-1]["args"]["timeout"]}}
     group = groups_of(prompt)[-1]
-    steps += [{"kind": "read", "args": {"sensor_group": group, "cycles": 1}, "expect": {"effective_at_most": 0.5}, "evidence": []},
-              {"kind": "read", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []}]
+    steps += [{"tool": "read_sensors", "args": {"sensor_group": group, "cycles": 1}, "expect": {"effective_at_most": 1}, "evidence": []},
+              {"tool": "read_sensors", "args": {"sensor_group": group, "cycles": 1}, "expect": {}, "evidence": []}]
     assert len(steps) <= 6, "the plan length of the controller"
     return plan_json(steps)
 
@@ -514,12 +517,12 @@ def advice_then_reads_twice():
 
 def test_a_refuted_plan_is_the_surprise_of_the_last_read_made_before_any_expectation(tmp_path):
     """Two reads after the close of a repair whose verdict the stand-in turns inconsistent: the refuted plan is the surprise of the
-    last read made, and the first read, whose expectation would fail, is done with its expectation not judged."""
+    last read made, and the first read, which states an expectation, is done with its expectation not judged."""
     ep_dir, row, _backend = _play(tmp_path, advice_then_reads_twice(), {}, refute_first=True)
     plans = read_json(ep_dir / "plans.json")
     refuted = next(p for p in plans["plans"] if p["surprise"] and "was refuted" in p["surprise"]["reason"])
     steps = refuted["steps"]
-    assert steps[-1]["kind"] == "read" and steps[-1]["status"] == "surprise" and steps[-2]["kind"] == "read"
+    assert kind_of(steps[-1]) == "read" and steps[-1]["status"] == "surprise" and kind_of(steps[-2]) == "read"
     assert steps[-2]["status"] == "done" and steps[-2]["note"] == UNJUDGED and refuted["surprise"]["step"] == len(steps)
 
 
@@ -568,7 +571,7 @@ def test_with_the_switch_off_the_agent_is_the_agent_without_the_mechanism(tmp_pa
     plans = [(1, 0.30, ["c1"], "c", 1), (2, 0.25, ["c2"], "c", 1)]
     off = ranked_board(made_up_profile(nested_and_disjoint()), plans, named=[("e", 1)], parallel=False)
     assert exploration(off) is None and "## Schedule" not in off.render()
-    assert CausalLoopRunner(llm=None, server_paths={"hydraulic_rig": "x"}, options=CausalLoopOptions(parallel=False)).options.parallel is False
+    assert CausalLoopRunner(llm=None, server_paths={"hydraulic_rig": "x"}, options=CausalLoopOptions(parallel=False), surface=causal.rig_surface()).options.parallel is False
 
 
 class ReadFirstAfterTheVerdict(causal.InProcessServers):
@@ -613,12 +616,12 @@ def test_after_a_refuted_plan_the_agent_reads_what_the_remaining_plans_share_bef
     surprise = next(p for p in plans["plans"] if p["surprise"] and "was refuted" in p["surprise"]["reason"])
     after = next(p for p in plans["plans"] if p["index"] > surprise["index"])
     if parallel:
-        assert after["plan"]["why"] == WHY_SCHEDULE and [s["kind"] for s in after["plan"]["steps"]] == ["read"] * len(after["plan"]["steps"])
+        assert after["plan"]["why"] == WHY_SCHEDULE and [kind_of(s) for s in after["plan"]["steps"]] == ["read"] * len(after["plan"]["steps"])
         assert after["schedule"]["reads"] and after["schedule"]["remaining"]
-        later = [s["args"]["component"] for p in plans["plans"] if p["index"] > after["index"] for s in p["plan"]["steps"] if s["kind"] == "order"]
+        later = [s["args"]["component"] for p in plans["plans"] if p["index"] > after["index"] for s in p["plan"]["steps"] if kind_of(s) == "order"]
         assert later and sorted(set(later)) != refuted[0]["components"]
     else:
-        assert after["plan"]["steps"][0]["kind"] == "order" and after["schedule"] is None
+        assert kind_of(after["plan"]["steps"][0]) == "order" and after["schedule"] is None
     assert verdict["end_reason"] == "finish"
 
 
@@ -634,8 +637,8 @@ def test_a_batch_on_a_row_that_serves_recorded_cycles_makes_one_ranking_and_veri
     def plans(prompt, call):
         if call == 1:
             small, big = covering_pair(holder["planner"].prompts)
-            reads = [{"kind": "read", "args": {"sensor_group": g, "cycles": 1}, "expect": {}, "evidence": []} for g in (small, big)]
-            return plan_json(reads, mode="test_first")
+            reads = [{"tool": "read_sensors", "args": {"sensor_group": g, "cycles": 1}, "expect": {}, "evidence": []} for g in (small, big)]
+            return plan_json(reads)
         return act_now_on_assetopsbench(prompt, call)
 
     planner = holder["planner"] = ScriptedPlanner(plans)

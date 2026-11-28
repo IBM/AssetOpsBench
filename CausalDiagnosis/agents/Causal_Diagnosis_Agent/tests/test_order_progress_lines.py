@@ -244,8 +244,8 @@ def _progress_plans(ordered):
         if "Commitment: none" in prompt or any(row[4] == "open" for row in ORDER_ROW.findall(_section(prompt, "## Work orders"))):
             return visit(prompt, call)
         if "the repair is not verified yet" in prompt:
-            return plan_json([{"kind": "wait", "args": {"cycles": 1}, "expect": {}, "evidence": []}, dict(VERIFYING_READ)])
-        return plan_json([{"kind": "finish", "args": {}, "expect": {}, "evidence": []}])
+            return plan_json([{"tool": "wait_for_notification", "args": {"timeout": 1}, "expect": {}, "evidence": []}, dict(VERIFYING_READ)])
+        return plan_json([{"tool": "finish", "args": {}, "expect": {}, "evidence": []}])
     return plans
 
 

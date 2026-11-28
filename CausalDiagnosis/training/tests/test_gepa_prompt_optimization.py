@@ -107,7 +107,7 @@ def better(candidate, seed):
     return 0.8 if BETTER.strip() in candidate["texts"][g.BLOCK] else 0.2
 
 
-PLAN_TEXT = ("Differential: [{\"component\": \"pump\"}]\n\nPlan 1 (model, branch 1, mode act_now): the pump\n"
+PLAN_TEXT = ("Differential: [{\"component\": \"pump\"}]\n\nPlan 1 (model, follow 1): the pump\n"
              "  1. diagnose {\"rank\": 1} expect {\"top_rank\": 1} -> surprise\n  refused by the plan check: step 1 (diagnose) is refused\n")
 
 
@@ -283,7 +283,7 @@ def test_the_score_only_control_shows_the_reward_alone_and_every_input_and_outpu
         return [part.split("## Feedback")[0] for part in prompt.split("# Example ")[1:]]
 
     assert len(before_feedback(card)) == 2 and before_feedback(card) == before_feedback(score)
-    assert "### question\nthe question of the episode" in score and "Plan 1 (model, branch 1, mode act_now)" in score
+    assert "### question\nthe question of the episode" in score and "Plan 1 (model, follow 1)" in score
     assert "refused by the plan check: step 1 (diagnose) is refused" in score and "summary: the closing summary" in score
 
 

@@ -42,9 +42,11 @@ ALL_CONFIRMED = "Every work order has closed and every repair is verified, the l
 
 
 def call_text(kind, request):
-    """A call as the status of the board and the reasons of a step name it: the kind, then its keyword fields as the board prints
-    the arguments of a step, where it has any."""
-    return f"{kind} {request}" if request else kind
+    """A call as the status of the board and the reasons of a step name it: the tool of the step that the kind handles, then its
+    keyword fields as the board prints the arguments of a step, where it has any."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import TOOL_OF_HANDLER  # plan imports this module
+    tool = TOOL_OF_HANDLER.get(kind, kind)
+    return f"{tool} {request}" if request else tool
 
 
 def commitment_text(kind, value):
@@ -128,9 +130,9 @@ class Board:
     candidates_seen: int = 0  # the observations at which the model listed its latest candidates, after which a reading serves their tests
     noun: str = "asset"  # the noun of the asset in the texts of the board, which the surface gets from the asset's text (tools/)
     reads_take_time: bool = True  # a read plays the cycles it reads on this surface, so it takes their declared duration (tools/)
-    summary_call: bool = True  # the change summary after a wait is a tool call on this surface, and answered without one elsewhere (tools/)
+    failure_modes_each: bool = True  # one read of the failure modes with the component left empty stands for every component (the key each of its row)
     unserved: frozenset = frozenset()  # the step kinds whose tool the row does not serve (tools/, Surface.unserved_kinds)
-    state_writes: dict = field(default_factory=dict)  # step kind -> (state, value) of a write of a public state, the key sets of the general agent's table; no surface declares one
+    state_writes: dict = field(default_factory=dict)  # table tool -> (state, value) of a write of a public state, the key sets of the general agent's table; no surface declares one
     states: dict = field(default_factory=dict)  # state -> the value the board knows it to have, which a state write is held against (plan.standing)
     manual_channels: dict = field(default_factory=dict)  # component -> the indicating channels an answer of the repair manual named
     run: object = None  # the visit of the open run of orders: the last call of the environment was an accepted standard order of it
@@ -342,7 +344,7 @@ class Board:
         return Rules(lead_time=durations["lead_time"], repair_downtime=durations["repair_downtime"],
                      priority=(self.profile.get("processes") or {}).get("priority") or {}, order_price=asset_rules.order_prices(self.profile),
                      visit_charge=self.visit_charge, read_duration=self.read_duration(1), first_offset=self.first_cycle_after(0),
-                     summary_call=self.summary_call, clock_runs=self.clock_runs, wait_served="wait" not in self.unserved,
+                     clock_runs=self.clock_runs, wait_served="wait" not in self.unserved,
                      forward_read=self.forward_read)
 
     def begun_close(self, order):
@@ -401,7 +403,7 @@ class Board:
         rules, moments = self.rules(), set()
         for members in visits.values():
             moments |= visit_moments(schedule(members, rules.lead_time, rules.repair_downtime, rules.priority))
-        return wait_calls(start, end, moments, self.summary_call)
+        return wait_calls(start, end, moments)
 
     def limits_line(self):
         """The clock, the budget and the steps of the board in the words of its status, each limit the manifest leaves out named
@@ -1078,7 +1080,8 @@ class Board:
         from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema  # plan imports this module, so the rule is imported once a board renders
         rule = plan_schema.OPENING_RULE
         text = (f"# Situation board\nNo profile read yet, so the board holds nothing about the {self.noun}. {rule[0].upper()}{rule[1:]}: "
-                f"{plan_schema.OPENING_ORDER}. It lists no candidates. Plan every other step {plan_schema.NEXT_REQUEST}.")
+                f"{plan_schema.OPENING_ORDER if self.failure_modes_each else plan_schema.OPENING_ORDER_PER_COMPONENT}. It lists no candidates. "
+                f"Plan every other step {plan_schema.NEXT_REQUEST}.")
         return "\n".join(line for line in (text, self._no_progress_line(), self._notes_line()) if line)
 
     def _notes_line(self):
@@ -1123,7 +1126,8 @@ class Board:
             lines.append(no_progress)
         missing = [kind for kind in self.required_opening if kind not in self.opening_done]
         if missing:
-            lines.append("Still to read before a reading on this row, as steps of their own: " + ", ".join(missing) + ".")
+            from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import TOOL_OF_HANDLER  # plan imports this module
+            lines.append("Still to read before a reading on this row, as steps of their own: " + ", ".join(TOOL_OF_HANDLER[k] for k in missing) + ".")
         if self.notes:
             lines.append(self._notes_line())
         return "## Status\n" + "\n".join(lines)
@@ -1470,8 +1474,8 @@ class Board:
     def _render_surprises(self):
         if not self.surprises:
             return "## Surprises\nNone so far."
-        rows = [(s["plan"], s["step"], s["kind"], s["reason"]) for s in self.surprises]
-        return "## Surprises (an expectation that failed stops its plan)\n" + text_formatting.table(["plan", "step", "kind", "what happened"], rows)
+        rows = [(s["plan"], s["step"], s["tool"], s["reason"]) for s in self.surprises]
+        return "## Surprises (an expectation that failed stops its plan)\n" + text_formatting.table(["plan", "step", "tool", "what happened"], rows)
 
     def _render_recalled(self):
         """The rows a recall step brought back, on the board of the next planning turn only."""
@@ -1483,6 +1487,6 @@ class Board:
     def _render_plan(self):
         if not self.plan:
             return ""
-        rows = [(i + 1, s["kind"], s["args"], s.get("expect"), s.get("status", "pending")) for i, s in enumerate(self.plan["steps"])]
-        return (f"## Last plan (branch {self.plan.get('branch')}, mode {self.plan.get('mode')}): {self.plan.get('why', '')}\n"
-                + text_formatting.table(["step", "kind", "args", "expectation", "status"], rows))
+        rows = [(i + 1, s["tool"], s["args"], s.get("expect"), s.get("status", "pending")) for i, s in enumerate(self.plan["steps"])]
+        return (f"## Last plan (follow {self.plan.get('follow')}): {self.plan.get('why', '')}\n"
+                + text_formatting.table(["step", "tool", "args", "expectation", "status"], rows))

@@ -399,6 +399,7 @@ def test_the_tiny_asset_runs_both_servers_and_the_rule_only_agent(tiny, tiny_rec
 predictions the diagnostics server wrote, as the drivers do, and passes it."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import CausalLoopRunner
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import RigSurface
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import fit
 
     models = tmp_path / "models.json"
@@ -414,7 +415,9 @@ predictions the diagnostics server wrote, as the drivers do, and passes it."""
     launchers = {"hydraulic_rig": _launcher(tmp_path / "action_server.py", "CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main", state, data=data),
                  "causal_diagnosis": _launcher(tmp_path / "diagnostics_server.py", "CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main", released,
                                                f", models_path={str(models)!r}, left_out={tuple(episode.replay(started).initial)!r}", data=data)}
-    runner = CausalLoopRunner(llm=_SilentModel(), server_paths=launchers, options=CausalLoopOptions(rule_only=True))
+    surface = RigSurface()
+    surface.asset, surface.contract = tiny.asset_id, contract.load_contract(tiny.asset_id)  # the engine's contract, as the driver hands it over
+    runner = CausalLoopRunner(llm=_SilentModel(), server_paths=launchers, options=CausalLoopOptions(rule_only=True), surface=surface)
     result = asyncio.run(runner.run(json.loads(released.read_text(encoding="utf-8"))["task_text"]))
     assert result.error is None, result.error
     assert {call["server"] for call in result.trajectory} == {"hydraulic_rig", "causal_diagnosis"}

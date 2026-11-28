@@ -113,7 +113,7 @@ def _prompts_of_every_row():
                 for plan_length in (None, 6):
                     texts.append(system_prompt(plan_length, surface=surface, server=server, recall=recall))
     board = _synthetic_board()
-    texts += [planning_turn(board, 6, retry="r", not_run="n", stood=[(2, "extent", "reason")]), prompts.earlier_turns_turn(board, 6),
+    texts += [planning_turn(board, 6, retry="r", not_run="n", stood=[(2, "stream_extent", "reason")]), prompts.earlier_turns_turn(board, 6),
               prompts.summary_turn(board, 6), planning_turn(Board(), None)]
     return texts
 
@@ -130,12 +130,12 @@ def test_no_slot_and_no_mark_of_the_served_kinds_stays_open_in_a_rendered_prompt
 
 def test_the_served_kinds_fill_the_kinds_that_carry_evidence_and_the_commitments_that_stand():
     full = system_prompt(6)
-    assert 'A step of the kind diagnose, declare or order carries "evidence"' in full
+    assert 'A step of the tool submit_diagnosis, declare_insufficient_evidence or create_work_order carries "evidence"' in full
     assert "no diagnosis or declaration that differs from the commitment that stands;" in full
     surface = AobSurface()
     surface.unserved_kinds = lambda: frozenset({"declare"})
     without = system_prompt(6, surface=surface)
-    assert 'A step of the kind diagnose or order carries "evidence"' in without
+    assert 'A step of the tool submit_diagnosis or create_work_order carries "evidence"' in without
     assert "no diagnosis that differs from the commitment that stands;" in without and "declar" not in without.split("The controller refuses", 1)[1]
 
 
@@ -155,9 +155,9 @@ def test_every_new_reason_has_its_sentence_in_both_system_prompts():
 
 def test_the_planning_turn_names_the_steps_that_made_no_call_after_the_steps_that_did_not_run():
     board = _synthetic_board()
-    stood = [(1, "profile", "leave this step out, since a"), (3, "extent", "leave this step out, since b")]
-    both = planning_turn(board, 6, not_run="Step 4 (read) did not run, for these reasons:\n- c", stood=stood)
-    section = (f"{core_texts.STOOD_HEADING}\n- step 1 (profile): leave this step out, since a\n- step 3 (extent): leave this step out, since b\n"
+    stood = [(1, "get_asset_profile", "leave this step out, since a"), (3, "stream_extent", "leave this step out, since b")]
+    both = planning_turn(board, 6, not_run="Step 4 (read_sensors) did not run, for these reasons:\n- c", stood=stood)
+    section = (f"{core_texts.STOOD_HEADING}\n- step 1 (get_asset_profile): leave this step out, since a\n- step 3 (stream_extent): leave this step out, since b\n"
                f"{core_texts.STOOD_CLOSING}")
     assert both.endswith(section) and both.index(core_texts.NOT_RUN_HEADING) < both.index(core_texts.STOOD_HEADING)
     alone = planning_turn(board, 6, stood=stood)
@@ -294,9 +294,9 @@ class _CandidatesBeforeTheProfile(ScriptedPlanner):
         if PLANNING_HEADING in prompt and "No profile read yet" in prompt and self.before < 2:
             self.before += 1
             self.prompts.append(prompt)
-            steps = [{"kind": "fix_history"}] if self.before == 1 else [{"kind": "profile"}, {"kind": "failure_modes", "args": {"component": ""}},
-                                                                         {"kind": "fix_history"}]
-            return json.dumps({"why": "made up", "mode": "test_first", "steps": steps, "candidates": [{"levels": {"pump": 1}, "failure_mode_ids": []}]})
+            steps = [{"tool": "get_fix_history"}] if self.before == 1 else [{"tool": "get_asset_profile"}, {"tool": "get_failure_modes", "args": {"component": ""}},
+                                                                         {"tool": "get_fix_history"}]
+            return json.dumps({"why": "made up", "steps": steps, "candidates": [{"pump": 1, "cites": []}]})
         return super().generate(prompt, temperature)
 
 
@@ -314,7 +314,7 @@ def _three_reads(prompt, call, truth):
     """Three planning turns that each read one more sensor group, then the plan of bands_plans, which commits and finishes."""
     if call <= 3:
         group = ("tier1", "tier2", "tier3")[call - 1]
-        return json.dumps({"why": "read", "mode": "test_first", "steps": [{"kind": "read", "args": {"sensor_group": group, "cycles": 1}}]})
+        return json.dumps({"why": "read", "steps": [{"tool": "read_sensors", "args": {"sensor_group": group, "cycles": 1}}]})
     return bands_plans()(prompt, call, truth)
 
 

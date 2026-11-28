@@ -512,7 +512,7 @@ def test_the_parallel_table_counts_the_advised_batches_the_model_kept_and_the_sh
              3: [("model", None, batch), ("model_repaired", seven, seven[:6])]}
     for s, records in plans.items():
         written = [{"source": source, "schedule": None if advised is None else {"reads": [{"sensor_group": g, "cycles": c} for g, c in advised]},
-                    "plan": {"steps": [*({"kind": "read", "args": {"sensor_group": g, "cycles": c}} for g, c in steps), {"kind": "submit_diagnosis", "args": {}}]}}
+                    "plan": {"steps": [*({"tool": "read_sensors", "args": {"sensor_group": g, "cycles": c}} for g, c in steps), {"tool": "submit_diagnosis", "args": {}}]}}
                    for source, advised, steps in records]
         (folders[on] / f"seed{s:06d}" / "plans.json").write_text(json.dumps({"plans": written}), encoding="utf-8")
     rows = {(row["agent"], row["switch"]): row for row in aggregate.table_parallel(aggregate.add_derived_fields(aggregate.load_episodes(runs)), CTX)}

@@ -61,8 +61,8 @@ FROZEN = {
         "PlanError": None, "OWN_STEPS": None,
     },
     f"{NEXT}.plan.reply_parser": {
-        "last_json_object": ("text",), "parse_usable_plan": ("text", "table", "forms", "plan_length"),
-        "parse_candidates": ("raw", "table"), "parse_differential": ("text",),
+        "last_json_object": ("text",), "parse_usable_plan": ("text", "table", "forms", "plan_length", "facts"),
+        "parse_candidates": ("raw", "table", "facts"), "parse_differential": ("text",),
     },
     f"{NEXT}.plan.readers": {
         "read_name": ("value", "names", "name"), "read_count": ("value", "minimum", "name"),

@@ -4,7 +4,7 @@ planning and summary (CausalDiagnosis/docs/experiments.md, section The driver, a
 One system prompt serves every guidance level and every model, since the design (preet2026simplicity, reddy2026hidden)
 fixes one interface and one parser, and the prompt without the diagnostics server shares its role, its opening and the loop
 of the controller and differs where the server's ranking, advice and predictions are missing. The system prompt
-states the role, the step kinds with their arguments and expectations, the opening the model plans, the plan
+states the role, the tools with their arguments and expectations, the opening the model plans, the plan
 schema, the rule that a step whose call records evidence cites evidence identifiers and every claim names a failure mode or a
 timeline fact, and what the controller refuses whatever the model writes. The sentences that the general agent prints as well
 come from the shared file agents/utils/core_texts.py, with the words of this agent in their slots. The evidence guard and the cost rule
@@ -19,7 +19,7 @@ import re
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import (confirmation_text, durations_of, fmt, n_cycles, order_prices, read_prices,
                                                                           scored_combination_text, table)
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import ARMS
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import COMMIT_KINDS, EVIDENCE_KINDS, LARGEST_INTEGER
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import COMMIT_KINDS, EVIDENCE_KINDS, LARGEST_INTEGER, TOOL_OF_HANDLER
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS
 from CausalDiagnosis.agents.utils import core_texts
 from CausalDiagnosis.agents.utils.core_texts import NOT_RUN_CLOSING, NOT_RUN_HEADING, OBJECTIVE, STOOD_CLOSING, STOOD_HEADING, STOOD_LINE
@@ -29,7 +29,7 @@ PLAN_LENGTH_MARK = "<PLAN_LENGTH>"
 DIAGNOSE_TOP_RANK_MARK = "<DIAGNOSE_TOP_RANK>"
 ADVICE_RULES_MARK = "<ADVICE_RULES>"  # what the advice names under the read choice and the repair choice of the run
 ARM_MARK = "<ARM>"  # inside READ_ARM_RULE, the read of the arm
-OBS_FORM_MARK, TOOLS_MARK, CHANGES_MARK = "<OBS_FORM>", "<TOOLS>", "<CHANGES>"  # what the surface the agent runs on fills in (tools/)
+OBS_FORM_MARK, TOOLS_MARK, MODES_ARG_MARK = "<OBS_FORM>", "<TOOLS>", "<MODES_ARG>"  # what the surface the agent runs on fills in (tools/)
 NOUN_MARK, EXAMPLE_TAG_MARK = "<NOUN>", "<EXAMPLE_TAG>"  # the noun of the asset and an example channel tag, from the surface
 STATISTIC_MARK = "<STATISTIC>"  # the plain statistic of the served values, from the surface
 # the kinds of the row whose call records evidence and the commitments it serves, from the surface (system_prompt)
@@ -52,12 +52,12 @@ PARALLEL_MARK = "<PARALLEL>"  # at the end of the read line: the batch of read s
 COUNTED_STEPS = 'with at least one and at most <PLAN_LENGTH> entries under steps, finish included, and candidates best first; a longer plan is refused and you are asked again.'
 PAID_STEPS = ("with at least one entry under steps and as many as the budget, the horizon and the step cap pay, finish included, and "
               "candidates best first; a plan they cannot pay is refused and you are asked again.")
-# the largest number of cycles, rank and branch that the parser reads (reply_parser._count), in both system prompts after the size of a plan
-INTEGERS = f"Every number of cycles, rank and branch is an integer of at most {LARGEST_INTEGER}."
+# the largest count of cycles, timeout, rank and follow that the reader reads (readers.read_count), in both system prompts after the size of a plan
+INTEGERS = f"Every count of cycles, every timeout, rank and follow is an integer of at most {LARGEST_INTEGER}."
 
-# the words of this agent in the slots of the shared texts: a step names its call by its kind, the check judges the branch, the
-# mode and the candidates of a plan as a whole, the rows set the budget, the horizon and the step cap, and profile reads the facts
-STEP_KEY, PLAN_HEAD, LIMITS, STEP_LIMIT, FACTS_STEP = "kind", "branch, mode or candidates", "the budget, the horizon or the step cap", "step cap", "profile"
+# the words of this agent in the slots of the shared texts: a step names the tool it calls, the check judges the followed rank and
+# the candidates of a plan as a whole, the rows set the budget, the horizon and the step cap, and get_asset_profile reads the facts
+STEP_KEY, PLAN_HEAD, LIMITS, STEP_LIMIT, FACTS_STEP = "tool", "follow or candidates", "the budget, the horizon or the step cap", "step cap", "get_asset_profile"
 # the clauses of {parts} of the shared BOARD, in the order of the plan page, every one of which this agent's board holds
 BOARD_PARTS = ("what holds for the whole episode, which is the public facts once {facts_tool} is answered and what the knowledge tools returned",
                "your summary of earlier turns, when one was written", "the observations with their identifiers", "your candidates",
@@ -80,14 +80,18 @@ EXPECTATIONS = core_texts.EXPECTATIONS.format(short_noun=NOUN_MARK, step_key=STE
 EVIDENCE = core_texts.EVIDENCE.format(carried=" " + core_texts.EVIDENCE_CARRIED.format(evidence_steps=EVIDENCE_STEPS_MARK))
 READ_STANDS = core_texts.READ_STANDS.format(step_key=STEP_KEY, **KIND_WORDS)
 RULES_HEAD = core_texts.RULES_HEAD.format(short_noun=NOUN_MARK)
-OPENING_STEPS = """Step kinds. Three kinds read the opening, each free. profile, no args, reads the asset profile and comes first, since the board holds nothing about the asset before it. failure_modes, args {"component": <a component, or "" for every component>}, reads the failure modes the asset serves. fix_history, no args, reads the repairs recorded before the episode. Five kinds act on the <NOUN>: read, diagnose, declare, order and wait. A sixth, finish, ends the episode, and a seventh, recall, brings collapsed readings back to the board."""
-# the recall step in the step kinds, its line and its refusal, which the switch recall off takes out (without_recall)
-RECALL_CLAUSE = ", and a seventh, recall, brings collapsed readings back to the board"
+OPENING_STEPS = """The tools. Three tools read the opening, each free. get_asset_profile, no args, reads the asset profile and comes first, since the board holds nothing about the asset before it. get_failure_modes, args {"component": <MODES_ARG>}, reads the failure modes the asset serves. get_fix_history, no args, reads the repairs recorded before the episode. Five tools act on the <NOUN>: read_sensors, submit_diagnosis, declare_insufficient_evidence, create_work_order and wait_for_notification. summarize_changes_since lists what changed since a cycle, finish ends the episode, and one more step, recall, calls no tool and brings collapsed readings back to the board."""
+# the recall step in the tools, its line and its refusal, which the switch recall off takes out (without_recall)
+RECALL_CLAUSE = ", and one more step, recall, calls no tool and brings collapsed readings back to the board"
 RECALL_REFUSAL = " no recall of observations the board did not collapse;"
-RECALL_LINE = ('- recall: args {"sensor_group": <a group>, "observations": [<first>, <last>]}; no expectation. It calls no tool and costs '
-               "nothing: the controller puts the full rows of that group's observations first to last, which the board collapsed into a "
-               "summary row, back on the next board, once. A plan of recalls alone makes no call and still takes one step.")
-FINISH_STEP = "- finish: no args and no expectation; it is the last step of the plan. The controller writes the closing summary and ends the episode.\n" + RECALL_LINE
+RECALL_LINE = ('- recall: args {"observations": [<first>, <last>], "series": <a group>}; no expectation. It calls no tool and costs '
+               "nothing: the controller puts the full rows of the observations first to last, which the board collapsed into a "
+               "summary row, back on the next board, once; name a group under series to bring back its rows alone. A plan of recalls alone "
+               "makes no call and still takes one step.")
+# the line of the change summary, which a row that does not serve the tool leaves out (without_kinds)
+CHANGES_LINE = ('- summarize_changes_since: args {"cycle": <a cycle>}; no expectation. It lists the alarms and the work orders closed since '
+                "that cycle; the notifications of every answer bring them to the board as well, so plan it only to see them again in one list.")
+FINISH_STEP = CHANGES_LINE + "\n- finish: no args and no expectation; it is the last step of the plan. The controller writes the closing summary and ends the episode.\n" + RECALL_LINE
 LOOP = (core_texts.LOOP.format(plan_head=PLAN_HEAD, limits=LIMITS, short_noun=NOUN_MARK) + " " + core_texts.LOOP_STANDING + " "
         + LOOP_TAIL.format(step_limit=STEP_LIMIT))
 
@@ -96,11 +100,11 @@ SYSTEM_PROMPT = ROLE + " " + ROW_RULES + """
 """ + BOARD + """ Before the profile is read it holds nothing about the <NOUN> and names the reads of the opening. Evidence rows carry the identifiers <OBS_FORM>; the public normal range of every channel <STATISTIC> stands once in the legend above the evidence rows, a value outside it ends in low or high, and rows a ranking has absorbed collapse to one summary row per sensor group with the identifiers outside their normal range. The fix history lists the repairs recorded before the episode. The failure modes table lists the failure modes the asset serves with their identifiers fmea/<source>/<code>, and their level, severity, recommended action and indicating channels where this row gives them. Channels outside their normal range shows, for every sensor group read, its latest cycle with the channel <STATISTIC>s outside their normal ranges, below or above. The ranking lists the candidate combinations now with their failure mode codes and posterior mass, the effective number of hypotheses of the belief, and the decision fields of the rule: read_first, the separating test with its price and expected loss, the expected loss of acting now. The advice of the CausalDiagnosis MCP gives, per sensor group, the information gain of one cycle of it and that gain per unit cost, which ranks the reads, with the expected number of hypotheses the cycle eliminates beside them, the server's read batch, the reads best first by gain per unit cost whose choice no outcome can change, and its lines of advice: the reads to take while the ranking says read first, the repair plan to act on and, after a refuted plan, the other plan. It is advice: you decide every read, diagnosis and order, and the controller makes only those your plan names. A troubleshooting plan table, when present, walks each candidate forward: its confirm test (the sensor group that separates it best, with the expected mass of the candidate if it is true and if it is false), its repair plan (one work order per faulty component, created one after another as one technician visit with one visit charge, and the one prediction identifier that every order of the plan cites, the state after all of its replacements), the cycles to a restored <NOUN>, the predicted recovery if acted, the expected loss if acted now and if tested first, and the cost to a restored <NOUN> both ways. Refuted repair plans list the component sets whose verification failed, and the advice keeps the last of them out until a later ranking names it first. Your candidates lists the combinations of your latest plan that listed them, in your order, with the ranks after the ranked candidates. The timeline lists alarms (alarm/<t>/<channel>) and closed work orders (wo/<id>).
 
 """ + OPENING_STEPS + """
-- read: args {"sensor_group": <group>, "cycles": <n, at least 1>}; expect {"top_rank": <rank in the current ranking>, "top_mass_at_least": <mass>}. After the reading, the faulty set of the candidate at that rank should be the set on top of the new ranking, with at least that mass summed over every combination of the set. """ + READ_STANDS + """<PARALLEL>
-- diagnose: args {"rank": <rank>}; expect {"top_rank": <DIAGNOSE_TOP_RANK>}. The controller submits the current combination of that candidate, scored at the cycle of the write, with the evidence you cite and the evidence the ranking names for it. A rank of your candidates submits that combination, the components it leaves out at their healthy level, with the evidence you cite and the channel <STATISTIC>s outside their normal ranges.
-- declare: args {"sensor_group": <group>, "cycles": <n, at least 1>}; no expectation. The advice names the separating test of the ranking or the confirm test of the branch you follow. It must follow a reading, which the controller cites with the evidence you cite and the evidence the ranking names, since a declaration that cites none is scored as a failure.
-- order: args {"component": <one component>, "prediction_id": <a prediction identifier from the branch table or the prediction list, or "estimate" to have the controller call estimate_intervention_effect for replace:<component> first>}; expect {"prediction_id": <the same>, "recovery_at_least": <probability>}. The controller places the order after a diagnosis or a declaration only, and an identifier the board does not know gets an estimate first. One component per order step: a step that joins several names is split into one order per component, which count against the step limit.
-- wait: args {"cycles": <n, at least 1; 0 is read as 1>}; expect {"no_new_alarm": true}. The controller waits event by event (wait_for_notification with the cycles as the timeout, so the first notification ends each wait) and records every notification<CHANGES>. Once the last order citing a prediction has closed, plan a read, best of a group whose channels indicate the repaired components: on the first reading at or after the close the controller verifies that prediction with verify_outcome. A plan whose verification finds the reading inconsistent with its prediction is refuted: the controller records its component set and marks it on the board, and the advice names the cheapest other previewed branch. A consistent verified verdict stands whatever the ranking after that reading shows. The verdict also says whether the belief after that reading confirms the prediction, and names the belief's most probable combination with its mass when it does not; after a later reading the controller asks again, and the latest verdict counts. The status says that a finish step ends the episode only once the latest repair is confirmed, and a finish is never held back for it.
+- read_sensors: args {"sensor_group": <group>, "cycles": <n, at least 1>}; expect {"top_rank": <rank in the current ranking>, "top_mass_at_least": <mass>}. After the reading, the faulty set of the candidate at that rank should be the set on top of the new ranking, with at least that mass summed over every combination of the set. """ + READ_STANDS + """<PARALLEL>
+- submit_diagnosis: args {"candidate": <rank>}; expect {"top_rank": <DIAGNOSE_TOP_RANK>}. The controller submits the current combination of that candidate, scored at the cycle of the write, with the evidence you cite and the evidence the ranking names for it. A rank of your candidates submits that combination, the components it leaves out at their healthy level, with the evidence you cite and the channel <STATISTIC>s outside their normal ranges. You may instead write the level of each faulty component under args, {"<component>": <level>, ...}, the others staying at their healthy level, which submits that combination; a step that writes neither follows the candidate of rank 1.
+- declare_insufficient_evidence: args {"sensor_group": <group>, "cycles": <n, at least 1>}; no expectation. The advice names the separating test of the ranking or the confirm test of the branch you follow. It must follow a reading, which the controller cites with the evidence you cite and the evidence the ranking names, since a declaration that cites none is scored as a failure.
+- create_work_order: args {"component": <one component>}; expect {"recovery_at_least": <probability>}. The controller places the order after a diagnosis or a declaration only, and writes its prediction itself: the one prediction identifier that the repair plan of the branch you follow cites, where your orders, with those that already cite it, name every component of that repair plan, or else an estimate it asks estimate_intervention_effect for replace:<component> first. One component per order step: a step that joins several names is split into one order per component, which count against the step limit.
+- wait_for_notification: args {"timeout": <n cycles, at least 1; 0 is read as 1>}; expect {"no_event": ["alarm"]}. The controller waits event by event (the first notification ends each wait) and records every notification, the closes and the alarms among them. Once the last order citing a prediction has closed, plan a read, best of a group whose channels indicate the repaired components: on the first reading at or after the close the controller verifies that prediction with verify_outcome. A plan whose verification finds the reading inconsistent with its prediction is refuted: the controller records its component set and marks it on the board, and the advice names the cheapest other previewed branch. A consistent verified verdict stands whatever the ranking after that reading shows. The verdict also says whether the belief after that reading confirms the prediction, and names the belief's most probable combination with its mass when it does not; after a later reading the controller asks again, and the latest verdict counts. The status says that a finish step ends the episode only once the latest repair is confirmed, and a finish is never held back for it.
 """ + FINISH_STEP + """
 
 """ + EXPECTATIONS + """
@@ -108,21 +112,21 @@ SYSTEM_PROMPT = ROLE + " " + ROW_RULES + """
 """ + EVIDENCE + " " + EVIDENCE_RANKED + """<TOOLS>
 
 The plan. Return
-{"why": "<one line>", "branch": <rank of the candidate you follow>, "mode": "test_first" | "act_now" | "repair_as_test" | "declare", "candidates": [{"levels": {"<component>": <level>, ...}, "failure_mode_ids": ["fmea/<source>/<code>", ...]}, ...], "steps": [{"kind": ..., "args": {...}, "expect": {...}}, ...]}
-with at least one and at most <PLAN_LENGTH> entries under steps, finish included, and candidates best first; a longer plan is refused and you are asked again. """ + INTEGERS + """ candidates is optional and lists combinations of your own: a candidate names the faulty components at levels of the profile, every other component staying at its healthy level, and your candidates take the ranks after the ranked candidates, in your order, so that a diagnosis may name one of them. A plan made before the profile is read lists no candidates, since a candidate names levels of the profile, and the controller keeps none that such a plan lists. test_first reads the confirm test or the separating test and commits when the expected mass arrives; act_now diagnoses and orders the branch's repair plan, then waits to the close and reads so that the controller verifies; repair_as_test orders the cheapest repair of a high mass branch when the confirm test is unaffordable or slower than the downtime it would save; declare names the separating test when no branch can be separated within the budget. The why line names the failure mode identifiers or the timeline facts that moved you beyond the numbers, and says whether the faulty set of the branch reads as the cause or as a symptom of what the evidence shows. You never write a probability of your own: masses, intervals and recoveries come from the board.
+{"why": "<one line>", "follow": <rank of the candidate you follow, or null>, "candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...], "steps": [{"tool": ..., "args": {...}, "expect": {...}}, ...]}
+with at least one and at most <PLAN_LENGTH> entries under steps, finish included, and candidates best first; a longer plan is refused and you are asked again. """ + INTEGERS + """ candidates is optional and lists combinations of your own: a candidate names the faulty components at levels of the profile, every other component staying at its healthy level, and your candidates take the ranks after the ranked candidates, in your order, so that a diagnosis may name one of them. A plan made before the profile is read lists no candidates, since a candidate names levels of the profile, and the controller keeps none that such a plan lists. A plan may read the confirm test or the separating test and commit when the expected mass arrives; diagnose and order the branch's repair plan, then wait to the close and read so that the controller verifies; order the cheapest repair of a high mass branch as a test when the confirm test is unaffordable or slower than the downtime it would save; or declare with the separating test when no branch can be separated within the budget. The why line names the failure mode identifiers or the timeline facts that moved you beyond the numbers, and says whether the faulty set of the branch reads as the cause or as a symptom of what the evidence shows. You never write a probability of your own: masses, intervals and recoveries come from the board.
 
-""" + RULES_HEAD + """ before the profile is read, a step that is neither a read of the opening nor a finish, or a failure_modes step before the profile step; no step that names a component or a sensor group that the profile does not hold, and no step or branch with a rank outside the candidates shown; no candidate of yours with a component or a level that the profile does not hold; no step of a kind this row does not serve or does not need, and no reading before the steps this row needs first; """ + RULE_SECOND_COMMITMENT.format(commitments=COMMITMENTS_MARK) + """ no work order on a component with an open order; no work order without a prior diagnosis or declaration; no declaration before a reading it can cite; no wait where no clock runs; no recall of observations the board did not collapse; no finish before the close of every work order and the reading that verifies the last order, unless the budget, the horizon or the step cap leaves no room for it; no plan that the budget, the horizon or the step cap cannot pay. Before a diagnosis or a declaration it ranks again on the current evidence. The advice asks you to read the advised reads, the separating test or the followed branch's confirm test before a diagnosis while the ranking says read first and such a read fits.<ADVICE_RULES> """ + LOOP
+""" + RULES_HEAD + """ before the profile is read, a step that is neither a read of the opening nor a finish, or a get_failure_modes step before the get_asset_profile step; no step that names a component or a sensor group that the profile does not hold, and no step or follow with a rank outside the candidates shown; no candidate of yours with a component or a level that the profile does not hold; no step of a tool this row does not serve or does not need, and no reading before the steps this row needs first; """ + RULE_SECOND_COMMITMENT.format(commitments=COMMITMENTS_MARK) + """ no work order on a component with an open order; no work order without a prior diagnosis or declaration; no declaration before a reading it can cite; no wait_for_notification where no clock runs; no recall of observations the board did not collapse; no finish before the close of every work order and the reading that verifies the last order, unless the budget, the horizon or the step cap leaves no room for it; no plan that the budget, the horizon or the step cap cannot pay. Before a diagnosis or a declaration it ranks again on the current evidence. The advice asks you to read the advised reads, the separating test or the followed branch's confirm test before a diagnosis while the ranking says read first and such a read fits.<ADVICE_RULES> """ + LOOP
 
 SYSTEM_PROMPT_WITHOUT_SERVER = ROLE + " " + ROW_RULES + """
 
 """ + BOARD + """ Before the profile is read it holds nothing about the <NOUN> and names the reads of the opening. Evidence rows carry the identifiers <OBS_FORM>; the public normal range of every channel <STATISTIC> stands once in the legend above the evidence rows, a value outside it ends in low or high, and rows you have planned on collapse to one summary row per sensor group with the identifiers outside their normal range. A normal range spans the smallest to the largest <STATISTIC> of the channel over the stable recordings of the healthy <NOUN>, so a healthy <NOUN> shows no channel <STATISTIC> outside its normal range, while a fault usually shows at least one. The fix history lists the repairs recorded before the episode. The CausalDiagnosis MCP does not run on this row, so no ranking, advice or prediction exists: you form the candidates yourself. The failure modes table lists the failure modes the asset serves with their identifiers fmea/<source>/<code>, and their level, severity, recommended action and indicating channels where this row gives them. Channels outside their normal range shows, for every sensor group read, its latest cycle with the channel <STATISTIC>s outside their normal ranges, below or above. Your candidates lists the combinations of your latest plan that listed them, in your order. Refuted repair plans list the component sets whose verification on the normal ranges failed. The timeline lists alarms (alarm/<t>/<channel>) and closed work orders (wo/<id>).
 
 """ + OPENING_STEPS + """
-- read: args {"sensor_group": <group>, "cycles": <n, at least 1>}; expect {"outside": [<the channel <STATISTIC>s your followed candidate pushes outside their normal ranges, each by its field name or its tag<EXAMPLE_TAG>>]}. After the reading, a listed channel that the reading served within its normal range is a surprise. """ + READ_STANDS + """<PARALLEL>
-- diagnose: args {"rank": <rank in your candidates>}; no expectation. The controller submits the full combination of that candidate, the components it leaves out at their healthy level, with the evidence you cite and the channel <STATISTIC>s outside their normal ranges.
-- declare: args {"sensor_group": <the group you would read next to separate your candidates>, "cycles": <n, at least 1>}; no expectation. It must follow a reading, which the controller cites, since a declaration that cites none is scored as a failure.
-- order: args {"component": <one component>}; no expectation, since no prediction exists on this row. The controller places the order after a diagnosis or a declaration only. One component per order step: a step that joins several names is split into one order per component, which count against the step limit.
-- wait: args {"cycles": <n, at least 1; 0 is read as 1>}; expect {"no_new_alarm": true}. The controller waits event by event (wait_for_notification with the cycles as the timeout, so the first notification ends each wait) and records every notification<CHANGES>. The orders of one plan form one repair plan: once its last order has closed and no other order of yours is open, plan a read, and on the first reading at or after the close the controller verifies the repair plan on the normal ranges, which judge the whole <NOUN>. It is refuted when any channel <STATISTIC> of that reading lies outside its normal range: the controller records its component set and marks it on the board, and you repair another candidate.
+- read_sensors: args {"sensor_group": <group>, "cycles": <n, at least 1>}; expect {"outside": [<the channel <STATISTIC>s your followed candidate pushes outside their normal ranges, each by its field name or its tag<EXAMPLE_TAG>>]}. After the reading, a listed channel that the reading served within its normal range is a surprise. """ + READ_STANDS + """<PARALLEL>
+- submit_diagnosis: args {"candidate": <rank in your candidates>}; no expectation. The controller submits the full combination of that candidate, the components it leaves out at their healthy level, with the evidence you cite and the channel <STATISTIC>s outside their normal ranges. You may instead write the level of each faulty component under args, {"<component>": <level>, ...}, the others staying at their healthy level, which submits that combination; a step that writes neither follows the candidate of rank 1.
+- declare_insufficient_evidence: args {"sensor_group": <the group you would read next to separate your candidates>, "cycles": <n, at least 1>}; no expectation. It must follow a reading, which the controller cites, since a declaration that cites none is scored as a failure.
+- create_work_order: args {"component": <one component>}; no expectation, since no prediction exists on this row. The controller places the order after a diagnosis or a declaration only. One component per order step: a step that joins several names is split into one order per component, which count against the step limit.
+- wait_for_notification: args {"timeout": <n cycles, at least 1; 0 is read as 1>}; expect {"no_event": ["alarm"]}. The controller waits event by event (the first notification ends each wait) and records every notification, the closes and the alarms among them. The orders of one plan form one repair plan: once its last order has closed and no other order of yours is open, plan a read, and on the first reading at or after the close the controller verifies the repair plan on the normal ranges, which judge the whole <NOUN>. It is refuted when any channel <STATISTIC> of that reading lies outside its normal range: the controller records its component set and marks it on the board, and you repair another candidate.
 """ + FINISH_STEP + """
 
 """ + EXPECTATIONS + """
@@ -130,10 +134,10 @@ SYSTEM_PROMPT_WITHOUT_SERVER = ROLE + " " + ROW_RULES + """
 """ + EVIDENCE + """<TOOLS>
 
 The plan. Return
-{"why": "<one line>", "branch": <rank of the candidate you follow in your candidates>, "mode": "test_first" | "act_now" | "repair_as_test" | "declare", "candidates": [{"levels": {"<component>": <level>, ...}, "failure_mode_ids": ["fmea/<source>/<code>", ...]}, ...], "steps": [{"kind": ..., "args": {...}, "expect": {...}}, ...]}
-with at least one and at most <PLAN_LENGTH> entries under steps, finish included, and candidates best first; a longer plan is refused and you are asked again. """ + INTEGERS + """ A candidate names the faulty components at levels of the profile, every other component staying at its healthy level, and a candidate with no faulty component states a healthy unit. A plan made before the profile is read lists no candidates, since a candidate names levels of the profile, and the controller keeps none that such a plan lists. candidates is needed before your first diagnosis and may be left out later, when the board keeps your last list. test_first reads to separate your candidates and commits when the readings support one; act_now diagnoses and orders the faulty components of the candidate you follow, then waits to the close and reads so that the controller verifies; repair_as_test orders the cheapest repair of a likely candidate when no affordable reading separates it; declare names a sensor group when no reading you can afford would separate your candidates. The why line names the failure mode identifiers or the readings that moved you. You never write a probability, since no mass exists on this row.
+{"why": "<one line>", "follow": <rank of the candidate you follow in your candidates, or null>, "candidates": [{"<component>": <level>, ..., "cites": ["fmea/<source>/<code>", ...]}, ...], "steps": [{"tool": ..., "args": {...}, "expect": {...}}, ...]}
+with at least one and at most <PLAN_LENGTH> entries under steps, finish included, and candidates best first; a longer plan is refused and you are asked again. """ + INTEGERS + """ A candidate names the faulty components at levels of the profile, every other component staying at its healthy level, and a candidate with no faulty component states a healthy unit. A plan made before the profile is read lists no candidates, since a candidate names levels of the profile, and the controller keeps none that such a plan lists. candidates is needed before your first diagnosis and may be left out later, when the board keeps your last list. A plan may read to separate your candidates and commit when the readings support one; diagnose and order the faulty components of the candidate you follow, then wait to the close and read so that the controller verifies; order the cheapest repair of a likely candidate as a test when no affordable reading separates it; or declare with a sensor group when no reading you can afford would separate your candidates. The why line names the failure mode identifiers or the readings that moved you. You never write a probability, since no mass exists on this row.
 
-""" + RULES_HEAD + """ before the profile is read, a step that is neither a read of the opening nor a finish, or a failure_modes step before the profile step; no step that names a component or a sensor group that the profile does not hold, and no step or branch with a rank outside your candidates; no candidate of yours with a component or a level that the profile does not hold; no step of a kind this row does not serve or does not need, and no reading before the steps this row needs first; no diagnosis without your candidates; """ + RULE_SECOND_COMMITMENT.format(commitments=COMMITMENTS_MARK) + """ no work order on a component with an open order; no work order without a prior diagnosis or declaration; no declaration before a reading it can cite; no wait where no clock runs; no recall of observations the board did not collapse; no finish before the close of every work order and the reading that verifies the last repair plan, unless the budget, the horizon or the step cap leaves no room for it; no plan that the budget, the horizon or the step cap cannot pay. """ + LOOP
+""" + RULES_HEAD + """ before the profile is read, a step that is neither a read of the opening nor a finish, or a get_failure_modes step before the get_asset_profile step; no step that names a component or a sensor group that the profile does not hold, and no step or follow with a rank outside your candidates; no candidate of yours with a component or a level that the profile does not hold; no step of a tool this row does not serve or does not need, and no reading before the steps this row needs first; no diagnosis without your candidates; """ + RULE_SECOND_COMMITMENT.format(commitments=COMMITMENTS_MARK) + """ no work order on a component with an open order; no work order without a prior diagnosis or declaration; no declaration before a reading it can cite; no wait_for_notification where no clock runs; no recall of observations the board did not collapse; no finish before the close of every work order and the reading that verifies the last repair plan, unless the budget, the horizon or the step cap leaves no room for it; no plan that the budget, the horizon or the step cap cannot pay. """ + LOOP
 
 
 # what the advice names (plan.follows_advice): the step the server advises, and under an arm of Ag7 the arm's own read; the board
@@ -161,34 +165,33 @@ WITHOUT_KIND = {
         ("Exactly one diagnosis or one declaration of insufficient evidence is allowed per episode, a work order needs a prior diagnosis or declaration,",
          "Exactly one diagnosis is allowed per episode, a work order needs a prior diagnosis,"),
         ("after a diagnosis or a declaration only", "after a diagnosis only"),
-        (' | "declare"', ""),
-        ("; declare names the separating test when no branch can be separated within the budget.", "."),
-        ("; declare names a sensor group when no reading you can afford would separate your candidates.", "."),
+        ("; or declare with the separating test when no branch can be separated within the budget.", "."),
+        ("; or declare with a sensor group when no reading you can afford would separate your candidates.", "."),
         ("no work order without a prior diagnosis or declaration; no declaration before a reading it can cite;", "no work order without a prior diagnosis;"),
         ("Before a diagnosis or a declaration it ranks again", "Before a diagnosis it ranks again"),
     ),
     "wait": (
-        ("then waits to the close and reads so that", "then reads after the close so that"),
-        ("; no wait where no clock runs;", ";"),
+        ("then wait to the close and read so that", "then read after the close so that"),
+        ("; no wait_for_notification where no clock runs;", ";"),
     ),
 }
-ACTING_KINDS = ("read", "diagnose", "declare", "order", "wait")  # the kinds that act on the asset, in the order the prompts name them
-ACTING_SENTENCE = "Five kinds act on the <NOUN>: read, diagnose, declare, order and wait."
+ACTING_KINDS = ("read", "diagnose", "declare", "order", "wait")  # the handlers of the tools that act on the asset, in the order the prompts name them
+ACTING_SENTENCE = "Five tools act on the <NOUN>: read_sensors, submit_diagnosis, declare_insufficient_evidence, create_work_order and wait_for_notification."
 COUNT_WORDS = ("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve")  # a larger count is printed in digits, so no count of kinds fails
 # the head of the wait line, which a row without a wait drops, keeping the sentences on the verifying read that follow it
-WAIT_HEAD = re.compile(r"^- wait: .*?records every notification<CHANGES>\. ", re.MULTILINE)
+WAIT_HEAD = re.compile(r"^- wait_for_notification: .*?the closes and the alarms among them\. ", re.MULTILINE)
 
 
 def acting_sentence(unserved):
-    """The sentence of the kinds that act on the asset, naming only those the row serves."""
-    kinds = [k for k in ACTING_KINDS if k not in unserved]
-    n = len(kinds)
+    """The sentence of the tools that act on the asset, naming only those the row serves."""
+    tools = [TOOL_OF_HANDLER[k] for k in ACTING_KINDS if k not in unserved]
+    n = len(tools)
     if not n:
-        return "No kind acts on the <NOUN>."
+        return "No tool acts on the <NOUN>."
     count = COUNT_WORDS[n] if n < len(COUNT_WORDS) else str(n)
     if n == 1:
-        return f"{count} kind acts on the <NOUN>: {kinds[0]}."
-    return f"{count} kinds act on the <NOUN>: {', '.join(kinds[:-1])} and {kinds[-1]}."
+        return f"{count} tool acts on the <NOUN>: {tools[0]}."
+    return f"{count} tools act on the <NOUN>: {', '.join(tools[:-1])} and {tools[-1]}."
 
 
 def _either(words):
@@ -204,7 +207,9 @@ def without_kinds(text, unserved):
     text = text.replace(ACTING_SENTENCE, acting_sentence(unserved))
     if "wait" in unserved:
         text = WAIT_HEAD.sub("", text)
-    text = "\n".join(line for line in text.split("\n") if not any(line.startswith(f"- {kind}:") for kind in unserved))
+    if "changes" in unserved:
+        text = text.replace(" summarize_changes_since lists what changed since a cycle,", "")
+    text = "\n".join(line for line in text.split("\n") if not any(line.startswith(f"- {TOOL_OF_HANDLER[kind]}:") for kind in unserved))
     for kind in sorted(unserved):
         for old, new in WITHOUT_KIND.get(kind, ()):
             text = text.replace(old, new)
@@ -219,7 +224,7 @@ def advice_rules(reads="gain"):
 
 
 def without_recall(text):
-    """A prompt without the recall step: its clause in the step kinds, its step line and its refusal (the switch recall off)."""
+    """A prompt without the recall step: its clause in the tools, its step line and its refusal (the switch recall off)."""
     return text.replace(RECALL_CLAUSE, "").replace("\n" + RECALL_LINE, "").replace(RECALL_REFUSAL, "")
 
 
@@ -234,14 +239,14 @@ def system_prompt(plan_length, surface=None, server=True, reads="gain", parallel
         .replace(ADVICE_RULES_MARK, advice_rules(reads)))
     tag = f" such as {surface.example_tag}" if surface.example_tag else ""
     unserved = surface.unserved_kinds()
-    text = (without_kinds(text, unserved).replace(EVIDENCE_STEPS_MARK, f"the {STEP_KEY} " + _either([k for k in EVIDENCE_KINDS if k not in unserved]))
+    text = (without_kinds(text, unserved).replace(EVIDENCE_STEPS_MARK, f"the {STEP_KEY} " + _either([TOOL_OF_HANDLER[k] for k in EVIDENCE_KINDS if k not in unserved]))
             .replace(COMMITMENTS_MARK, _either([COMMITMENT_NOUNS[k] for k in COMMIT_KINDS if k not in unserved])))
     if not recall:
         text = without_recall(text)
     if plan_length is None:
         text = text.replace(COUNTED_STEPS, PAID_STEPS)
     return (text.replace(PLAN_LENGTH_MARK, str(plan_length)).replace(OBS_FORM_MARK, surface.evidence_form)
-            .replace(CHANGES_MARK, surface.prompt_changes).replace(TOOLS_MARK, surface.prompt_tools)
+            .replace(MODES_ARG_MARK, surface.failure_modes_arg).replace(TOOLS_MARK, surface.prompt_tools)
             .replace(PARALLEL_MARK, (PARALLEL_SERVER if server else PARALLEL_WITHOUT_SERVER) if parallel else "")
             .replace(NOUN_MARK, surface.noun).replace(EXAMPLE_TAG_MARK, tag).replace(STATISTIC_MARK, surface.statistic))
 

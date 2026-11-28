@@ -7,6 +7,12 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board,
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board.board import KIND_WORDS
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import (ESTIMATE, OPENING_KINDS, Plan, Refusal, Step, batch_reads, check_plan, exploration, parse_differential, parse_usable_plan, ranking_detail,
                    read_reply, reply_schema, rule_evidence, rule_plan, standing, step_problems, submitted_levels)
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import internal_candidates
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.readers import expectation_forms
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_parser import ALARM
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import branch_prediction_id, troubleshooting_plan_fields
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_check import NOT_COLLAPSED, second_commitment
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.standing import standing_commitment
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import earlier_turns_turn, orientation_turn, planning_turn, summary_turn
@@ -32,9 +38,10 @@ REPLACEMENT_CHARACTER = chr(0xFFFD)  # U+FFFD REPLACEMENT CHARACTER, in place of
 CUT = "RunStopped: cancelled"  # the error of the call that was in flight when the caller cut the run: given up with the run, not by the transport
 
 
-def named_steps(first, kinds):
-    """The steps from first on by number and kind, as step 4 (read) or as steps 4 (read), 5 (diagnose) and 6 (finish)."""
-    names = [f"{n} ({kind})" for n, kind in enumerate(kinds, first)]
+def named_steps(first, tools):
+    """The steps from first on by number and tool, as step 4 (read_sensors) or as steps 4 (read_sensors), 5 (submit_diagnosis) and
+    6 (finish)."""
+    names = [f"{n} ({tool})" for n, tool in enumerate(tools, first)]
     return f"step {names[0]}" if len(names) == 1 else "steps " + ", ".join(names[:-1]) + f" and {names[-1]}"
 
 
@@ -64,7 +71,9 @@ class CausalLoopRunner:
 
     def __init__(self, llm, server_paths, options=None, surface=None):
         """surface binds the agent's action kinds to the tools of the layer it runs on and reads their answers
-        (tools/); the hydraulic rig's action server is the default. Without the diagnostics server among server_paths the
+        (tools/), and holds the engine's tool contract that the driver read (agent_runs.causal_surface), from which the rows of the
+        table come; a surface without one, the bare rig surface of the default included, stops the run with that reason, since the
+        agent's package reads no contract. Without the diagnostics server among server_paths the
         agent runs on its own candidates and the normal ranges, and a switch that changes the server's advice has
         nothing to change, so it is refused."""
         self._llm = llm
@@ -72,6 +81,7 @@ class CausalLoopRunner:
         self.options = options or agent_options.CausalLoopOptions()
         self.surface = surface or RigSurface()
         self.server = CAUSAL_SERVER in self._server_paths
+        self._table(None)  # the table of the contracts until the sessions of an episode list their tools
         self._cut = False  # whether the endpoint cut the latest reply at the token cap (_generate)
         if not self.server:
             defaults = agent_options.CausalLoopOptions()
@@ -85,7 +95,7 @@ class CausalLoopRunner:
         self.board = Board(show_branches=options.branches, single_hypothesis=options.single_hypothesis, evidence_form=self.surface.evidence_form,
                            reads_take_time=self.surface.reads_take_time, noun=self.surface.noun, server=self.server, question=question,
                            read_advice=options.reads, backtracking=options.backtracking,
-                           parallel=options.parallel, summary_call=self.surface.summary_is_call, recall_offered=options.recall)
+                           parallel=options.parallel, recall_offered=options.recall)
         self.trajectory, self.plans, self.surprises = [], [], []
         self.model_calls = self.revisions = self.fallbacks = 0
         self.reader_faults = []  # the replies that only the last guard of the reader refused, a fault of the reader (_json_reply)
@@ -94,7 +104,7 @@ class CausalLoopRunner:
         self.answer = ""
         self._retry = None  # the reasons a turn without a usable plan hands to the next planning turn
         self._not_run = None  # the steps of a cut plan that did not run, with the reasons, which the next planning turn names
-        self._stood = None  # the standing steps of the last plan as (number, kind, reason), which the next planning turn names
+        self._stood = None  # the standing steps of the last plan as (number, tool, reason), which the next planning turn names
         self._schemas = {}  # the response format of each reply that a schema binds (_reply_schemas)
         self._ended_idle = False  # the environment ended the episode at the no_call step of a turn without a call
         self._oriented = False
@@ -109,12 +119,15 @@ class CausalLoopRunner:
                 self._sessions = sessions  # every tool call of the episode goes through this one block
                 # the served list of the row's level, from the opening listing; the episode folder of the launchers names the row
                 self.surface.listed(sessions.tools, where=str(next(iter(self._server_paths.values()), "")).rsplit("/", 1)[0] or None)
-                self.board.summary_call, self.board.unserved = self.surface.summary_is_call, self.surface.unserved_kinds()
+                self.board.unserved = self.surface.unserved_kinds()
+                self._table(sessions.tools)
+                modes = self.table.tools.get(plan_schema.TOOL_OF_HANDLER["failure_modes"])
+                self.board.failure_modes_each = modes is None or modes.each is not None
                 self._schemas = self._reply_schemas()
                 while not self.board.over and not self._ended_idle:
                     self._turn_index += 1
                     self.board.mark_turn(self._turn_index)
-                    if self.board.profile is not None and "failure_modes" in self.board.opening_done and not self._oriented:
+                    if self._failure_modes_read() and not self._oriented:
                         self._orient()
                     # the belief moves with the clock, so every planning turn with the server sees a fresh ranking, the first before any
                     # reading, which the board shows as advice
@@ -146,14 +159,28 @@ class CausalLoopRunner:
             end_reason=self.board.end_reason, error=error, server=self.server, end=end, reader_faults=list(self.reader_faults),
             replaced_characters=list(self.replaced_characters))
 
-    # ----- the model -----
-    def _reply_schemas(self):
-        """The schemas of the plan and of the differential of this row, built once after the listing from the kinds and the modes
-        that the row serves and the options of the run, with their digests and whether the backend takes a response format on the
-        board; the response format of each with the switch on, else none."""
+    def _failure_modes_read(self):
+        """Whether the board holds the profile and the failure modes of every component, which the differential waits for: one step
+        that reads them all where the row states each, one step per component on the rows of AssetOpsBench's servers."""
         board = self.board
-        kinds = reply_schema.served_kinds(board.unserved, self.surface.opening_kinds(board), self.options.recall)
-        schemas = {reply_schema.PLAN: reply_schema.plan_schema_of(kinds, reply_schema.served_modes(board.unserved), self.options.plan_length),
+        return board.profile is not None and all(board.holds_answer("failure_modes", {"component": c}) for c in board.profile["components"])
+
+    # ----- the model -----
+    def _table(self, listing):
+        """The table of the episode, once the sessions have listed their tools: the declaration of the run, which the surface builds
+        from the contract that the driver handed it and, on the rows of AssetOpsBench's servers, from its binding (Surface.declaration),
+        joined with the listing, or with the contracts' listing of the run's servers where the sessions list nothing; and the forms of
+        the expectations of its tools."""
+        declaration = self.surface.declaration(listing)
+        self.table = tool_table.table_of_episode(declaration, listing, list(self._server_paths), self.surface.contract_listing)
+        self.forms = expectation_forms(self.table, ())
+
+    def _reply_schemas(self):
+        """The schemas of the plan and of the differential of this row, built once after the listing, the plan's by the generator from
+        the table, the forms of its expectations and the options of the run alone, with their digests and whether the backend takes a
+        response format on the board; the response format of each with the switch on, else none."""
+        board = self.board
+        schemas = {reply_schema.PLAN: reply_schema.plan_schema_of(self.table, self.forms, self.options),
                    reply_schema.DIFFERENTIAL: reply_schema.differential_schema()}
         board.reply_schema = {**{name: reply_schema.digest(schema) for name, schema in schemas.items()}, "bound": 0,
                               "carried": self._takes_schema()}
@@ -245,13 +272,16 @@ class CausalLoopRunner:
             plan, source = self._model_plan(record)
         if plan.candidates:
             # the candidates the plan lists become the board's, after the ranked ones with the server, and its diagnosis names them by rank
-            self.board.set_candidates(plan.candidates)
+            self.board.set_candidates(internal_candidates(plan.candidates, (self.board.profile or {}).get("healthy")))
             record.candidates = self._snapshot()
         self.board.plan_basis = self.board.observations
         record.plan, record.source = plan.to_json(), source
         self.plans.append(record)
-        if self.mode_of_first_plan is None and any(s.kind not in OPENING_KINDS for s in plan.steps):
-            self.mode_of_first_plan = plan.mode
+        first = next((s for s in plan.steps if s.kind not in OPENING_KINDS), None)
+        if self.mode_of_first_plan is None and first is not None:
+            # the rule of change 5 of the plan page: test_first where the first step past the reads of the opening observes, else its tool
+            row = self.table.tools.get(first.tool) if self.table is not None else None
+            self.mode_of_first_plan = "test_first" if row is not None and row.role == "observe" else first.tool
         self.board.plan = {**record.plan, "steps": [dict(s, status="pending") for s in record.plan["steps"]]}
         return record
 
@@ -260,7 +290,7 @@ class CausalLoopRunner:
         with steps after it or a step that the check refuses on its own: the steps before it run as the model wrote them, and that
         step and every step after it do not run and go to the next planning turn with the reasons (_cut_plan). A reply that does not
         parse as a plan, a plan whose first step cannot be used, and a plan with a reason on the whole of it, its candidates,
-        branch or mode or the fit to the budget, the horizon and the step cap, run nothing: the turn makes no counted call, so it
+        the rank it follows or the fit to the budget, the horizon and the step cap, run nothing: the turn makes no counted call, so it
         takes the no_call step of a turn without a call, and its reasons go to the next planning turn. The candidates of a plan made
         before the profile is read are set aside, since no profile names their levels yet, and a note of the board says so. There
         is no count of retries and no second request inside the turn."""
@@ -273,7 +303,9 @@ class CausalLoopRunner:
         if parsed is None:
             return self._no_plan(record, "no_plan_after_parse_failure", f"could not be parsed: {record.parse_errors[-1]}",
                                  f"The reply could not be parsed as a plan: {record.parse_errors[-1]}")
-        plan, unusable = parsed
+        plan, unusable = parsed.plan, parsed.unusable
+        for note in plan.notes:
+            board.add_note(note, turn=record.index)
         if board.profile is None and plan.candidates:  # no profile names their components and levels yet, so they are set aside
             plan = replace(plan, candidates=[])
             board.add_note(f"The candidates of your plan of turn {record.index} were not kept, since no profile was on the board; list "
@@ -283,7 +315,7 @@ class CausalLoopRunner:
             record.check_problems.append([reason for _step, reason in refused])
         if unusable is not None:
             record.parse_errors.extend(unusable.reasons)
-        reasons = [reason for _step, reason in refused] + (unusable.reasons if unusable is not None else [])
+        reasons = [reason for _step, reason in refused] + (list(unusable.reasons) if unusable is not None else [])
         cut = min([step for step, _reason in refused if step is not None] + ([unusable.step] if unusable is not None else []), default=None)
         if not refused and cut == 1:  # the first step of the reply does not parse
             return self._no_plan(record, "no_plan_after_parse_failure", f"could not be parsed: {reasons[0]}",
@@ -299,14 +331,14 @@ class CausalLoopRunner:
         """A plan cut at its first step that the controller cannot use: the steps before it run as the model wrote them, while that
         step and every step after it do not, and the record (PlanRecord.cut), the board's notes and the next planning turn name
         them with the reasons. A cut plan is a plan of the model and no fallback."""
-        kinds = [step.kind for step in plan.steps[cut - 1:]] + (unusable.kinds if unusable is not None else [])
-        steps = named_steps(cut, kinds)
-        record.cut = {"step": cut, "steps": kinds, "reasons": list(reasons)}
+        tools = [step.tool for step in plan.steps[cut - 1:]] + (list(unusable.kinds) if unusable is not None else [])
+        steps = named_steps(cut, tools)
+        record.cut = {"step": cut, "steps": tools, "reasons": list(reasons)}
         self._not_run = f"{steps[0].upper()}{steps[1:]} did not run, for these reasons:\n- " + "\n- ".join(reasons)
         # written before the steps run, so it says where the plan was cut and not how far it ran, which a surprise can shorten
         self.board.add_note(f"Your plan of turn {record.index} was cut before step {cut}, so {steps} did not run: " + "; ".join(reasons) + ".",
                             turn=record.index)
-        return Plan(branch=plan.branch, mode=plan.mode, why=plan.why, steps=plan.steps[:cut - 1], raw=plan.raw, candidates=plan.candidates), "model_cut"
+        return Plan(follow=plan.follow, why=plan.why, steps=plan.steps[:cut - 1], candidates=plan.candidates, raw=plan.raw), "model_cut"
 
     def _no_plan(self, record, source, why, retry):
         """A turn without a usable plan: nothing runs, the reasons go to the board's notes and, quoted, to the next planning turn,
@@ -314,17 +346,23 @@ class CausalLoopRunner:
         self.fallbacks += 1
         self._retry = retry
         self.board.add_note(f"Your plan of turn {record.index} {why}.", turn=record.index)
-        return Plan(branch=None, mode=None, why=f"controller: no usable plan, the reply {why}", steps=[]), source
+        return Plan(follow=None, why=f"controller: no usable plan, the reply {why}", steps=[]), source
 
     def _parse(self, text, record):
-        """(the plan of the reply up to its first step that the parser cannot use, that step or None) (parse_usable_plan), or None
-        for a reply that does not parse as a plan, whose error the record keeps."""
-        components = self.board.profile["components"] if self.board.profile is not None else ()
-        read = self._json_reply(text, parse_usable_plan, self.options.plan_length, components)
-        if isinstance(read, Refusal):
-            record.parse_errors.append(read.reason)
+        """The Parsed of the reply with a plan, up to its first step that the reader cannot use (parse_usable_plan, the one way in for a
+        plan, on the table of the episode with the facts on the board), or None for a reply that does not read as a plan, whose reason
+        the record keeps. A reply cut at the token cap is not read; a refusal that only the last guard of the reader gave is kept in
+        reader_faults."""
+        if self._cut:
+            record.parse_errors.append(CUT_REPLY)
             return None
-        return read
+        parsed = parse_usable_plan(text, self.table, self.forms, self.options.plan_length, self.board.profile)
+        if parsed.refusal is not None:
+            if parsed.refusal.fault is not None:
+                self.reader_faults.append({"model_call": self.model_calls, "reader": parse_usable_plan.__name__, "fault": parsed.refusal.fault})
+            record.parse_errors.append(parsed.refusal.reason)
+            return None
+        return parsed
 
     def _rule_or_finish(self, record):
         """The rule's plan for the turn, the internal test tool; when not even that fits what is left, a bare finish, whose guard
@@ -334,7 +372,7 @@ class CausalLoopRunner:
         if not problems:
             return plan
         record.check_problems.append(problems)
-        return Plan(branch=None, mode="act_now", why="rule: nothing else fits the budget, the horizon or the step cap, so finish", steps=[Step("finish")])
+        return Plan(follow=None, why="rule: nothing else fits the budget, the horizon or the step cap, so finish", steps=[Step("finish")])
 
     def _snapshot(self):
         return [{"rank": c["rank"], "combination": dict(c["combination"]), "current_combination": dict(c.get("current_combination") or c["combination"]),
@@ -369,14 +407,14 @@ class CausalLoopRunner:
             at = next((offset for offset, outcome in enumerate(outcomes) if outcome.status == "surprise"), None)
             if at is not None:
                 stopped = steps[k - 1 + at]
-                surprise = {"plan": record.index, "step": k + at, "kind": stopped.kind, "reason": outcomes[at].note,
+                surprise = {"plan": record.index, "step": k + at, "tool": stopped.tool, "reason": outcomes[at].note,
                             "expected": dict(stopped.expect), "observed": outcomes[at].observed}
                 record.surprise = surprise
                 self.surprises.append(surprise)
                 self.board.surprises.append(surprise)
                 break
             k += len(outcomes)
-        self._stood = [(number, s["kind"], s["note"]) for number, s in enumerate(record.steps, 1) if s["status"] == "standing"] or None
+        self._stood = [(number, s["tool"], s["note"]) for number, s in enumerate(record.steps, 1) if s["status"] == "standing"] or None
         made_calls = sum(1 for t in self.trajectory if t.server in self.surface.action_servers) > calls_before
         # the driver's idle hook (CausalDiagnosis/agents/utils/idle_hook.py) at the end of every planning turn: with acted False it makes the no_call
         # step of a turn without a call; it answers whether the episode is over, and outside an episode
@@ -387,31 +425,33 @@ class CausalLoopRunner:
         if step.kind not in OPENING_KINDS and self.board.profile is not None and not self._oriented:
             self._orient()  # a plan past the opening without the failure modes: the orientation runs on what the board holds
         handler = {"read": self._read_step, "diagnose": self._diagnose, "declare": self._declare, "order": self._order,
-                   "wait": self._wait, "finish": self._finish, "recall": self._recall,
+                   "wait": self._wait, "finish": self._finish, "recall": self._recall, "changes": self._changes,
                    **{kind: self._opening_step for kind in OPENING_KINDS}}[step.kind]
         return await handler(step, record, k)
 
     def _fail(self, step, reason, observed=None):
         """A check that failed: a surprise that stops the plan, or with the expectations off a failed step the plan runs past."""
         status = "surprise" if self.options.expectations else "failed"
-        return episode_result.StepRecord(kind=step.kind, args=dict(step.args), expect=dict(step.expect), status=status, observed=observed or {}, note=reason)
+        return episode_result.StepRecord(tool=step.tool, args=dict(step.args), expect=dict(step.expect), status=status, observed=observed or {}, note=reason)
 
     def _stand(self, step, stands, observed=None):
         """A step whose effect already stands (plan.standing): no call, its clause under observed["stands"] and its reason as the note."""
-        return episode_result.StepRecord(kind=step.kind, args=dict(step.args), expect=dict(step.expect), status="standing",
+        return episode_result.StepRecord(tool=step.tool, args=dict(step.args), expect=dict(step.expect), status="standing",
                                          observed={**(observed or {}), "stands": stands.clause}, note=stands.reason)
 
     async def _recall(self, step, record, k):
-        """A recall step: the full rows of a group's collapsed observations come back on the next board. It calls no tool and
-        costs nothing; a turn of recalls alone makes no counted call and takes the no_call step."""
-        group, (first, last) = step.args["sensor_group"], step.args["observations"]
-        rows = self.board.recall(group, first, last)
+        """A recall step: the full rows of the collapsed observations of the span come back on the next board, of the series named,
+        else of every series. It calls no tool and costs nothing; a turn of recalls alone makes no counted call and takes the no_call
+        step."""
+        group, (first, last) = step.args.get("series"), step.args["observations"]
+        groups = [group] if group else sorted({row["sensor_group"] for row in self.board.collapsed_rows})
+        rows = sum(self.board.recall(g, first, last) for g in groups)
         if not rows:
-            return self._fail(step, NOT_COLLAPSED.format(**KIND_WORDS, name=group, first=first, last=last))
+            return self._fail(step, NOT_COLLAPSED.format(**KIND_WORDS, name=group or "of any name", first=first, last=last))
         return self._done(step, {"rows": rows})
 
     def _done(self, step, observed=None, note=""):
-        return episode_result.StepRecord(kind=step.kind, args=dict(step.args), expect=dict(step.expect), status="done", observed=observed or {}, note=note)
+        return episode_result.StepRecord(tool=step.tool, args=dict(step.args), expect=dict(step.expect), status="done", observed=observed or {}, note=note)
 
     def _planned_candidate(self, record, rank):
         if rank is None or rank < 1 or rank > len(record.candidates):
@@ -602,9 +642,11 @@ class CausalLoopRunner:
         board = self.board
         if self.server and not board.ranking_is_current():  # the advice is refreshed on the current evidence before the write
             await self._rank()
-        want = self._planned_candidate(record, step.args["rank"])
+        if step.candidate is None:  # the levels written out under the arguments of the write
+            return await self._diagnose_levels(step, record)
+        want = self._planned_candidate(record, step.candidate)
         if want is None:
-            return self._fail(step, GUARD_RANK.format(rank=step.args["rank"], count=len(record.candidates)))
+            return self._fail(step, GUARD_RANK.format(rank=step.candidate, count=len(record.candidates)))
         observed = {}
         if self.server and not want.get("own"):
             # without an expectation the step expects the candidate on top, which the advice of the server names
@@ -631,6 +673,23 @@ class CausalLoopRunner:
             return self._fail(step, f"the diagnosis was refused: {env['refused']}", observed)
         board.diagnosis = env["result"]
         return self._done(step, observed)
+
+    async def _diagnose_levels(self, step, record):
+        """A diagnosis whose step writes the levels themselves, the components it leaves out at their healthy level (the reader wrote
+        them from the facts): submitted as written, with the evidence the step cites and, with the server, the evidence the ranking
+        names for a candidate of that combination, else the channel means outside their normal ranges."""
+        board = self.board
+        levels = {c: step.args.get(c, board.profile["healthy"][c]) for c in board.profile["components"]}
+        current = next((c for c in board.candidates() if c.get("current_combination", c["combination"]) == levels), None) if self.server else None
+        extra = (current or {}).get("evidence_ids") or rule_evidence(board, None)
+        held = self._held_commitment(step, record)
+        if held is not None:
+            return held
+        env = await self._act("diagnose", levels=levels, evidence=self._evidence(step.evidence, extra))
+        if "refused" in env:
+            return self._fail(step, f"the diagnosis was refused: {env['refused']}")
+        board.diagnosis = env["result"]
+        return self._done(step)
 
     async def _declare(self, step, record, k):
         board = self.board
@@ -682,7 +741,8 @@ class CausalLoopRunner:
                 return self._fail(step, f"the work order was refused: {env['refused']}")
             board.add_order(env["result"], f"plan {record.index}")
             return self._done(step, {"work_order": env["result"]["work_order"]["id"]})
-        component, prediction_id = step.args["component"], step.args["prediction_id"]
+        component = step.args["component"]
+        prediction_id = self._warrant(record, component)  # the fill warrant of the write (change 9 of the plan page)
         if prediction_id == ESTIMATE or prediction_id not in board.predictions:  # guard: no order without a prediction
             estimate = await self._diag("estimate", action=f"replace:{component}")
             if "error" in estimate:
@@ -705,14 +765,33 @@ class CausalLoopRunner:
         observed["work_order"] = env["result"]["work_order"]["id"]
         return self._done(step, observed)
 
+    def _warrant(self, record, component):
+        """The warrant that covers a work order on the component, which the controller writes into prediction_id: the prediction that
+        the repair plan of the candidate the plan follows cites for it where that prediction covers the order, else ESTIMATE, which asks
+        estimate_intervention_effect first. The prediction of a whole repair plan covers an order only when the orders of this plan and
+        the orders that already cite it name every component of the repair plan, since a reading verifies it only after all of them
+        have closed; an order on part of the plan, or on a component outside it, gets an estimate of its own."""
+        follow = record.plan.get("follow")
+        branch = self.board.branch(follow) if follow is not None else None
+        prediction_id = branch_prediction_id(branch, component) if branch else None
+        if prediction_id is None:
+            return ESTIMATE
+        if prediction_id != troubleshooting_plan_fields.plan_prediction_id(branch):
+            return prediction_id  # the prediction of the one replacement of the component
+        repaired = set(branch.get("faulty_set") or [s.get("component") for s in troubleshooting_plan_fields.repair_steps(branch)])
+        ordered = {s["args"].get("component") for s in record.plan.get("steps") or [] if plan_schema.HANDLER_OF_TOOL.get(s.get("tool")) == "order"}
+        ordered |= {o["component"] for o in self.board.orders.values() if o["prediction_id"] == prediction_id}
+        return prediction_id if component in repaired and repaired <= ordered else ESTIMATE
+
     async def _wait(self, step, record, k):
-        """The wait step. The controller waits event by event, wait_for_notification with the cycles of the step as the
-        timeout, so that it learns of every close by its notification and never waits past an event it should react to.
-        The change summary then lists the alarms, the closed plans are verified and a refuted plan or a new event is a
-        surprise."""
+        """The wait step. The controller waits event by event, wait_for_notification with the timeout of the step, so that it learns
+        of every close by its notification and never waits past an event it should react to. Closes and alarms reach the board from
+        the notifications that every answer carries, and no change summary is asked (change 2 of the plan page). The closed plans are
+        then verified, and a refuted plan or a notification of an event that the step's no_event names is a surprise."""
         board = self.board
-        since = board.time
-        target = since + board.wait_cycles(step.args["cycles"])
+        since, seen = board.time, len(board.notifications)
+        known = {a["channel"] for a in board.alarms} | {r["field"] for r in board.evidence if r["inside_band"] is False}
+        target = since + board.wait_cycles(step.args["timeout"])
         while not board.over and board.time < target:
             before = board.time
             env = await self._act("wait", timeout=target - board.time)
@@ -720,23 +799,30 @@ class CausalLoopRunner:
                 return self._fail(step, f"the wait was refused: {env['refused']}")
             if board.time <= before:  # the clock did not move, so waiting again would loop
                 break
-        new_alarms = []
-        if not board.over:
-            summary = await self._act("changes", since=since)
-            if "result" in summary:
-                # the summary lists every channel outside its normal range since the cycle, the long known faults included; a new
-                # alarm is a channel never seen outside its normal range that left it after the advance began
-                known = {a["channel"] for a in board.alarms} | {r["field"] for r in board.evidence if r["inside_band"] is False}
-                board.add_changes(summary["result"])
-                new_alarms = [a for a in summary["result"].get("alarms", []) if a["channel"] not in known and a["first_t"] > since]
+        # a new alarm is a channel never seen outside its normal range that left it after the wait began
+        new_alarms = [a for a in board.alarms if a["channel"] not in known and a["first_t"] > since]
+        arrived = [n for n in board.notifications[seen:] if n["event"] in (step.expect.get("no_event") or ()) and n["event"] != ALARM]
         verified, refuted = await self._verify_ready()
         observed = {"time": board.time, "new_alarms": [a["channel"] for a in new_alarms]}
         if self.options.expectations:
-            if step.expect.get("no_new_alarm", True) and new_alarms:
+            if ALARM in (step.expect.get("no_event") or ()) and new_alarms:
                 return self._fail(step, "a new alarm appeared: " + ", ".join(f"alarm/{a['first_t']}/{a['channel']}" for a in new_alarms),
+                                  {**observed, "verified": {key: v.get("consistent") for key, v in verified}, "refuted": [r["components"] for r in refuted]})
+            if arrived:
+                return self._fail(step, "a notification of " + ", ".join(sorted({n["event"] for n in arrived})) + " arrived during the wait",
                                   {**observed, "verified": {key: v.get("consistent") for key, v in verified}, "refuted": [r["components"] for r in refuted]})
         surprise = self._refutation(step, verified, refuted, observed)
         return surprise if surprise is not None else self._done(step, observed)
+
+    async def _changes(self, step, record, k):
+        """A step of the change summary, a tool of the table that a plan may name (change 2 of the plan page): the alarms and the closed
+        work orders since the cycle of the step, merged into the timeline of the board."""
+        env = await self._act("changes", since=step.args["cycle"])
+        if "result" not in env:
+            return self._fail(step, f"the change summary was refused: {env.get('refused')}")
+        self.board.add_changes(env["result"])
+        return self._done(step, {"alarms": [a.get("channel") for a in env["result"].get("alarms", [])],
+                                 "closed": [o.get("id") for o in env["result"].get("work_orders_closed", [])]})
 
     def _refutation(self, step, verified, refuted, observed):
         """The surprise a verification raises, a refuted repair plan, or with backtracking off a verdict that found the reading after
@@ -1007,8 +1093,7 @@ class CausalLoopRunner:
             data = self.surface.local(kind, self.board, **fields)
         else:
             server, tool, args = binding
-            if kind != "changes":  # the change summary is the controller's own call, not a step of a plan
-                self.board.note_call(kind, fields)
+            self.board.note_call(kind, fields)
             text, error = await self._call(server, tool, args)
             data = {"refused": error} if error else self.surface.parse(kind, tool, text, self.board, **fields)
             self.board.note_step(kind, data)

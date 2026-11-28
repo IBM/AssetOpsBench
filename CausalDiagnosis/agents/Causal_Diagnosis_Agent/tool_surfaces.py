@@ -21,6 +21,7 @@ it from the notifications the receipts carried.
 from dataclasses import dataclass
 
 from CausalDiagnosis.agents.utils.tool_answers import json_object
+from . import tool_table
 
 RIG_SERVER, CAUSAL_SERVER = "hydraulic_rig", "causal_diagnosis"  # the server names the drivers register (CausalDiagnosis/experiments/episode_runners/episode_launchers.py, CausalDiagnosis/experiments/episode_runners/run_configuration.py, CausalDiagnosis/experiments/episode_runners/run_folder_layout.py, CausalDiagnosis/experiments/episode_runners/servers_of_a_run.py, CausalDiagnosis/utils/csv_rows.py and CausalDiagnosis/utils/json_files.py)
 DIAGNOSTICS_KINDS = ("rank", "estimate", "verify")
@@ -87,6 +88,26 @@ class Surface:
         return self.statistics[0]
 
     served = None  # the tools the opening lists for the run, set by listed; None serves every tool, as the rig's action server does
+    asset = None  # the asset id of the run, which the driver sets with its contract (agent_runs.causal_surface)
+    contract = None  # the engine's tool contract of the run's asset, which the driver reads and hands over; the rows of the table come from it
+    failure_modes_arg = '<a component, or "" for every component>'  # the argument of get_failure_modes as the system prompt states it
+
+    def handed_contract(self):
+        """The engine's contract that the driver handed over. The agent's package reads no contract, so a surface without one has no
+        table and the run ends with this error."""
+        if self.contract is None:
+            raise ValueError("the surface holds no tool contract: the driver hands the engine's contract of the run's asset to it "
+                             "(agent_runs.causal_surface)")
+        return self.contract
+
+    def declaration(self, listing):
+        """The declaration of the run on this surface, from which the controller joins the table of its episode (tool_table): on the
+        rig's own action server the rows of the engine's contract that the driver handed over."""
+        return tool_table.rig_declaration(self.asset, self.handed_contract(), self.noun)
+
+    def contract_listing(self, declaration, servers):
+        """The listing that a run whose sessions list nothing joins with, written from the rows of the declaration."""
+        return tool_table.contract_listing(declaration, servers)
 
     def listed(self, tools, where=None):
         """The served list of the row's level, from the opening listing of every server, {server: [tools]} (EpisodeSessions.tools),
@@ -120,8 +141,6 @@ class RigSurface(Surface):
     evidence_form = "obs/<n>/<field>"
     reads_take_time = True  # the action server plays the cycles a read asks for, each for its declared duration
     prompt_tools = ""  # the system prompt names the rig's tools already
-    prompt_changes = ", reads the change summary"
-    summary_is_call = True  # the change summary after a wait is summarize_changes_since, a call the step cap counts
 
     def bind(self, kind, board, **fields):
         return bind(HYDRAULIC_RIG, kind, **fields)
@@ -150,8 +169,9 @@ class RigSurface(Surface):
 
 TIME_TOOL, WAIT_TOOL = "get_current_time", "wait_for_notification"  # the time tools of the task server, served on the level with the CausalDiagnosis MCP
 # the step kinds a level or a layer may leave out, by the tool that serves each; every other kind is served on every row: read
-# (history), diagnose (submit_diagnosis), order (generate_work_order), finish, profile, failure_modes, fix_history and extent
-OPTIONAL_KIND_TOOLS = {"declare": DECLARE_TOOL, "wait": WAIT_TOOL, "time": TIME_TOOL}
+# (history), diagnose (submit_diagnosis), order (generate_work_order), finish, profile, failure_modes, fix_history and extent; the
+# change summary is a step of a plan where the row lists its tool (change 2 of the general agent's plan page)
+OPTIONAL_KIND_TOOLS = {"declare": DECLARE_TOOL, "wait": WAIT_TOOL, "time": TIME_TOOL, "changes": SUMMARY_TOOL}
 # the clause of a clocked row that serves no wait: the cycles still pass, and what moves them
 CLOCK_WITHOUT_WAIT = (" Time passes with your thinking on this row, which serves no wait: a history window past the present plays the "
                       "cycles it reaches where reads take time, and a work order closes after its lead time and downtime.")

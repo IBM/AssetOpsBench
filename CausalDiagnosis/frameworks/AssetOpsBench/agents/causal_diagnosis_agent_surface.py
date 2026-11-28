@@ -7,9 +7,15 @@ class of the CausalDiagnosis agent on this surface.
 """
 from datetime import datetime, timedelta
 
+from dataclasses import replace
+
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tool_surfaces import (DIAGNOSTICS_KINDS, HYDRAULIC_RIG, SUMMARY_TOOL, TIME_TOOL,
-                                                                 WAIT_TOOL, RigSurface, Surface, _write, bind, not_json)
+                                                                 WAIT_TOOL, Surface, _write, bind, not_json)
+from CausalDiagnosis.agents.utils.declaration import Declaration, ToolRow, Vocabulary
 from CausalDiagnosis.agents.utils.tool_answers import json_object
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract import DIAGNOSTICS_SERVER
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
 
 IOT_SERVER, FMSR_SERVER, WO_SERVER, TASK_SERVER = "iot", "fmsr", "wo", "task"  # the servers of the AssetOpsBench rows, as the drivers register them
@@ -41,9 +47,42 @@ class AobSurface(Surface):
         it; elsewhere the surface answers it from the notifications the receipts carried, without a call (local)."""
         return self.serves(SUMMARY_TOOL)
 
-    @property
-    def prompt_changes(self):
-        return RigSurface.prompt_changes if self.summary_is_call else ""
+    failure_modes_arg = "<one component of the profile; fmsr takes one component per call, so a plan names one step per component once the profile is read>"
+
+    def declaration(self, listing):
+        """The declaration of a run on the rows of AssetOpsBench's servers, from the engine's contract that the driver handed over:
+        the rows that AobBinding states for the table tools it carries and the rows of the diagnostics server, the listed rows of the
+        four servers and the block roles of their contract (aob_tool_contract). listing is the episode's, or None."""
+        contract = self.handed_contract()
+        engine = tool_table.engine_rows(contract)
+        diagnostics = {name: row for name, row in engine.items() if row.server == DIAGNOSTICS_SERVER}
+        binding = AobBinding(engine, listing)
+        roles = aob_tool_contract.roles()
+        listed_rows = {}
+        for server in roles:
+            for name, entry in aob_tool_contract.entries(server).items():
+                if server == aob_tool_contract.TASK_SERVER and name in engine:
+                    listed_rows[(server, name)] = tool_table.row_of(name, server, contract["tools"][name])
+                else:
+                    listed_rows[(server, name)] = tool_table.row_of(name, server, entry, role=entry.get("role", roles[server]))
+        return Declaration(asset_id=self.asset, kind=tool_table.KIND, surface="aob", vocabulary=Vocabulary(noun=self.noun, short_noun=self.noun),
+                           rows={**binding.rows(), **diagnostics}, listed_rows=listed_rows, server_roles=roles, cards=(),
+                           advice=tool_table.advice_records(diagnostics), events=tuple(contract["clock"]["notifying_events"]), rules=None,
+                           binding=binding)
+
+    def contract_listing(self, declaration, servers):
+        """The listing that a run whose sessions list nothing joins with: on the four servers every tool of their contract that the
+        servers advertise, with the parameters of its entry as its input schema, and on the diagnostics server the rows of the
+        declaration."""
+        listing = {}
+        for server in servers:
+            if server in declaration.server_roles:
+                entries = aob_tool_contract.load_contract()["tools"][server]
+                listing[server] = [{"name": name, "description": "", "inputSchema": tool_table.schema_of(entry.get("parameters") or {})}
+                                   for name, entry in entries.items() if "hidden" not in entry]
+            else:
+                listing.update(super().contract_listing(declaration, [server]))
+        return listing
 
     def __init__(self, noun="asset", example_tag=None, statistics=("value",)):
         super().__init__(noun, example_tag, statistics)
@@ -65,16 +104,17 @@ class AobSurface(Surface):
         clock = (" Where a clock runs, a wait calls wait_for_notification" + (" and the time is read with get_current_time" if self.serves(TIME_TOOL) else "")
                  + " of the task server; where none runs, no wait is possible and a work order closes as it is created."
                  if self.serves(WAIT_TOOL) else WITHOUT_WAIT) + CLOCK_STATED
-        return ("\nOn this row the controller calls AssetOpsBench's servers for the kinds: read calls history of the iot server over the "
-                f"newest recorded cycles the group has not paid for, with the group's sensors{self.summary_fields()}; order calls "
+        return ("\nOn this row the controller calls AssetOpsBench's servers for the tools: read_sensors calls history of the iot server over the "
+                f"newest recorded cycles the group has not paid for, with the group's sensors{self.summary_fields()}; create_work_order calls "
                 "generate_work_order of the wo server on the child asset of the component, with work_type CM and the prediction and the "
-                "evidence in aob_source; " + ("diagnose and finish" if "declare" in self.unserved_kinds() else "diagnose, declare and finish")
+                "evidence in aob_source; " + ("submit_diagnosis and finish" if "declare" in self.unserved_kinds() else
+                                               "submit_diagnosis, declare_insufficient_evidence and finish")
                 + " call the task server." + clock
-                + " The failure modes come from get_failure_modes of the fmsr server and the fix history from list_workorders of the wo server."
-                + (" One more kind of the opening exists on this row, in a plan after the profile is read, and a reading needs it first: extent, no args, the "
+                + " get_failure_modes calls get_failure_modes of the fmsr server, one component per call, and get_fix_history calls list_workorders of the wo server."
+                + (" One more tool of the opening exists on this row, in a plan after the profile is read, and a reading needs it first: stream_extent, no args, the "
                    "extent of the record by stream_extent of the iot server." if "time" in self.unserved_kinds() else
-                   " Two more kinds of the opening exist on this row, in a plan after the profile is read, and a reading needs them first: time, no args, the clock by "
-                   "get_current_time of the task server where the profile lists it, and extent, no args, the extent of the record by stream_extent "
+                   " Two more tools of the opening exist on this row, in a plan after the profile is read, and a reading needs them first: get_current_time, no args, "
+                   "the clock of the task server where the profile lists it, and stream_extent, no args, the extent of the record by stream_extent "
                    "of the iot server."))
 
     # ----- the kinds -----
@@ -302,3 +342,49 @@ class AobSurface(Surface):
         if "time" in reply:
             data["time"] = reply["time"]
         return reply
+
+
+
+# ----- the binding of these rows, as the declaration of the agents reads it -----
+# the table tools that a tool of another name or of another server carries on these rows (CausalDiagnosis/docs/general-agent-plan.md,
+# section The declaration, the rows of AssetOpsBench's servers), and the task tools that the task server carries under their own names
+CARRIED = {"read_sensors": (IOT_SERVER, "history"), "get_failure_modes": (FMSR_SERVER, "get_failure_modes"),
+           "get_fix_history": (WO_SERVER, "list_workorders"), "create_work_order": (WO_SERVER, "generate_work_order"),
+           "stream_extent": (IOT_SERVER, "stream_extent")}
+TASK_CARRIED = ("get_asset_profile", TIME_TOOL, WAIT_TOOL, SUMMARY_TOOL, "submit_diagnosis", "declare_insufficient_evidence", "finish")
+FACTS_TOOL = "get_asset_profile"
+
+
+class AobBinding:
+    """The binding of the rows of AssetOpsBench's servers as the declaration reads it: carried, the table tool -> (server, listed tool)
+    that carries it, known without the facts; the flags; rows(), the row of every table tool it carries; and needs(tool), the tools it
+    needs answered before it can write the arguments of a tool. A stated row keeps every key of the engine's row of the same tool but
+    get_failure_modes, which holds no each since fmsr takes one component per call, and get_current_time, which is not withheld,
+    since a read needs the clock here; it carries no lookup_fix. The arguments of a carried call and the reading of its answer stay
+    with AobSurface (bind and parse)."""
+
+    def __init__(self, engine, listing=None):
+        """engine is name -> ToolRow of the engine's contract of the run's asset (tool_table.engine_rows), listing the episode's or None."""
+        listed = ({tool.get("name") if isinstance(tool, dict) else tool.name for tool in listing.get(TASK_SERVER, ())} if listing is not None
+                  else set(aob_tool_contract.entries(TASK_SERVER)))
+        self.carried = {**CARRIED, **{name: (TASK_SERVER, name) for name in TASK_CARRIED if name in listed}}
+        self.flags = {"reads_take_time": AobSurface.reads_take_time, "wait_served": WAIT_TOOL in listed}
+        changes = {"get_failure_modes": {"each": None}, TIME_TOOL: {"withheld": False}}
+        rows = {}
+        for name, (server, _tool) in self.carried.items():
+            if name == "stream_extent":  # no argument for the model: the binding writes its arguments from the facts
+                rows[name] = ToolRow(name=name, server=server, role="task", schema={"type": "object", "properties": {}})
+            else:
+                rows[name] = replace(engine[name], server=server, **changes.get(name, {}))
+        self._rows = rows
+
+    def rows(self):
+        return dict(self._rows)
+
+    def needs(self, tool):
+        """The facts tool for the four tools whose site, asset, fields or child asset come from the facts, and before a read the
+        clock where the row lists it and the extent of the record."""
+        facts = (FACTS_TOOL,) if tool in ("stream_extent", "read_sensors", "get_fix_history", "create_work_order") else ()
+        if tool == "read_sensors":
+            return facts + tuple(name for name in (TIME_TOOL, "stream_extent") if name in self.carried)
+        return facts

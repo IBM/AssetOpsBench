@@ -23,7 +23,7 @@ if importlib.util.find_spec("mcp") is None:
 
 from CausalDiagnosis.episode_viewer import walkthrough
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import (ADVISED, ScriptedPlanner, _planner_endpoint, _play, act_now_on_assetopsbench,
-                                    act_now_with_estimates, plan_json)
+                                    act_now_with_estimates, kind_of, plan_json)
 from CausalDiagnosis.experiments.episode_runners.tests.test_run_episodes import _run
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
 
@@ -89,11 +89,11 @@ def test_every_call_of_the_controller_lands_on_its_plan_step_and_the_model_calls
         if call == 1:
             # the read of the advised head satisfies the evidence guard, and rank 5 is not on top while rank 1 is, so the diagnosis
             # of the first model plan stops on a surprise before it makes a call
-            read = {"kind": "read", "args": {"sensor_group": ADVISED.search(prompt).group(1), "cycles": 1}, "expect": {}, "evidence": []}
-            return plan_json([read, {"kind": "diagnose", "args": {"rank": 1}, "expect": {"top_rank": 5}, "evidence": []}])
+            read = {"tool": "read_sensors", "args": {"sensor_group": ADVISED.search(prompt).group(1), "cycles": 1}, "expect": {}, "evidence": []}
+            return plan_json([read, {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {"top_rank": 5}, "evidence": []}])
         if call == 2:
             # a lone wait moves the clock, so the next turn opens with a fresh ranking before its plan
-            return plan_json([{"kind": "wait", "args": {"cycles": 1}, "expect": {"no_new_alarm": True}, "evidence": []}])
+            return plan_json([{"tool": "wait_for_notification", "args": {"timeout": 1}, "expect": {"no_event": ["alarm"]}, "evidence": []}])
         return act_now_with_estimates(prompt, call)
     # the fake server calls the evidence insufficient at the first ranking, so the board advises a read batch, which the model reads
     ep_dir, _row, _backend = _play(tmp_path, ScriptedPlanner(plans), {}, force_read_first=1)
@@ -112,7 +112,7 @@ def test_every_call_of_the_controller_lands_on_its_plan_step_and_the_model_calls
     # the model plans every read: plan 2 is the model's, its read and the ranking after it come after the planning
     # call, and its diagnosis made no call, which the page says
     first = plans_file["plans"][1]
-    assert first["source"] == "model" and first["plan"]["steps"][0]["kind"] == "read"
+    assert first["source"] == "model" and kind_of(first["plan"]["steps"][0]) == "read"
     read_rows = [r for r in steps if r["Plan step"].startswith("plan 2 step 1")]
     assert len(read_rows) == 2 and {r["Model calls so far"] for r in read_rows} == {"3"}
     surprise, lone_wait = plans_file["plans"][1:3]
@@ -127,7 +127,7 @@ def test_every_call_of_the_controller_lands_on_its_plan_step_and_the_model_calls
         for k, step in enumerate(plan["steps"], 1):
             if step["status"] == "done":
                 carried = [r for r in steps if f"plan {plan['index']} step {k}, " in r["Plan step"] and r["Plan step"].endswith(("held", "done"))]
-                assert len(carried) == 1 and f"`{walkthrough.RIG_TOOLS[step['kind']]}(" in carried[0]["Tool and arguments"]
+                assert len(carried) == 1 and f"`{step['tool']}(" in carried[0]["Tool and arguments"]  # on the rig a step calls its table tool
     # the closing summary comes right before finish
     calls = read_json(ep_dir / "llm_calls.json")
     assert steps[-1]["Tool and arguments"].startswith("action `finish(") and steps[-1]["Model calls so far"] == str(len(calls))
@@ -165,7 +165,7 @@ def test_the_process_of_a_rule_only_episode_names_the_reads_the_rankings_the_rew
     rewound = next(p for p in plans_file["plans"] if any((s.get("observed") or {}).get("refuted") for s in p["steps"]))
     # the surprise the reading after the repairs raised is told in the plain words after the orders it followed
     surprise = plans_file["surprises"][-1]
-    stop = f"the controller stopped plan {surprise['plan']} at its {surprise['kind']} step and planned again"
+    stop = f"the controller stopped plan {surprise['plan']} at its {surprise['tool']} step and planned again"
     assert stop in parts[PLAIN] and parts[PLAIN].index("submitted the diagnosis") < parts[PLAIN].index(stop)
     assert f"rewind in plan {rewound['index']} step" in process and f"the next plan, plan {rewound['index'] + 1}," in process
     compactions = plans_file["board"]["compaction_log"]
@@ -375,3 +375,13 @@ def test_the_walkthrough_refuses_an_output_inside_the_fork_or_inside_the_episode
         with pytest.raises(SystemExit, match=words):
             walkthrough.main([str(episode), "--out", str(out)])
         assert not out.exists()
+
+
+def test_the_walk_takes_the_handler_of_a_step_record_from_its_tool_and_reads_no_record_that_names_it_under_kind():
+    """The viewer reads the step records of plans.json in the form of the frozen interfaces alone: a step names the table tool that
+    the controller ran, and the walk takes the handler of the step from it. The control: a record that names its step under kind
+    gives no handler, since the viewer reads no second form."""
+    from CausalDiagnosis.episode_viewer.walkthrough import controller_walk
+    tools = ("read_sensors", "submit_diagnosis", "create_work_order", "wait_for_notification")
+    assert [controller_walk.step_kind({"tool": tool}) for tool in tools] == ["read", "diagnose", "order", "wait"]
+    assert controller_walk.step_kind({"kind": "read"}) is None

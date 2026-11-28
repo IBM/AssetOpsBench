@@ -121,7 +121,7 @@ def _judged(folder, trues=ALL_TRUE, seeds=SEEDS, **record):
 
 
 def _plans(folder, *lengths):
-    records = [{"index": i, "plan": {"steps": [{"kind": "read"}] * length}} for i, length in enumerate(lengths, 1)]
+    records = [{"index": i, "plan": {"steps": [{"tool": "read_sensors"}] * length}} for i, length in enumerate(lengths, 1)]
     (folder / "plans.json").write_text(json.dumps({"plans": records}), encoding="utf-8")
 
 

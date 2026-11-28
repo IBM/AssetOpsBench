@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import _synthetic_board
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_causal_diagnosis_agent import _synthetic_board, mode_of
 
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import Board
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import Plan, Step, check_plan, rule_plan
@@ -25,9 +25,10 @@ WITHOUT_OUR_TOOLS = ("get_asset_profile", "submit_diagnosis", "declare_insuffici
 WITH_OUR_TOOLS = (*WITHOUT_OUR_TOOLS, "summarize_changes_since", "get_current_time", "wait_for_notification")
 # what would offer a kind on a row that does not serve it: its step line, its tool, and the sentences that promise it
 PROMISES = {
-    "declare": ("- declare:", "declare_insufficient_evidence", "declar", '"declare"'),
-    "wait": ("- wait:", "wait_for_notification", "waits to the close", "a wait lets", ", order and wait"),
-    "time": ("get_current_time", "time, no args"),
+    "declare": ("- declare_insufficient_evidence:", "declare_insufficient_evidence", "declar"),
+    "wait": ("- wait_for_notification:", "wait_for_notification", "wait to the close", "a wait lets", "create_work_order and wait_for_notification"),
+    "time": ("get_current_time",),
+    "changes": ("summarize_changes_since",),
 }
 CLOCKED = ("real_time", "advanced_real_time", "repair_rules", "deterioration")
 
@@ -52,9 +53,10 @@ def _texts(surface, server):
 
 
 def test_the_table_names_every_kind_a_level_may_leave_out_and_the_listing_decides_it():
-    assert OPTIONAL_KIND_TOOLS == {"declare": "declare_insufficient_evidence", "wait": "wait_for_notification", "time": "get_current_time"}
-    assert _surface(WITHOUT_OUR_TOOLS).unserved_kinds() == {"wait", "time"}
-    assert _surface([t for t in WITHOUT_OUR_TOOLS if t != "declare_insufficient_evidence"]).unserved_kinds() == {"declare", "wait", "time"}  # a stand-in listing
+    assert OPTIONAL_KIND_TOOLS == {"declare": "declare_insufficient_evidence", "wait": "wait_for_notification", "time": "get_current_time",
+                                   "changes": "summarize_changes_since"}
+    assert _surface(WITHOUT_OUR_TOOLS).unserved_kinds() == {"wait", "time", "changes"}
+    assert _surface([t for t in WITHOUT_OUR_TOOLS if t != "declare_insufficient_evidence"]).unserved_kinds() == {"declare", "wait", "time", "changes"}  # a stand-in listing
     assert _surface(WITH_OUR_TOOLS).unserved_kinds() == frozenset()
     assert _surface([t for t in WITH_OUR_TOOLS if t not in ("get_current_time", "wait_for_notification")]).unserved_kinds() == {"wait", "time"}
     assert AobSurface().unserved_kinds() == frozenset() and RigSurface().unserved_kinds() == frozenset()  # before a listing every tool is served
@@ -71,9 +73,10 @@ def test_a_kind_the_row_does_not_serve_is_named_nowhere_and_refused(kind, server
             assert promise not in text, (kind, promise)
     board = _synthetic_board()
     board.unserved = surface.unserved_kinds()
-    args = {"declare": {"sensor_group": "tier2", "cycles": 1}, "wait": {"cycles": 2}, "time": {}}[kind]
-    assert f"step 1 ({kind}): leave this step out, since this row serves no {kind} step" in check_plan(
-        Plan(branch=1, mode="test_first", why="", steps=[Step(kind, args)]), board)
+    args = {"declare": {"sensor_group": "tier2", "cycles": 1}, "wait": {"timeout": 2}, "time": {}, "changes": {"cycle": 0}}[kind]
+    tool = OPTIONAL_KIND_TOOLS[kind]
+    assert f"step 1 ({tool}): leave this step out, since this row serves no {tool} step" in check_plan(
+        Plan(follow=1, why="", steps=[Step(tool, args)]), board)
 
 
 @pytest.mark.parametrize("server", (False, True))
@@ -85,31 +88,31 @@ def test_the_texts_of_a_row_that_serves_every_kind_are_those_of_today(server):
         "q", board.profile, [], 6, surface=AobSurface(), server=server)
 
 
-def test_the_mode_declare_is_refused_where_no_declaration_is_served():
+def test_a_declaration_is_refused_where_no_declaration_is_served():
     board = _synthetic_board()
-    plan = Plan(branch=1, mode="declare", why="", steps=[Step("declare", {"sensor_group": "tier2", "cycles": 1})])
+    plan = Plan(follow=1, why="", steps=[Step("declare_insufficient_evidence", {"sensor_group": "tier2", "cycles": 1})])
     assert check_plan(plan, board) == []
     board.unserved = frozenset({"declare"})
-    assert "mode declare: choose a mode among test_first, act_now and repair_as_test, since this row serves no declare step" in check_plan(plan, board)
+    assert ("step 1 (declare_insufficient_evidence): leave this step out, since this row serves no declare_insufficient_evidence step"
+            in check_plan(plan, board))
 
 
 def test_the_rule_writes_no_kind_the_row_does_not_serve():
     board = _synthetic_board()
     board.status["budget_left"] = 40  # no separating read fits, so the rule declares where it may
-    assert rule_plan(board, 6).mode == "declare"
+    assert mode_of(rule_plan(board, 6)) == "declare"
     board.unserved = frozenset({"declare", "wait", "time"})
     plan = rule_plan(board, 6)
-    assert plan.mode != "declare" and not {"declare", "wait", "time"} & {s.kind for s in plan.steps}
+    assert mode_of(plan) != "declare" and not {"declare", "wait", "time"} & {s.kind for s in plan.steps}
     board = _synthetic_board()
     board.ranking = None
     assert "declare" not in [s.kind for s in rule_plan(board, 6).steps]
 
 
-def test_the_change_summary_is_a_counted_call_where_served_and_a_local_answer_elsewhere():
+def test_the_change_summary_is_a_counted_call_where_served_and_no_step_elsewhere():
     served, without = _surface(WITH_OUR_TOOLS), _surface(WITHOUT_OUR_TOOLS)
     assert served.summary_is_call and served.bind("changes", None, since=3) == ("task", "summarize_changes_since", {"cycle": 3})
-    assert served.prompt_changes == RigSurface.prompt_changes
-    assert not without.summary_is_call and without.bind("changes", None, since=3) is None and without.prompt_changes == ""
+    assert not without.summary_is_call and without.bind("changes", None, since=3) is None and "changes" in without.unserved_kinds()
     reply = '{"since": 3, "time": 5, "cycles_elapsed": 2, "alarms": [], "work_orders_closed": []}\n{"budget_left": 10, "steps_left": 7, "cycle": 5}'
     data = served.parse("changes", "summarize_changes_since", reply, None, since=3)
     assert data["result"]["since"] == 3 and data["steps_left"] == 7 and data["time"] == 5 and served.calls == 1
@@ -124,7 +127,7 @@ def _row_board(world, preset, ours):  # noqa: F811
     surface = AobSurface()
     surface.listed({s: [SimpleNamespace(name=n) for n in layer_contract.tools_for(s, config)]
                     for s in (*layer_contract.AOB_SERVERS, layer_contract.TASK_SERVER)})
-    board = Board(reads_take_time=False, server=ours, summary_call=surface.summary_is_call)
+    board = Board(reads_take_time=False, server=ours)
     board.unserved = surface.unserved_kinds()
     board.set_profile(engine.public_profile())
     board.clock_runs = real_time.has_clock(config.clock_mode, config.durations)
@@ -140,13 +143,13 @@ def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(worl
     tail = board.completion(["pump"], commit=False)
     group = board.verification_group(board.repaired(["pump"]))
     assert board.verifies(group, ["pump"])
-    order, finish = Step("order", {"component": "pump", "prediction_id": "estimate"}), Step("finish")
+    order, finish = Step("create_work_order", {"component": "pump"}), Step("finish")
 
     def problems(*steps):
-        return check_plan(Plan(branch=1, mode="act_now", why="", steps=[order, *steps, finish]), board)
+        return check_plan(Plan(follow=1, why="", steps=[order, *steps, finish]), board)
     if ours:  # the wait is served: wait to the close, read one cycle, finish, as before
         assert "wait" not in board.unserved and board.forward_read == 0 and tail.reads == 1
-        assert problems(Step("wait", {"cycles": tail.first - board.time}), Step("read", {"sensor_group": group, "cycles": 1})) == []
+        assert problems(Step("wait_for_notification", {"timeout": tail.first - board.time}), Step("read_sensors", {"sensor_group": group, "cycles": 1})) == []
     elif preset == "real_time":  # no wait and no read that plays cycles: finish without a read is allowed
         assert board.forward_read == 0 and tail.reads == 0 and tail.first is None
         assert problems() == []
@@ -154,7 +157,7 @@ def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(worl
         played = tail.to_close + 1
         assert board.forward_read > 0 and tail.reads == 1 and tail.cycles == played * board.forward_read
         assert tail.read_price == played * board.read_price(group)
-        assert problems(Step("read", {"sensor_group": group, "cycles": played})) == []
+        assert problems(Step("read_sensors", {"sensor_group": group, "cycles": played})) == []
         assert any(f"read {group} over the cycles to the close" in p for p in problems())
 
 

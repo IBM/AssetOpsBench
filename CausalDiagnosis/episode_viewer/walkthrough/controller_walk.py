@@ -1,9 +1,16 @@
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import GUARD_COMMIT_FIRST
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import OPENING_KINDS
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import HANDLER_OF_TOOL
 
 
 COMMIT_KINDS = ("diagnose", "declare")
 FORCED_FINISH = (-1, 0)  # the label of a call after every plan, a finish outside every plan
+
+
+def step_kind(step):
+    """The handler of the controller that ran a step of plans.json, from the table tool that the step names under tool; a record
+    that names the step under kind is not read."""
+    return HANDLER_OF_TOOL.get(step.get("tool"))
 
 
 # ----- where the model calls and the plan steps fall -----
@@ -53,7 +60,7 @@ class Walk:
             self.take(self.tools["read"], (plan, k))
         handled, last = count, (plan, first + count - 1)
         ended = steps[first + count - 1] if first + count <= len(steps) else None
-        if ended is not None and ended["kind"] == "read":  # a read step right after the readings of a batch is the one that ended it
+        if ended is not None and step_kind(ended) == "read":  # a read step right after the readings of a batch is the one that ended it
             if (ended.get("observed") or {}).get("refused") is not None:
                 self.take(self.tools["read"], (plan, first + count))
             handled += 1
@@ -85,7 +92,7 @@ class Walk:
             self.take(self.tools["finish"], label)
 
     def step(self, step, label):
-        kind, status, note = step["kind"], step.get("status"), step.get("note") or ""
+        kind, status, note = step_kind(step), step.get("status"), step.get("note") or ""
         if (step.get("observed") or {}).get("stands"):  # a step whose effect already stood made no call of its own
             if kind == "read" or kind in COMMIT_KINDS:
                 self.take("rank_root_causes", label)  # the ranking brought up to date where it was stale, as before a commitment
@@ -152,12 +159,12 @@ def walk_matches_plans(calls, labels, plans, tools, ranked_at=None):
         for k, step in enumerate(plan.get("steps") or [], 1):
             mine = [c for c, label in zip(calls, labels) if label == (plan["index"], k)]
             observed = step.get("observed") or {}
-            if step["kind"] == "read" and observed.get("top_mass") is not None:
+            if step_kind(step) == "read" and observed.get("top_mass") is not None:
                 at = ranked_at.get((plan["index"], k), (plan["index"], k))
                 ranks = [c for c, label in zip(calls, labels) if label == at and c.tool == "rank_root_causes" and (c.answer or {}).get("candidates")]
                 if not ranks or ranks[0].answer["candidates"][0].get("probability") != observed["top_mass"]:
                     return False
-            if step["kind"] == "order" and observed.get("work_order"):
+            if step_kind(step) == "order" and observed.get("work_order"):
                 orders = [c for c in mine if c.tool == tools["order"] and c.result]
                 if not orders or order_id(orders[0].result) != observed["work_order"]:
                     return False

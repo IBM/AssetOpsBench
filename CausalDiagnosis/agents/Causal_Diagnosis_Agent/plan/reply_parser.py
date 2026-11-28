@@ -1,12 +1,10 @@
 import json
 import re
 import sys
-from . import plan_schema
+from . import plan_schema, readers
 
 
-JOINED_NAMES = re.compile(r"\s*(?:[+,&/]|\band\b)\s*")  # the joiners a model writes between several components of one order step
-COUNT_TEXT = re.compile(r"(-?)0*([0-9]+)")  # a count written as a string: the digits 0 to 9 after an optional minus sign
-NUMBER_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")  # a number written as a string, in the digits 0 to 9
+JOINED_NAMES = re.compile(r"\s*(?:[+,&/]|\band\b)\s*")  # the joiners a model writes between several targets of one repair step
 # the reason for a reply whose lists and objects nest deeper than the JSON decoder follows
 TOO_DEEP = "the reply nests its lists and objects deeper than the controller can read; return one JSON object"
 UNREADABLE = "the reply could not be read"  # the refusal of the last guard of read_reply, a fault of the reader and not of the model
@@ -89,130 +87,146 @@ def _encodable(value):
     return value
 
 
-def _integer_text(text):
-    """The integer that a string of the digits 0 to 9 after an optional minus sign writes, or None for any other string, a
-    superscript, a circled digit or a doubled sign among them. A string with more digits than LARGEST_INTEGER has reads as one past
-    it, so no conversion meets the limit that int() sets on the digits of a string."""
-    written = COUNT_TEXT.fullmatch(text.strip())
-    if written is None:
-        return None
-    sign, digits = written.groups()
-    magnitude = int(digits) if len(digits) <= len(str(plan_schema.LARGEST_INTEGER)) else plan_schema.LARGEST_INTEGER + 1
-    return -magnitude if sign else magnitude
+
+def _facts_at(facts, path):
+    """The value at a path of the facts, its keys separated by dots, or None where the facts do not hold it."""
+    value = facts
+    for key in path.split("."):
+        if not isinstance(value, dict) or key not in value:
+            return None
+        value = value[key]
+    return value
 
 
-def _count(value, minimum, name):
-    """An integer argument from minimum to LARGEST_INTEGER, written as a JSON integer, as a JSON number with an integral value or as
-    a string of digits (_integer_text), and the parser accepts all three forms."""
-    if isinstance(value, bool):
-        raise plan_schema.PlanError(f"{name} must be an integer, got {value!r}")
-    number = value
-    if isinstance(value, str):
-        number = _integer_text(value)
-    elif isinstance(value, float):  # an infinity, which no integer reaches, is past the largest
-        number = int(value) if value.is_integer() else plan_schema.LARGEST_INTEGER + 1 if value > plan_schema.LARGEST_INTEGER else None
-    if not isinstance(number, int) or number < minimum:
-        raise plan_schema.PlanError(f"{name} must be an integer of at least {minimum}, got {value!r}")
-    if number > plan_schema.LARGEST_INTEGER:
-        raise plan_schema.PlanError(f"{name} must be an integer of at most {plan_schema.LARGEST_INTEGER}, got {value!r}")
-    return number
+def _typed(value, schema, name, least=None):
+    """A written argument read by the type of its listed schema: (value, None) or (None, reason)."""
+    kind = schema.get("type")
+    if kind == "integer":
+        return readers.read_count(value, 0 if least is None else least, name)
+    if kind == "number":
+        return readers.read_number(value, least, None, name)
+    if kind == "string":
+        return readers.read_text(value, name)
+    if kind == "object":
+        return readers.read_object(value, name)
+    if kind == "array":
+        return readers.read_list(value, name)
+    if kind == "boolean":
+        return (value, None) if isinstance(value, bool) else (None, f"{name} must be true or false, got {value!r}")
+    return value, None
 
 
-def _number(value):
-    """The number that a JSON number, or a string of one in the digits 0 to 9, writes, or None; a boolean is no number."""
-    if isinstance(value, str):
-        return float(value.strip()) if NUMBER_TEXT.fullmatch(value.strip()) else None
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+def _fixed(text, schema):
+    """The value of fixed:<value>, typed by the listed schema of its argument."""
+    value = text.split(":", 1)[1]
+    return int(value) if schema.get("type") == "integer" else float(value) if schema.get("type") == "number" else value
 
 
-def _probability(value, name):
-    number = _number(value)
-    if number is None:
-        raise plan_schema.PlanError(f"{name} must be a number between 0 and 1, got {value!r}")
-    if not 0 <= number <= 1:  # NaN fails the test, and an integer is held against the range before any conversion to a float
-        raise plan_schema.PlanError(f"{name} must lie between 0 and 1, got {value!r}")
-    return float(number)
+def _omitted(row, args, facts, names):
+    """The values that the key omitted of the row gives the arguments among names that the step or the candidate leaves out:
+    a fixed value always, a path of the facts where the facts are given."""
+    properties = (row.schema or {}).get("properties") or {}
+    for argument, source in row.omitted.items():
+        if argument in names and argument not in args:
+            if source.startswith("fixed:"):
+                args[argument] = _fixed(source, properties.get(argument, {}))
+            elif facts is not None and _facts_at(facts, source) is not None:
+                args[argument] = _facts_at(facts, source)
+    return args
 
 
-def _finite(value, name):
-    """A number that a float holds, NaN and the infinities excluded."""
-    number = _number(value)
-    if number is None or not -sys.float_info.max <= number <= sys.float_info.max:  # as in _probability, NaN fails the test
-        raise plan_schema.PlanError(f"{name} must be a finite number, got {value!r}")
-    return float(number)
+def _steppable(table):
+    return [name for name, row in table.tools.items() if row.role != "advice" and not row.withheld]
 
 
-def _text(value, name):
-    if not isinstance(value, str) or not value.strip():
-        raise plan_schema.PlanError(f"{name} must be a non empty string, got {value!r}")
-    return value.strip()
+def _recall(args, name, table):
+    """The own step recall: the span of collapsed observations and, where a row states the key series, the series named."""
+    span = args.get("observations")
+    if not (isinstance(span, list) and len(span) == 2 and all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in span)
+            and span[0] <= span[1]):
+        raise plan_schema.PlanError(f"{name}: observations must be [first, last], two observation numbers with first not after last")
+    clean = {"observations": list(span)}
+    if args.get("series") not in (None, ""):
+        series, reason = readers.read_text(args["series"], f"{name}: series")
+        if reason:
+            raise plan_schema.PlanError(reason)
+        clean["series"] = series
+    return clean
 
 
-def parse_step(raw, index, components=()):
-    """The steps one raw step of a reply stands for: one, or one order per component when an order step joins several names of
-    the profile's components, as a model writes two components joined by a plus sign or a comma, since every order names one
-    component. A name the profile holds is never split, whatever characters it holds, and before the profile is read no name is."""
+def _split(row, clean, facts):
+    """The steps of a repair write that names several targets joined by a plus sign, a comma or "and", one per target, as a model
+    writes two components in one order step; a target the facts list is never split, and without the facts no target is."""
+    names = tuple(_facts_at(facts, row.values[row.target]) or ()) if facts is not None and row.target in row.values else ()
+    written = clean.get(row.target)
+    parts = [p for p in JOINED_NAMES.split(written) if p] if isinstance(written, str) else []
+    if written in names or len(parts) < 2 or not all(p in names for p in parts):
+        return [clean]
+    return [{**clean, row.target: part} for part in parts]
+
+
+def read_step(raw, index, table, forms, facts=None):
+    """(steps, notes): the steps that one raw step of a reply stands for and the notes on the arguments that the controller writes, or
+    a PlanError that names the reason. A step names a tool of the table that a step can name, or recall. A written argument is read by
+    the type of its listed schema; one that a row fills is dropped with a note, and a key that no argument has is not read. A rank
+    under candidate of a commit write with candidate arguments goes to Step.candidate, and such a step that writes neither a rank nor
+    any of those arguments follows the candidate of rank 1. An argument of a key each left empty or left out stands for every legal
+    value. The values of the key omitted are written before the check; then a required argument still missing is refused. A step
+    carries evidence only where its row fills an argument from it. Every expectation of forms is read by its reader; a wait that
+    states none expects that no alarm arrives during it."""
     if not isinstance(raw, dict):
         raise plan_schema.PlanError(STEP_NOT_OBJECT.format(number=index))
-    written = raw.get("kind")
-    kind = plan_schema.KIND_ALIASES.get(written, written) if isinstance(written, str) else written  # a kind is a string before any lookup
-    if kind not in plan_schema.KINDS:
-        raise plan_schema.PlanError(f"step {index}: kind must be one of {', '.join(plan_schema.KINDS)}, got {written!r}")
-    args = raw.get("args") or {}
-    expect = raw.get("expect") or {}
-    # only a step whose call records evidence carries it, so the key of any other step is not read, whatever it holds
-    evidence = (raw.get("evidence") or []) if kind in plan_schema.EVIDENCE_KINDS else []
+    tool, names = raw.get("tool"), _steppable(table) + list(plan_schema.OWN_STEPS)
+    if not isinstance(tool, str) or not tool:
+        raise plan_schema.PlanError(NO_TOOL.format(number=index, tools=", ".join(names)))
+    if tool not in names:
+        raise plan_schema.PlanError(UNKNOWN_TOOL.format(number=index, tool=tool, tools=", ".join(names)))
+    name, args, expect = f"step {index} ({tool})", raw.get("args") or {}, raw.get("expect") or {}
     if not isinstance(args, dict) or not isinstance(expect, dict):
-        raise plan_schema.PlanError(f"step {index}: args and expect must be objects")
+        raise plan_schema.PlanError(f"{name}: args and expect must be objects")
+    if tool in plan_schema.OWN_STEPS:
+        return [plan_schema.Step(tool, _recall(args, name, table))], []
+    row = table.tools[tool]
+    properties = (row.schema or {}).get("properties") or {}
+    evidence = (raw.get("evidence") or []) if "evidence" in row.fills.values() else []
     if not isinstance(evidence, list) or not all(isinstance(e, str) for e in evidence):
-        raise plan_schema.PlanError(f"step {index}: evidence must be a list of identifier strings")
-    name = f"step {index} ({kind})"
+        raise plan_schema.PlanError(f"{name}: evidence must be a list of identifier strings")
+    clean, notes, rank = {}, [], None
+    for argument, value in args.items():
+        if argument in row.fills:
+            notes.append(FILLED.format(argument=argument, tool=tool))
+        elif argument == "candidate" and row.candidate:
+            rank, reason = readers.read_count(value, 1, f"{name}: candidate")
+            if reason:
+                raise plan_schema.PlanError(reason)
+        elif argument in properties:
+            if argument == row.each and value in ("", None):
+                continue
+            if argument == row.waits and readers.read_count(value, 0, f"{name}: {argument}")[0] == 0:
+                value = 1  # a wait of 0 asks for the next event, which the first unit brings, so it reads as 1, before the check of minimum
+            clean[argument], reason = _typed(value, properties[argument], f"{name}: {argument}", row.minimum.get(argument))
+            if reason:
+                raise plan_schema.PlanError(reason)
+    if row.candidate and rank is None and not any(argument in clean for argument in row.candidate):
+        rank = 1
+    if row.each and row.each not in clean:
+        clean[row.each] = ""
+    _omitted(row, clean, facts, [a for a in properties if not (rank is not None and a in row.candidate)])
+    covered = {*row.fills, *row.omitted, *((row.each,) if row.each else ()), *(row.candidate if rank is not None else ())}
+    missing = [a for a in (row.schema or {}).get("required") or () if a in properties and a not in covered and a not in clean]
+    if missing:
+        raise plan_schema.PlanError(f"{name}: {missing[0]} is a required argument of {tool}")
+    clean_expect = {}
+    for key, reader in (forms.get(tool) or {}).items():
+        if key in expect:
+            clean_expect[key], reason = reader(expect[key])
+            if reason:
+                raise plan_schema.PlanError(f"{name}: {reason}")
+    if row.waits and "no_event" in (forms.get(tool) or {}) and "no_event" not in expect:
+        clean_expect["no_event"] = [ALARM]
     cited = [e.strip() for e in evidence if e.strip()]
-    clean_args, clean_expect = {}, {}
-    if kind == "read":
-        clean_args = {"sensor_group": _text(args.get("sensor_group"), f"{name}: sensor_group"), "cycles": _count(args.get("cycles", 1), 1, f"{name}: cycles")}
-        if "top_rank" in expect:
-            clean_expect["top_rank"] = _count(expect["top_rank"], 1, f"{name}: expect.top_rank")
-        if "top_mass_at_least" in expect:
-            clean_expect["top_mass_at_least"] = _probability(expect["top_mass_at_least"], f"{name}: expect.top_mass_at_least")
-        if "effective_at_most" in expect:
-            clean_expect["effective_at_most"] = _finite(expect["effective_at_most"], f"{name}: expect.effective_at_most")
-        if "outside" in expect:
-            outside = expect["outside"]
-            if not isinstance(outside, list) or not all(isinstance(c, str) and c.strip() for c in outside):
-                raise plan_schema.PlanError(f"{name}: expect.outside must be a list of channel names")
-            clean_expect["outside"] = [c.strip() for c in outside]
-    elif kind == "diagnose":
-        clean_args = {"rank": _count(args.get("rank", 1), 1, f"{name}: rank")}
-        if "top_rank" in expect:  # without one the controller expects what the advice of the run's repair choice expects (runner._diagnose)
-            clean_expect["top_rank"] = _count(expect["top_rank"], 1, f"{name}: expect.top_rank")
-    elif kind == "declare":
-        clean_args = {"sensor_group": _text(args.get("sensor_group"), f"{name}: sensor_group"), "cycles": _count(args.get("cycles", 1), 1, f"{name}: cycles")}
-    elif kind == "order":
-        prediction = _text(args.get("prediction_id") or plan_schema.ESTIMATE, f"{name}: prediction_id")
-        written = _text(args.get("component"), f"{name}: component")
-        parts = [c for c in JOINED_NAMES.split(written) if c]
-        named = parts if written not in components and len(parts) > 1 and all(p in components for p in parts) else [written]
-        clean_expect["prediction_id"] = _text(expect.get("prediction_id") or prediction, f"{name}: expect.prediction_id")
-        if "recovery_at_least" in expect:
-            clean_expect["recovery_at_least"] = _probability(expect["recovery_at_least"], f"{name}: expect.recovery_at_least")
-        return [plan_schema.Step(kind=kind, args={"component": c, "prediction_id": prediction}, expect=dict(clean_expect), evidence=list(cited)) for c in named]
-    elif kind == "wait":
-        # a wait of 0 cycles asks for the next event, which the first cycle brings, so it reads as 1
-        clean_args = {"cycles": max(1, _count(args.get("cycles", 1), 0, f"{name}: cycles"))}
-        clean_expect = {"no_new_alarm": bool(expect.get("no_new_alarm", True))}
-    elif kind == "recall":  # the full rows of collapsed observations back on the board
-        span = args.get("observations")
-        if not (isinstance(span, list) and len(span) == 2 and all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in span)
-                and span[0] <= span[1]):
-            raise plan_schema.PlanError(f"{name}: observations must be [first, last], two observation numbers with first not after last")
-        clean_args = {"sensor_group": _text(args.get("sensor_group"), f"{name}: sensor_group"), "observations": list(span)}
-    elif kind == "failure_modes":
-        component = args.get("component") or ""
-        if not isinstance(component, str):
-            raise plan_schema.PlanError(f"{name}: component must be a component name, or empty for every component")
-        clean_args = {"component": component.strip()}
-    return [plan_schema.Step(kind=kind, args=clean_args, expect=clean_expect, evidence=cited)]
+    pieces = _split(row, clean, facts) if row.target else [clean]
+    return [plan_schema.Step(tool, piece, dict(clean_expect), list(cited), rank) for piece in pieces], notes
 
 
 def _undecoded_object(text):
@@ -230,12 +244,16 @@ def _undecoded_object(text):
 
 
 FINISH_LAST = "finish must be the last step of the plan"
+ALARM = "alarm"  # the event that a wait expects not to arrive where its step states no expectation
+UNKNOWN_TOOL = "step {number}: {tool} is no tool of this episode, and the tools are {tools}"
+NO_TOOL = "step {number} names no tool; name the tool of every step under \"tool\", one of {tools}"
+FILLED = "The controller writes {argument} of {tool}, so the value your plan wrote for it was dropped."
 
 
 def _plan_head(text, plan_length):
-    """The plan object of the model's reply, its steps as written and its head, the branch, the mode and the why, or a PlanError
-    that names what is wrong. When the last complete object holds no steps and an object of the reply does not decode, the plan
-    object is the incomplete one, and the error is the decoder's for it."""
+    """The plan object of the model's reply, its steps as written and its head, the followed rank and the why, or a PlanError that
+    names what is wrong. When the last complete object holds no steps and an object of the reply does not decode, the plan object is
+    the incomplete one, and the error is the decoder's for it."""
     data = last_json_object(text or "")
     steps = None if data is None else data.get("steps")
     if not isinstance(steps, list) or not steps:
@@ -248,83 +266,91 @@ def _plan_head(text, plan_length):
         raise plan_schema.PlanError("the plan needs a non empty list under steps")
     if plan_length is not None and len(steps) > plan_length:
         raise plan_schema.PlanError(f"the plan has {len(steps)} steps, at most {plan_length} are allowed")
-    mode = data.get("mode")
-    if mode not in plan_schema.MODES:
-        raise plan_schema.PlanError(f"mode must be one of {', '.join(plan_schema.MODES)}, got {mode!r}")
-    branch = data.get("branch")
-    branch = _count(branch, 1, "branch") if branch is not None else None
+    follow = data.get("follow")
+    if follow is not None:
+        follow, reason = readers.read_count(follow, 1, "follow")
+        if reason:
+            raise plan_schema.PlanError(reason)
     why = data.get("why", "")
     if not isinstance(why, str):
         raise plan_schema.PlanError("why must be a string")
-    return data, steps, branch, mode, why.strip()
+    return data, steps, follow, why.strip()
 
 
 def _split_count(parsed, plan_length):
-    """The count of steps once the joined components of the order steps are split, which bears on the plan as a whole."""
+    """The count of steps once the joined targets of the repair steps are split, which bears on the plan as a whole."""
     if plan_length is not None and len(parsed) > plan_length:
         raise plan_schema.PlanError(f"the plan has {len(parsed)} steps once the joined components of its order steps are split into one order each, "
-                        f"at most {plan_length} are allowed")
+                                    f"at most {plan_length} are allowed")
 
 
-def parse_plan(text, plan_length, components=()):
-    """The plan in the model's reply, or a PlanError that names what is wrong; components are those of the profile, which an
-    order step that joins several names is split into."""
-    data, steps, branch, mode, why = _plan_head(text, plan_length)
-    parsed = [step for i, raw in enumerate(steps) for step in parse_step(raw, i + 1, components)]
-    _split_count(parsed, plan_length)
-    if any(s.kind == "finish" for s in parsed[:-1]):
-        raise plan_schema.PlanError(FINISH_LAST)
-    return plan_schema.Plan(branch=branch, mode=mode, why=why, steps=parsed, raw=text, candidates=parse_candidates(data.get("candidates")))
+def _written_tool(raw):
+    """The tool of a step as the reply wrote it, for a step that does not run."""
+    tool = raw.get("tool") if isinstance(raw, dict) else None
+    return tool if isinstance(tool, str) and tool else "no tool"
 
 
-def _written_kind(raw):
-    """The kind of a step as the reply wrote it, for a step that does not run."""
-    kind = raw.get("kind") if isinstance(raw, dict) else None
-    return kind if isinstance(kind, str) and kind else "no kind"
-
-
-def parse_usable_plan(text, plan_length, components=()):
-    """The plan in the model's reply up to its first step that the parser cannot use, with that step (plan_schema.Unusable) or
-    None: a step that does not parse, or a finish with steps after it, since a finish ends the episode. The steps before it are
-    those the reply wrote. A reply whose JSON object, head or candidates do not parse, and a plan with more steps than plan_length,
-    raise a PlanError, since they bear on the plan as a whole."""
-    data, steps, branch, mode, why = _plan_head(text, plan_length)
-    candidates = parse_candidates(data.get("candidates"))
-    parsed, unusable = [], None
+def _usable(text, table, forms, plan_length, facts):
+    data, steps, follow, why = _plan_head(text, plan_length)
+    candidates = parse_candidates(data.get("candidates"), table, facts)
+    parsed, notes, unusable = [], [], None
     for i, raw in enumerate(steps, 1):
         try:
-            taken = parse_step(raw, i, components)
+            taken, noted = read_step(raw, i, table, forms, facts)
         except plan_schema.PlanError as exc:
-            unusable = plan_schema.Unusable(step=len(parsed) + 1, reasons=[str(exc)], kinds=[_written_kind(r) for r in steps[i - 1:]])
+            unusable = plan_schema.Unusable(step=len(parsed) + 1, reasons=(str(exc),), kinds=tuple(_written_tool(r) for r in steps[i - 1:]))
             break
         parsed += taken
+        notes += noted
     _split_count(parsed, plan_length)
-    early = next((k for k, s in enumerate(parsed, 1) if s.kind == "finish" and (k < len(parsed) or unusable is not None)), None)
-    if early is not None:  # a finish with steps after it, the parsed ones and those of a step that does not parse
-        later = unusable or plan_schema.Unusable(step=len(parsed) + 1, reasons=[], kinds=[])
-        unusable = plan_schema.Unusable(step=early, reasons=[FINISH_LAST, *later.reasons], kinds=[s.kind for s in parsed[early - 1:]] + later.kinds)
+    ends = table.end_tool()
+    early = next((k for k, s in enumerate(parsed, 1) if s.tool == ends and (k < len(parsed) or unusable is not None)), None)
+    if early is not None:  # the write that ends the episode with steps after it, the parsed ones and those of a step that does not parse
+        later = unusable or plan_schema.Unusable(step=len(parsed) + 1, reasons=(), kinds=())
+        unusable = plan_schema.Unusable(step=early, reasons=(FINISH_LAST, *later.reasons), kinds=tuple(s.tool for s in parsed[early - 1:]) + later.kinds)
         parsed = parsed[:early - 1]
-    return plan_schema.Plan(branch=branch, mode=mode, why=why, steps=parsed, raw=text, candidates=candidates), unusable
+    plan = plan_schema.Plan(follow=follow, why=why, steps=parsed, candidates=candidates, raw=text, notes=list(dict.fromkeys(notes)))
+    return plan_schema.Parsed(plan=plan, unusable=unusable, refusal=None)
 
 
-def parse_candidates(raw):
-    """The model's own candidates of a plan in its order, each {"levels": {component: level}, "failure_mode_ids": [...]}, a
-    component left out being at its healthy level; the check holds the components and the levels, of whatever type the
-    profile gives them, against the profile."""
+def parse_usable_plan(text, table, forms, plan_length, facts=None):
+    """The Parsed of a reply, the one way in for a plan: the plan up to its first step that the controller cannot use, with that step
+    as Unusable (a step that does not read, or the write that ends the episode with steps after it), or the Refusal of a reply
+    without a plan head, whose JSON object, head or candidates do not read, or with more steps than plan_length. forms is
+    {tool: {expectation key: reader}} (readers.expectation_forms); facts the public facts once the facts tool is answered, else None,
+    from which the omitted values that name a path of the facts and the split of joined targets are written. The last guard turns
+    any other exception into the refusal UNREADABLE with the class name of the exception, a fault of the reader and never of the
+    model, so the planning call cannot raise. The notes on dropped arguments ride on Plan.notes."""
+    try:
+        return _usable(text, table, forms, plan_length, facts)
+    except plan_schema.PlanError as exc:
+        return plan_schema.Parsed(plan=None, unusable=None, refusal=plan_schema.Refusal(reason=str(exc)))
+    except Exception as exc:  # the last guard of the boundary, RecursionError included
+        return plan_schema.Parsed(plan=None, unusable=None, refusal=plan_schema.Refusal(reason=UNREADABLE, fault=type(exc).__name__))
+
+
+def parse_candidates(raw, table, facts=None):
+    """The model's own candidates of a plan in its order, each {argument that states the answer: value, ..., "cites": [...]}: the
+    candidate arguments of the first commit write that holds any, as written, and those it leaves out at the values that the key
+    omitted names where the facts are given; the check holds the values against the facts. A key that is no candidate argument is
+    not read."""
     if raw is None:
         return []
     if not isinstance(raw, list):
         raise plan_schema.PlanError("candidates must be a list")
+    row = next((table.tools[name] for name in table.commit_tools() if table.tools[name].candidate), None)
+    arguments = row.candidate if row is not None else ()
     out = []
     for i, item in enumerate(raw, 1):
-        levels = item.get("levels") if isinstance(item, dict) else None
-        if not isinstance(levels, dict):
-            raise plan_schema.PlanError(f"candidate {i} needs levels, an object from component to level")
-        ids = item.get("failure_mode_ids") or []
-        if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids):
-            raise plan_schema.PlanError(f"candidate {i}: failure_mode_ids must be a list of identifier strings")
-        out.append({"levels": {str(c): v for c, v in levels.items()},
-                    "failure_mode_ids": [x.strip() for x in ids if x.strip()]})
+        if not isinstance(item, dict):
+            raise plan_schema.PlanError(f"candidate {i} must be an object of the arguments that state the answer")
+        cites = item.get("cites") or []
+        if not isinstance(cites, list) or not all(isinstance(x, str) for x in cites):
+            raise plan_schema.PlanError(f"candidate {i}: cites must be a list of identifier strings")
+        values = {argument: item[argument] for argument in arguments if argument in item}
+        if row is not None:
+            _omitted(row, values, facts, arguments)
+        out.append({**{a: values[a] for a in arguments if a in values}, "cites": [x.strip() for x in cites if x.strip()]})
     return out
 
 

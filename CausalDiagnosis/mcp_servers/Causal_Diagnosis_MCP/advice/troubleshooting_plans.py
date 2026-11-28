@@ -52,10 +52,10 @@ def visit_schedule(view, components, mode="standard"):
 def completion_rules(view):
     """The public values of the rule of finishing a repair (servers/public_rules/repair_completion.py) on the row of the view:
     a row that reads a record serves the cycles before the clock, so its verifying read comes one cycle after the close, takes no
-    time and follows a wait whose change summary needs no call; a cycle runs after a close on the rig and, on such a row, where
-    its tool table lists the clock. Where the table lists no wait, the verifying read is a forward read that plays the cycles to
-    the close at the declared read duration, or none where that duration is 0; where it lists the change summary, the summary is a
-    call (the agent's rule, CausalDiagnosis/agents/Causal_Diagnosis_Agent/situation_board/ Board.rules)."""
+    time; a cycle runs after a close on the rig and, on such a row, where its tool table lists the clock. Where the table lists no
+    wait, the verifying read is a forward read that plays the cycles to the close at the declared read duration, or none where that
+    duration is 0. A wait asks no change summary, so no call of one is counted (the agent's rule,
+    CausalDiagnosis/agents/Causal_Diagnosis_Agent/situation_board/ Board.rules)."""
     durations, prices = view.rules["durations"], view.rules["prices"]
     recorded = view.reads_record
     listed = {row.get("name") for row in view.rules.get("tools", ())}
@@ -65,7 +65,7 @@ def completion_rules(view):
                  priority={c: view.priority(c) for c in view.components},
                  order_price={c: (prices.get("parts") or {}).get(c, 0) + (prices.get("repair_charge") or 0) for c in view.components},
                  visit_charge=view.visit_charge(), read_duration=0 if recorded else durations.get("read_per_cycle", 0),
-                 first_offset=1 if recorded else 0, summary_call=not recorded or "summarize_changes_since" in listed, clock_runs=clock_runs,
+                 first_offset=1 if recorded else 0, clock_runs=clock_runs,
                  wait_served=wait_served, forward_read=0 if wait_served or not clock_runs else durations.get("read_per_cycle", 0))
 
 

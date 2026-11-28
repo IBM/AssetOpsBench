@@ -59,7 +59,7 @@ def plan_text(plan):
     text = f"plan {plan['index']}, {SOURCE_WORDS.get(plan.get('source'), str(plan.get('source')).replace('_', ' '))}"
     if plan.get("after_surprise"):
         text += ", a re-plan after the surprise"
-    text += ((f", mode {body.get('mode')}" if body.get("mode") else "") + (f", branch {formatting.num(body['branch'])}" if body.get("branch") is not None else "")
+    text += ((f", following rank {formatting.num(body['follow'])}" if body.get("follow") is not None else "")
              + f", written as {formatting.quoted(body.get('why') or '', 200)}.")
     if steps:
         text += " It ran " + formatting.joined(f"{call_placement.step_args_text(s)} ({call_placement.step_outcome(s)})" for s in steps) + "."
@@ -98,10 +98,10 @@ def rewind_text(plan, k, refuted, board, next_plan, end_reason):
     if next_plan is None:
         return text + f" No plan followed, the episode ended by {end_reason or 'the environment'}."
     body = next_plan.get("plan") or {}
-    ordered = [(s.get("args") or {}).get("component") for s in body.get("steps") or [] if s.get("kind") == "order"]
+    ordered = [(s.get("args") or {}).get("component") for s in body.get("steps") or [] if controller_walk.step_kind(s) == "order"]
     return (text + (" The controller ranked again and the" if board.get("server", True) else " The") + f" next plan, plan {next_plan['index']}, "
-            f"{SOURCE_WORDS.get(next_plan.get('source'), str(next_plan.get('source')).replace('_', ' '))}, mode {body.get('mode')}"
-            + (f", branch {formatting.num(body['branch'])}" if body.get("branch") is not None else "") + f", written as {formatting.quoted(body.get('why') or '', 200)}, "
+            f"{SOURCE_WORDS.get(next_plan.get('source'), str(next_plan.get('source')).replace('_', ' '))}"
+            + (f", following rank {formatting.num(body['follow'])}" if body.get("follow") is not None else "") + f", written as {formatting.quoted(body.get('why') or '', 200)}, "
             + (f"orders the {formatting.joined(ordered)}." if ordered else "orders nothing."))
 
 

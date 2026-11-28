@@ -19,8 +19,8 @@ from CausalDiagnosis.utils.json_files import read_json
 
 ROW = "repair_rules_token_clock"
 IDLE = "Still weighing the repair."  # the reply of the idle turn, which parses as no plan
-READ = {"kind": "read", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}
-FINISH = {"kind": "finish", "args": {}, "expect": {}, "evidence": []}
+READ = {"tool": "read_sensors", "args": {"sensor_group": "tier3", "cycles": 1}, "expect": {}, "evidence": []}
+FINISH = {"tool": "finish", "args": {}, "expect": {}, "evidence": []}
 
 
 class ThinkingPlanner(ScriptedPlanner):
@@ -45,17 +45,17 @@ def _plans(component, level, server, seen):
         if advised and server:
             return advised
         if "Commitment: none" in prompt:
-            head = {"branch": 1 if server else None, "mode": "act_now", "why": "scripted", "steps": [
-                {"kind": "diagnose", "args": {"rank": 1}, "expect": {}, "evidence": []},
-                {"kind": "order", "args": {"component": component, "prediction_id": "estimate"}, "expect": {}, "evidence": []}]}
+            head = {"follow": 1 if server else None, "why": "scripted", "steps": [
+                {"tool": "submit_diagnosis", "args": {"candidate": 1}, "expect": {}, "evidence": []},
+                {"tool": "create_work_order", "args": {"component": component}, "expect": {}, "evidence": []}]}
             if not server:
-                head["candidates"] = [{"levels": {component: level}, "failure_mode_ids": []}]
+                head["candidates"] = [{component: level, "cites": []}]
             return json.dumps(head)
         if not state["idle"]:
             state["idle"] = True
             return IDLE
         seen.append(prompt)
-        return plan_json([READ] if len(seen) == 1 else [READ, FINISH], mode="test_first")
+        return plan_json([READ] if len(seen) == 1 else [READ, FINISH])
     return plans
 
 

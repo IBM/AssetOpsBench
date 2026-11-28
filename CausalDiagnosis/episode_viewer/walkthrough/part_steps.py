@@ -92,9 +92,9 @@ def causal_plan_lines(ep):
     out += ["The controller's plans, `plans.json`, follow. A plan made after a surprise is a re-plan. The source says who wrote the "
             "plan, the model (on a run of older code also the model on a retry or after a repair), nobody when the model's plan "
             "failed to parse or to pass the plan check and nothing ran, or the rule only test tool.", ""]
-    out += formatting.table(["Plan", "Source", "After a surprise", "Mode", "Branch followed", "Why line of the plan", "Steps run"],
+    out += formatting.table(["Plan", "Source", "After a surprise", "Rank followed", "Why line of the plan", "Steps run"],
                  [(formatting.num(p.get("index")), str(p.get("source")).replace("_", " "), "yes" if p.get("after_surprise") else "no",
-                   (p.get("plan") or {}).get("mode") or "", formatting.num((p.get("plan") or {}).get("branch")),
+                   formatting.num((p.get("plan") or {}).get("follow")),
                    formatting.quoted((p.get("plan") or {}).get("why") or "", 240),
                    f"{len(p.get('steps') or [])} of {len((p.get('plan') or {}).get('steps') or [])}") for p in plans])
     return out + [""]

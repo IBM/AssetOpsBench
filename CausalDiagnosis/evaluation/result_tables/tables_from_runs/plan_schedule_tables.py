@@ -6,6 +6,8 @@ from CausalDiagnosis.experiments.table_definitions.experiment_tables import PARA
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
 from . import cell_statistics, family_correction, episode_selection
 
+READ_TOOL = "read_sensors"  # the table tool of a read step in the plans of plans.json
+
 
 PARALLEL_METRICS = ("repair_declared", "repair_delay", "thinking_cycles", "work_orders", "downtime_total", "pass", "cost_normalized", "llm_calls",
                     "ranking_calls")
@@ -53,7 +55,7 @@ def advised_batches(episode):
         advised = [(read["sensor_group"], int(read["cycles"])) for read in (record.get("schedule") or {}).get("reads") or []][:cut]
         if not advised or not str(record.get("source", "")).startswith(MODEL_PLAN):
             continue
-        reads = takewhile(lambda step: step.get("kind") == "read", (record.get("plan") or {}).get("steps") or [])
+        reads = takewhile(lambda step: step.get("tool") == READ_TOOL, (record.get("plan") or {}).get("steps") or [])
         kept.append([(step["args"]["sensor_group"], int(step["args"]["cycles"])) for step in reads] == advised)
     return kept
 

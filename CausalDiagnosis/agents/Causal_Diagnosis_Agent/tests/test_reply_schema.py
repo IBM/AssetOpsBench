@@ -1,4 +1,4 @@
-"""The schema of a reply (plan/reply_schema.py): per row the variants and the modes it serves, the keywords and the bounds it
+"""The schema of a reply (plan/reply_schema.py): per row the forms of the tools it serves, the keywords and the bounds it
 uses, its property against the reader (every reply that the schema takes, within the reader's domain, is read with no reason),
 the values outside that domain that the reader refuses, and the request field in the forms that SGLang and vLLM document."""
 import json
@@ -8,8 +8,14 @@ import jsonschema
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema, reply_schema
+from types import SimpleNamespace
+
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.conftest import rig_surface
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema, readers, reply_schema
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_parser import FINISH_LAST, parse_differential, parse_usable_plan
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_tool_table import LIVE_CASES, _live_table, _ours, live_id
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests import fixture_declarations as fx
 
 
 # the keywords that the xgrammar compiler of both engines handles; it drops not, if, then, else, dependentRequired, multipleOf,
@@ -19,12 +25,46 @@ HANDLED_KEYWORDS = {"type", "properties", "required", "additionalProperties", "c
                     "minLength", "minimum", "maximum"}
 
 
-def _row_schema(unserved=frozenset(), opening=plan_schema.SURFACE_KINDS, recall=True, plan_length=None):
-    return reply_schema.plan_schema_of(reply_schema.served_kinds(unserved, opening, recall), reply_schema.served_modes(unserved), plan_length)
+RIG_SERVERS = ("hydraulic_rig", "causal_diagnosis")
+ROWS = ("rig", *(f"aob_{row}" for row in fx.AOB_ROWS))  # the rows that the agent plays, whose listings the freeze's fixtures hold
+# the tables of the property: those of the fixture rows, and the present agent's table of every registered row on both surfaces, with and without the
+# diagnostics server, from the listing of an episode (test_tool_table._live_table)
+TABLES = (*ROWS, *LIVE_CASES)
+
+
+def _table_of(case):
+    return _ours(case) if isinstance(case, str) else _live_table(*case)[2]
+
+
+def _case_id(case):
+    return case if isinstance(case, str) else live_id(case)
+
+
+def _table(drop=()):
+    """The table of the rig's own action server with the diagnostics server, from the contracts, without the tools of drop."""
+    declaration = rig_surface().declaration(None)
+    listing = {server: [t for t in tools if t["name"] not in drop] for server, tools in tool_table.contract_listing(declaration, RIG_SERVERS).items()}
+    return tool_table.table_of_episode(declaration, listing, RIG_SERVERS)
+
+
+def _schema_of(table, recall=True, plan_length=None):
+    return reply_schema.plan_schema_of(table, readers.expectation_forms(table, ()), SimpleNamespace(recall=recall, plan_length=plan_length))
+
+
+def _row_schema(drop=(), recall=True, plan_length=None):
+    return _schema_of(_table(drop), recall, plan_length)
+
+
+def _read(text, plan_length=None, table=None):
+    """(plan, unusable) of a reply read on table, the rig's by default, which must not be refused whole."""
+    table = _table() if table is None else table
+    parsed = parse_usable_plan(text, table, readers.expectation_forms(table, ()), plan_length)
+    assert parsed.refusal is None, parsed.refusal
+    return parsed.plan, parsed.unusable
 
 
 def _variants(schema):
-    return [v["properties"]["kind"]["const"] for v in schema["properties"]["steps"]["items"]["anyOf"]]
+    return [v["properties"]["tool"]["const"] for v in schema["properties"]["steps"]["items"]["anyOf"]]
 
 
 def _nodes(schema, path=()):
@@ -41,40 +81,48 @@ def _nodes(schema, path=()):
             yield from _nodes(value, (*path, key))
 
 
+def _steppable(table):
+    return [name for name, row in table.tools.items() if row.role != "advice" and not row.withheld]
+
+
 # ----- per row -----
 
-@pytest.mark.parametrize("unserved", [frozenset(), frozenset({"declare"}), frozenset({"wait", "time"})])
-def test_a_row_schema_holds_a_variant_and_a_mode_only_for_what_the_row_serves(unserved):
-    schema = _row_schema(unserved, opening=tuple(k for k in plan_schema.SURFACE_KINDS if k not in unserved))
-    assert set(_variants(schema)) == set(plan_schema.KINDS) - unserved, _variants(schema)
-    assert _variants(schema) == [k for k in plan_schema.KINDS if k in _variants(schema)]  # in the order of KINDS
-    assert schema["properties"]["mode"]["enum"] == [m for m in plan_schema.MODES if m not in unserved]
+@pytest.mark.parametrize("drop", [(), ("declare_insufficient_evidence",), ("wait_for_notification",)])
+def test_a_row_schema_holds_a_form_only_for_the_tools_the_row_serves_and_no_mode(drop):
+    schema = _row_schema(drop)
+    assert _variants(schema) == _steppable(_table(drop)) + ["recall"] and not set(drop) & set(_variants(schema))
+    assert "mode" not in schema["properties"] and "branch" not in schema["properties"]
 
 
-def test_a_row_schema_leaves_out_the_reads_the_surface_does_not_need_and_the_recall_with_the_switch_off():
-    rig = _row_schema(opening=())
-    assert not {"time", "extent"} & set(_variants(rig)) and "recall" in _variants(rig)
-    assert "recall" not in _variants(_row_schema(recall=False))
+def test_a_row_schema_leaves_out_the_recall_with_the_switch_off_and_counts_the_steps_with_the_option():
+    assert "recall" in _variants(_row_schema()) and "recall" not in _variants(_row_schema(recall=False))
+    assert not {"get_current_time", "lookup_fix"} & set(_variants(_row_schema()))  # withheld on the rig's own server
     assert "maxItems" not in _row_schema()["properties"]["steps"]
     assert _row_schema(plan_length=6)["properties"]["steps"]["maxItems"] == 6
 
 
-def test_the_top_of_a_plan_puts_the_free_text_first_and_a_step_its_kind_first():
+def test_the_top_of_a_plan_puts_the_free_text_first_and_a_step_its_tool_first():
     schema = _row_schema()
-    assert list(schema["properties"]) == ["why", "branch", "mode", "candidates", "steps"]
-    assert schema["required"] == ["why", "mode", "steps"] and schema["additionalProperties"] is False
+    assert list(schema["properties"]) == ["why", "follow", "candidates", "steps"]
+    assert schema["required"] == ["why", "steps"] and schema["additionalProperties"] is False
+    fills_evidence = {name for name, row in _table().tools.items() if "evidence" in row.fills.values()}
     for variant in schema["properties"]["steps"]["items"]["anyOf"]:
-        assert list(variant["properties"])[0] == "kind"
-        assert ("evidence" in variant["properties"]) == (variant["properties"]["kind"]["const"] in plan_schema.EVIDENCE_KINDS)
+        assert list(variant["properties"])[0] == "tool"
+        assert ("evidence" in variant["properties"]) == (variant["properties"]["tool"]["const"] in fills_evidence)
 
 
 # ----- what the schema holds and what it never holds -----
 
 def _keys_of_the_form():
-    keys = (set(plan_schema.HEAD_FORM) | set(plan_schema.CANDIDATE_FORM) | set(plan_schema.DIFFERENTIAL_FORM)
-            | {"kind", "args", "expect", "evidence", "differential"})
-    for form in plan_schema.STEP_FORM.values():
-        keys |= set(form["args"]) | set(form["expect"])
+    """The keys that a plan or a differential may hold: the head, the keys of a step, the listed arguments of every tool of the
+    table, the rank of a candidate, the expectation keys of the forms, the cites, the keys of the recall and of the differential."""
+    table = _table()
+    keys = {"why", "follow", "candidates", "steps", "tool", "args", "expect", "evidence", "candidate", "cites", "observations", "series",
+            "differential", *reply_schema.DIFFERENTIAL_ENTRY["properties"]}
+    for row in table.tools.values():
+        keys |= set((row.schema or {}).get("properties") or {})
+    for forms in readers.expectation_forms(table, ()).values():
+        keys |= set(forms)
     return keys
 
 
@@ -90,7 +138,7 @@ def _bounds_and_names(schema):
 
 
 def _probability_span_or_count(path, key, value, plan_length):
-    """The only maxima the reader sets: the ends of a probability, the two items of a span and the count of steps of the run."""
+    """The only maxima the readers set: the ends of a probability, the two items of a span and the count of steps of the run."""
     return ((key, value) == ("maximum", 1) or (key, value) == ("maxItems", 2) and path[-1] == "observations"
             or (key, value) == ("maxItems", plan_length) and path == ("steps",))
 
@@ -100,7 +148,7 @@ def test_the_schema_names_no_word_of_the_asset_and_no_bound_that_the_reader_does
     for schema in (_row_schema(plan_length=plan_length), reply_schema.differential_schema()):
         keywords, names, fixed, maxima = _bounds_and_names(schema)
         assert names <= _keys_of_the_form(), names - _keys_of_the_form()
-        assert set(fixed) <= set(plan_schema.KINDS) | set(plan_schema.MODES), fixed
+        assert set(fixed) <= set(_steppable(_table())) | {"recall"}, fixed
         assert all(_probability_span_or_count(path, key, value, plan_length) for path, key, value in maxima), maxima
         assert keywords <= HANDLED_KEYWORDS, keywords - HANDLED_KEYWORDS
 
@@ -108,7 +156,8 @@ def test_the_schema_names_no_word_of_the_asset_and_no_bound_that_the_reader_does
 def test_the_walk_of_the_schema_finds_a_planted_bound_and_a_planted_keyword():
     """The control of the test above: a maximum that no reader sets, and a keyword that the compiler drops without a message."""
     schema = _row_schema()
-    schema["properties"]["steps"]["items"]["anyOf"][0]["properties"]["args"]["properties"]["cycles"]["maximum"] = 100
+    read = next(v for v in schema["properties"]["steps"]["items"]["anyOf"] if v["properties"]["tool"]["const"] == "read_sensors")
+    read["properties"]["args"]["properties"]["cycles"]["maximum"] = 100
     _keywords, _names, _fixed, maxima = _bounds_and_names(schema)
     assert not all(_probability_span_or_count(path, key, value, None) for path, key, value in maxima)
     schema["properties"]["why"]["not"] = {"const": ""}
@@ -118,12 +167,12 @@ def test_the_walk_of_the_schema_finds_a_planted_bound_and_a_planted_keyword():
 def test_the_schema_requires_why_and_the_reader_still_reads_a_plan_without_it():
     """Under a grammar an optional first key may be left out, so the schema requires why; the reader stays the one way in and reads a
     plan without why as before, as it reads every reply of a run with the schema off."""
-    plan = {"mode": "test_first", "steps": [{"kind": "read", "args": {"sensor_group": "g", "cycles": 1}}]}
+    plan = {"steps": [{"tool": "read_sensors", "args": {"sensor_group": "g", "cycles": 1}}]}
     with pytest.raises(jsonschema.ValidationError, match="'why' is a required property"):
         jsonschema.validate(plan, _row_schema())
     jsonschema.validate({"why": "", **plan}, _row_schema())
-    parsed, unusable = parse_usable_plan(json.dumps(plan), None)
-    assert unusable is None and parsed.why == "" and [s.kind for s in parsed.steps] == ["read"]
+    parsed, unusable = _read(json.dumps(plan))
+    assert unusable is None and parsed.why == "" and [s.tool for s in parsed.steps] == ["read_sensors"]
 
 
 def test_a_row_has_one_digest_that_the_order_of_its_properties_moves():
@@ -157,19 +206,20 @@ def _samples(schema):
     if kind == "number":
         if "maximum" in schema:
             return [schema["minimum"], (schema["minimum"] + schema["maximum"]) / 2, schema["maximum"]]
-        return [-1.5, 0, 7, 1e300, -1e300]
+        least = schema.get("minimum")
+        return [-1.5, 0, 7, 1e300, -1e300] if least is None else [least, least + 1.5, 1e300]
     if kind == "boolean":
         return [True, False]
     if kind == "null":
         return [None]
     if kind == "array":
-        items = _samples(schema["items"])
+        items = _samples(schema["items"]) if "items" in schema else list(TEXTS)
         least, most = schema.get("minItems", 0), schema.get("maxItems")
         lengths = sorted({n for n in (least, least + 1, len(items), most) if n is not None and n >= least and (most is None or n <= most)})
         return [[items[(start + i) % len(items)] for i in range(n)] for n in lengths for start in range(0, len(items), max(n, 1))]
     properties, required = schema.get("properties") or {}, set(schema.get("required") or ())
-    if not properties:  # the levels of a candidate: keys of its own, each a level
-        return [{}, {f"c{i}": value for i, value in enumerate(_samples(schema["additionalProperties"]))}]
+    if not properties:
+        return [{}]
     each = {name: _samples(sub) for name, sub in properties.items()}
     whole = [{name: values[j % len(values)] for name, values in each.items()} for j in range(max(len(v) for v in each.values()))]
     return whole + [{name: values[0] for name, values in each.items() if name in required}]
@@ -177,9 +227,9 @@ def _samples(schema):
 
 def _in_the_readers_domain(plan):
     """A plan of the schema with its finish moved to the end and its spans in order, the two forms that the schema cannot state."""
-    steps = [s for s in plan["steps"] if s["kind"] != "finish"]
+    steps = [s for s in plan["steps"] if s["tool"] != "finish"]
     if len(steps) < len(plan["steps"]):
-        steps.append({"kind": "finish"})
+        steps.append({"tool": "finish"})
     for step in steps:
         if "observations" in (step.get("args") or {}):
             step["args"]["observations"] = sorted(step["args"]["observations"])
@@ -188,54 +238,75 @@ def _in_the_readers_domain(plan):
 
 def _plans(schema):
     """The plans of the schema's own samples, and every sample of every step variant alone in a plan."""
-    alone = [{"why": TEXTS[0], "mode": schema["properties"]["mode"]["enum"][0], "steps": [step]} for step in _samples(schema["properties"]["steps"]["items"])]
+    alone = [{"why": TEXTS[0], "steps": [step]} for step in _samples(schema["properties"]["steps"]["items"])]
     return [_in_the_readers_domain(plan) for plan in _samples(schema) + alone]
 
 
+def _least_count(table, schema):
+    """A step variant of the schema and an integer argument of it, not the wait's, that the reader reads with a least value of at
+    least 1, with that least."""
+    for variant in schema["properties"]["steps"]["items"]["anyOf"]:
+        tool_row = table.tools.get(variant["properties"]["tool"]["const"])
+        if tool_row is None:
+            continue
+        for argument, sub in ((variant["properties"].get("args") or {}).get("properties") or {}).items():
+            least = (tool_row.minimum or {}).get(argument)
+            if sub.get("type") == "integer" and argument != tool_row.waits and least is not None and least >= 1:
+                return variant, argument, least
+    raise AssertionError("the table has no integer argument that the reader reads with a least value of at least 1")
+
+
 @pytest.mark.parametrize("plan_length", [None, 3])
-def test_every_plan_that_the_schema_takes_in_the_readers_domain_is_read_with_no_reason(plan_length):
-    schema = _row_schema(plan_length=plan_length)
+@pytest.mark.parametrize("row", TABLES, ids=_case_id)
+def test_every_plan_that_the_schema_takes_in_the_readers_domain_is_read_with_no_reason(row, plan_length):
+    table = _table_of(row)
+    schema = _schema_of(table, plan_length=plan_length)
     plans = _plans(schema)
-    print(f"{len(plans)} generated plans, plan_length {plan_length}")
+    print(f"{_case_id(row)}: {len(plans)} generated plans, plan_length {plan_length}")
     assert len(plans) > 50
-    kinds = set()
+    tools = set()
     for plan in plans:
         jsonschema.validate(plan, schema)  # the generator stays inside the schema
-        parsed, unusable = parse_usable_plan(json.dumps(plan), plan_length)
+        parsed, unusable = _read(json.dumps(plan), plan_length, table)
         assert unusable is None, (plan, unusable)
         assert len(parsed.steps) == len(plan["steps"])
-        kinds |= {s.kind for s in parsed.steps}
-    assert kinds == set(_variants(schema))
+        tools |= {s.tool for s in parsed.steps}
+    assert tools == set(_variants(schema))
 
 
-def test_a_lower_bound_of_the_form_below_the_readers_gives_a_generated_plan_a_reason(monkeypatch):
-    """The control of the property: a form that takes what the reader refuses fails it."""
-    monkeypatch.setitem(plan_schema.STEP_FORM["read"]["args"], "cycles", (plan_schema.count(0), False))
-    assert any(parse_usable_plan(json.dumps(plan), None)[1] is not None for plan in _plans(_row_schema()))
+@pytest.mark.parametrize("row", TABLES, ids=_case_id)
+def test_a_lower_bound_of_the_schema_below_the_readers_gives_a_generated_plan_a_reason(row):
+    """The control of the property on the table of every row: a schema that takes what the reader refuses, a count one below the
+    least that the reader takes, fails it."""
+    table = _table_of(row)
+    schema = _schema_of(table)
+    variant, argument, least = _least_count(table, schema)
+    variant["properties"]["args"]["properties"][argument]["minimum"] = least - 1
+    assert any(_read(json.dumps(plan), None, table)[1] is not None for plan in _plans(schema)), (_case_id(row), argument)
 
 
-READ = {"kind": "read", "args": {"sensor_group": "g", "cycles": 1}}
+READ = {"tool": "read_sensors", "args": {"sensor_group": "g", "cycles": 1}}
 HUGE = "@huge@"  # where a number past the largest float stands in the text of a reply, which no float writes
 # values that the schema takes and the reader refuses, each with a fragment of the reason of the reader, which cuts the plan there
 OUTSIDE_THE_DOMAIN = {
     "a text of blanks alone": ({**READ, "args": {"sensor_group": "   ", "cycles": 1}}, "must be a non empty string"),
     "an integer above the largest": ({**READ, "args": {"sensor_group": "g", "cycles": LARGEST + 1}}, "must be an integer of at most"),
     "a number past the largest float": ({**READ, "expect": {"effective_at_most": HUGE}}, "must be a finite number"),
-    "a span whose first comes after its last": ({"kind": "recall", "args": {"sensor_group": "g", "observations": [5, 2]}},
+    "a span whose first comes after its last": ({"tool": "recall", "args": {"series": "g", "observations": [5, 2]}},
                                                 "observations must be [first, last]"),
-    "a finish before the last step": ({"kind": "finish"}, FINISH_LAST),
+    "a finish before the last step": ({"tool": "finish"}, FINISH_LAST),
 }
 
 
 @pytest.mark.parametrize("row", sorted(OUTSIDE_THE_DOMAIN))
 def test_a_value_that_the_schema_takes_outside_the_readers_domain_is_refused_with_its_reason_and_cuts_the_plan(row):
     step, reason = OUTSIDE_THE_DOMAIN[row]
-    plan = {"why": "x", "mode": "test_first", "steps": [READ, step, READ]}
+    plan = {"why": "x", "steps": [READ, step, READ]}
     text = json.dumps(plan).replace(json.dumps(HUGE), "1e400")
     # the schema takes the reply: a number of any size is a number of the schema, which a float of the test stands for here
     jsonschema.validate(json.loads(json.dumps(plan).replace(json.dumps(HUGE), "1e300")), _row_schema())
-    parsed, unusable = parse_usable_plan(text, None)
-    assert [s.kind for s in parsed.steps] == ["read"] and unusable is not None and unusable.step == 2, (parsed, unusable)
+    parsed, unusable = _read(text)
+    assert [s.tool for s in parsed.steps] == ["read_sensors"] and unusable is not None and unusable.step == 2, (parsed, unusable)
     assert any(reason in r for r in unusable.reasons), unusable.reasons
 
 
@@ -328,7 +399,7 @@ def _planner():
 def test_the_planning_and_the_orientation_requests_carry_the_schema_of_the_row_and_the_summaries_none(tmp_path, monkeypatch):
     from CausalDiagnosis.experiments.episode_runners.run_folder_layout import COLUMNS
     run_dir, ep_dir, bodies = _driver(tmp_path, monkeypatch, _planner())
-    row = _row_schema(opening=())  # the rig's action server serves every kind and needs no read before a reading
+    row = _row_schema()  # the table of the rig's action server with the diagnostics server, which holds no read before a reading
     carried = {}
     for body in bodies:
         carried.setdefault(_turn(body), []).append(body.get("response_format"))
@@ -336,7 +407,7 @@ def test_the_planning_and_the_orientation_requests_carry_the_schema_of_the_row_a
     assert carried["orientation"] == [reply_schema.response_format(reply_schema.DIFFERENTIAL, reply_schema.differential_schema())]
     assert set(carried["summary"]) == {None} and set(carried.get("earlier turns", [None])) == {None}
     first = next(b for b in bodies if b.get("response_format"))["response_format"]["json_schema"]["schema"]
-    assert list(first["properties"]) == ["why", "branch", "mode", "candidates", "steps"]  # the order arrives as the schema states it
+    assert list(first["properties"]) == ["why", "follow", "candidates", "steps"]  # the order arrives as the schema states it
     plans = json.loads((ep_dir / "plans.json").read_text(encoding="utf-8"))
     assert plans["board"]["reply_schema"] == {"plan": reply_schema.digest(row), "differential": reply_schema.digest(reply_schema.differential_schema()),
                                               "bound": len(carried["planning"]) + len(carried["orientation"]), "carried": True}
@@ -417,15 +488,15 @@ ODD_EVIDENCE = ('"x"', "5", "0.5", "true", "null", "[]", "[1]", "{}", '{"x": 1}'
 def test_any_value_under_evidence_of_a_step_whose_call_records_none_cuts_no_plan(value):
     """The reader reads the key only where the call records evidence; the control is the same value on a declaration, whose call
     records evidence, which the reader still refuses where it is no list of identifier strings."""
-    read = '{"kind": "read", "args": {"sensor_group": "g", "cycles": 1}, "evidence": VALUE}'.replace("VALUE", value)
-    parsed, unusable = parse_usable_plan('{"mode": "test_first", "steps": [READ, {"kind": "finish"}]}'.replace("READ", read), None)
+    read = '{"tool": "read_sensors", "args": {"sensor_group": "g", "cycles": 1}, "evidence": VALUE}'.replace("VALUE", value)
+    parsed, unusable = _read('{"steps": [READ, {"tool": "finish"}]}'.replace("READ", read))
     assert unusable is None and parsed.steps[0].evidence == []
-    declare = '{"kind": "declare", "args": {"sensor_group": "g", "cycles": 1}, "evidence": VALUE}'.replace("VALUE", value)
-    parsed, unusable = parse_usable_plan('{"mode": "declare", "steps": [DECLARE]}'.replace("DECLARE", declare), None)
+    declare = '{"tool": "declare_insufficient_evidence", "args": {"sensor_group": "g", "cycles": 1}, "evidence": VALUE}'.replace("VALUE", value)
+    parsed, unusable = _read('{"steps": [DECLARE]}'.replace("DECLARE", declare))
     # a value that reads as no evidence (null, an empty list or object) or as blank identifiers only, which are dropped, passes
     assert (unusable is None) == (value in ("null", "[]", "{}", '[" "]')), (value, unusable)
     if unusable is not None:
-        assert unusable.reasons == ["step 1: evidence must be a list of identifier strings"]
+        assert unusable.reasons == ("step 1 (declare_insufficient_evidence): evidence must be a list of identifier strings",)
 
 
 # ----- the static prefix of the requests, which the prefix cache of the engine computes once -----

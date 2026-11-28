@@ -138,3 +138,25 @@ def test_the_order_rule_states_the_visit_from_the_advanced_real_time_row_and_its
     assert "the largest creation cycle plus lead time among the orders not yet begun" in rule and "a repair that has begun keeps its cycles" in rule
     assert "From the repair rules row the visit pays one visit charge and repairs in priority order" in rule
     assert "from the repair rules row the standard orders" not in rule and "latest creation cycle" not in rule
+
+
+def test_the_block_roles_gives_each_server_its_role_and_the_order_writes_a_repair():
+    assert layer_contract.roles() == {"iot": "observe", "fmsr": "knowledge", "wo": "act", "task": "task"}
+    order = layer_contract.load_contract()["tools"]["wo"]["generate_work_order"]
+    assert (order["role"], order["write"]) == ("act", "repair")
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda d: d["roles"].update(vibration="observe"), "the block roles names vibration"),
+    (lambda d: d["roles"].update(iot="watch"), "the block roles gives iot the role 'watch'"),
+    (lambda d: d["tools"]["iot"]["history"].update(bogus=1), "iot.history states bogus"),
+    (lambda d: d["tools"]["wo"]["generate_work_order"].update(write="answer", target="component"), "wo.generate_work_order states target, which fits a repair write alone"),
+])
+def test_a_role_or_a_row_key_that_does_not_fit_is_refused_by_name(change, words):
+    import copy
+    import json
+
+    data = json.loads(layer_contract.CONTRACT_PATH.read_text(encoding="utf-8"))
+    assert layer_contract.row_problems(data) == []  # control: the file as it stands fits
+    change(data)
+    assert any(words in p for p in layer_contract.row_problems(copy.deepcopy(data)))
