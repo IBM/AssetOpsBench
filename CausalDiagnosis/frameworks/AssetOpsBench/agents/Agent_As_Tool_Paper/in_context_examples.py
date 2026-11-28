@@ -23,11 +23,13 @@ Finish line states the values that answer its question, copied from its observat
 show the reply that such a Finish line gives. The examples written for the reproduction keep their values and show the
 keys of the main-0.x servers (commit c6b96755), and the examples AssetOpsBench wrote keep their text apart from the renames above.
 
-On the rows with the CausalDiagnosis MCP. Where a run lists the CausalDiagnosis MCP, every example written for this port, in the
-tables of the sub-agents and in TASK_SUPERVISOR and CAUSAL_SUPERVISOR, shows the site of the asset of the run in place of SiteX and
-SiteY, and its identifiers of a reading in the form of a row of the history, obs/<timestamp>/<field>, cite a field of the asset's
-profile in place of Supply Temperature, at the same cycle on the asset's clock (on_mcp_row, McpRow, on_row_clock). The work order
-examples of the WO agent also name the asset of the run, a component of it and the child asset on which a work order names that
+On the rows with the CausalDiagnosis MCP. Where a run lists the CausalDiagnosis MCP, the examples of the CausalDiagnosisAgent,
+which only such a run registers, and CAUSAL_SUPERVISOR are written for the asset of the run (sub_agent_registry.row_for), and every
+other example stays as it is on the rows without the MCP. The functions below write every example of this port for an asset, though a
+run shows only those of the CausalDiagnosisAgent so written. Written for an asset, an example shows the site of the asset in place
+of SiteX and SiteY, and its identifiers of a reading in the form of a row of the history, obs/<timestamp>/<field>, cite a field of
+the asset's profile in place of Supply Temperature, at the same cycle on the asset's clock (on_mcp_row, McpRow, on_row_clock). The
+work order examples of the WO agent also name the asset of the run, a component of it and the child asset on which a work order names that
 component, in place of the made-up chiller CHL-A100 and its compressor, and schedule the order on the asset's clock over the lead
 time and the repair downtime of that component's standard fix (orders_on_mcp_row). The profile examples, the TaskAgent's and
 TASK_SUPERVISOR's, show the profile of the asset of the run in place of the made-up chiller's, its type, components, child assets,
@@ -43,7 +45,7 @@ of each component that the listed candidates give as the MCP sums its belief, wh
 as the probability that the replacement addresses a fault, and the count of the fields that a reading of the sensor group releases
 beside the one listed, as the MCP counts them (ROW_EXAMPLES). Their dates are those of the made-up world, which no episode's clock
 reaches, so an identifier copied from them is never released evidence. The examples of AssetOpsBench and those adapted from them
-stay as they are on every row, and every example stays as it is on the rows without the MCP.
+are never written for an asset.
 
 Neutrality. Every value in an example written for this port belongs to the made-up world or is the example's own question. The diagnosis
 example is written at run time from the tool contract and the registered example start of the run, a development start
@@ -1054,7 +1056,7 @@ Action 2: Finish
 Action Input 2: The failure modes of the {row.asset_class} class of {row.asset} are {_listed(row.failure_modes)}."""
 
 
-# every example written for this port that a run with the CausalDiagnosis MCP shows whole as written for the asset of the run, with the
+# every example written for this port that on_mcp_row writes whole for the asset of a run with the CausalDiagnosis MCP, with the
 # function that writes it, applied first in on_mcp_row
 ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (TASK_TOOLS["get_current_time"], clock_example),
                 (TASK_TOOLS["declare_insufficient_evidence"], declare_example),
@@ -1088,7 +1090,7 @@ def on_mcp_row(text, row):
 
 
 def orders_on_mcp_row(text, row):
-    """A work order example of WO_RIG as a run with the CausalDiagnosis MCP shows it: on_mcp_row, with the order on the child asset
+    """A work order example of WO_RIG written for the asset of a run with the CausalDiagnosis MCP: on_mcp_row, with the order on the child asset
     of the row's component of the asset of the run in place of the made-up chiller's compressor, so that a call copied from it
     names an asset that the metering layer maps to a component (MeterConfig.component_of), and with the schedule of the row
     (_schedule) in place of the made-up one. The made-up names and dates are replaced in one pass, the longest first, so that nothing

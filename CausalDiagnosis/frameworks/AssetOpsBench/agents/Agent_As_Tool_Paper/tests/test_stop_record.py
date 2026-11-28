@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.supervisor_runner import MetaAgentRunner
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests import stub_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK, ScriptedEndpoint, finish, step
@@ -104,13 +104,17 @@ def run_ending_at(servers, script, tmp_path, entry):
     return result, ep
 
 
-SUB_AGENT_STOPPED = [*step("I need the list of sites.", "IoTAgent", "request=list all the sites"), *finish("No site is listed yet")]
+def sub_agent_stopped():
+    """The supervisor delegates to the agent that declares no step limit of its own (sub_agent_registry.NO_STEP_CAP), whose
+    Finish, no counted call, takes a no_call step."""
+    agent = next(s.name for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+    return [*step("I need the ranked causes.", agent, "request=rank the root causes"), *finish("No cause is ranked yet")]
 
 
 def test_a_sub_agent_stopped_by_the_end_of_the_episode_is_recorded_with_the_stop_as_its_review(tmp_path):
-    """With the MCP the sub-agent's Finish takes a no_call step, which ends the episode: the sub-agent is recorded with the stop
-    as its review, and the run ends with the end of the episode and no error."""
-    result, ep = run_ending_at(("iot", "causal_diagnosis"), SUB_AGENT_STOPPED, tmp_path, 1)
+    """With the MCP the Finish of the sub-agent without a step limit of its own takes a no_call step, which ends the episode: the
+    sub-agent is recorded with the stop as its review, and the run ends with the end of the episode and no error."""
+    result, ep = run_ending_at(("iot", "causal_diagnosis"), sub_agent_stopped(), tmp_path, 1)
     assert result.error is None and result.end == "episode_over"
     [sub_agent] = result.sub_agents
     assert sub_agent["review"]["status"] == sub_agent["metric"]["status"] == STOPPED and set(sub_agent["review"]) == REVIEW_KEYS
@@ -130,5 +134,6 @@ def test_a_supervisor_stopped_by_the_end_of_the_episode_ends_the_run_without_an_
 def test_a_sub_agent_stopped_by_the_end_of_the_episode_ends_the_run_at_the_supervisors_step(tmp_path):
     """The run ends at the supervisor's step with the count of a run whose call ends the episode there (test_meta_agent, the run
     stops when the environment ends the episode: the supervisor's step 1 counts as done), and no model call follows it."""
-    result, ep = run_ending_at(("iot", "causal_diagnosis"), SUB_AGENT_STOPPED, tmp_path, 1)
-    assert result.end == "episode_over" and result.react_steps == 2 and len(ep.completions()) == len(SUB_AGENT_STOPPED)
+    script = sub_agent_stopped()
+    result, ep = run_ending_at(("iot", "causal_diagnosis"), script, tmp_path, 1)
+    assert result.end == "episode_over" and result.react_steps == 2 and len(ep.completions()) == len(script)

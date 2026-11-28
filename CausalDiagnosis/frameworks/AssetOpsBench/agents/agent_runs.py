@@ -75,7 +75,7 @@ def run_agent_as_tool(launchers, question, run_id, ep_dir, base_url, api_key, mo
     that ended on an error inside the agents (an API error that outlasts the client's retries), records the error as
     Plan-Execute does, and the model calls and tool calls made before it stay with the runner. A sampling run passes its
     temperature, every other run none, which keeps the paper's 0.0. example_start is the run's example start, {component: level},
-    example_asset the asset of the run, whose site, field and profile the examples of a run with the CausalDiagnosis MCP show, and
+    example_asset the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the CausalDiagnosis MCP, and
     example_ranked the development starts nearest the example start, which the ranking example of such a run ranks after it.
     A supervisor step whose subtree made no counted call takes the episode's no_call step through CausalDiagnosis.agents.utils.idle_hook, as a turn without a
     call does for every design."""

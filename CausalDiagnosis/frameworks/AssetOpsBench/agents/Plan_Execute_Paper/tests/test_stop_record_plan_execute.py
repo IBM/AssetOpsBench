@@ -6,12 +6,13 @@ import asyncio
 
 import pytest
 
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests import stub_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import ScriptedEndpoint, finish, step
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import active_route
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.reviewer_agent.agent import ReviewerAgent
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import PlanExecutePaperRunner
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import PlanExecutePaperRunner, plan_agent
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.test_plan_execute_paper import RIG_ASSET, RIG_START, VALID, plan
 
 STOPPED = "Stopped: the episode ended"  # the status of the record, written out so that a change of its words changes this check
@@ -30,26 +31,35 @@ def run_ending_at(servers, script, tmp_path, entry):
     return result, ep
 
 
-# (the first plan step, the step agent it names, its work in the first round), stopped inside that round and after its Finish
-STOPS = {"inside the first round": (("Rank the root causes.", "CausalDiagnosisAgent", "None"), "CausalDiagnosisAgent",
-                                    step("I need the ranked causes.", "rank_root_causes", "top_k=3")),
-         "after its Finish": (("List the IoT sites.", "IoT Data Download", "None"), "IoTAgent", finish("No site is listed yet"))}
+# the work in its first round of the step agent without a step limit of its own, stopped inside that round and after its Finish
+STOPS = {"inside the first round": step("I need the ranked causes.", "rank_root_causes", "top_k=3"),
+         "after its Finish": finish("No cause is ranked yet")}
 
 
-@pytest.mark.parametrize("first, agent, work", list(STOPS.values()), ids=list(STOPS))
-def test_a_step_agent_stopped_by_the_end_of_the_episode_is_recorded_with_the_stop_as_its_review(tmp_path, first, agent, work):
-    """With the MCP the planning round takes the first no_call step and the step agent's step without a counted call the second,
-    which ends the episode: a call of the CausalDiagnosis MCP is no counted call, and neither is Finish."""
+def without_a_limit():
+    """(the name of the step agent that declares no step limit of its own (sub_agent_registry.NO_STEP_CAP), the first plan step,
+    which names it)."""
+    spec = next(s for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+    return spec.name, ("Rank the root causes.", plan_agent(spec)[0], "None")
+
+
+@pytest.mark.parametrize("work", list(STOPS.values()), ids=list(STOPS))
+def test_a_step_agent_stopped_by_the_end_of_the_episode_is_recorded_with_the_stop_as_its_review(tmp_path, work):
+    """With the MCP the planning round takes the first no_call step and the step without a counted call of the step agent without
+    a step limit of its own the second, which ends the episode: a call of the CausalDiagnosis MCP is no counted call, and neither is
+    Finish."""
+    agent, first = without_a_limit()
     result, ep = run_ending_at(("iot", "causal_diagnosis"), [plan(first, SECOND), VALID, *work], tmp_path, 2)
     assert result.error is None and result.end == "episode_over"
     assert result.step_agents[0]["agent"] == agent and result.step_agents[0]["metric"]["status"] == STOPPED
     assert ep.script == []  # no model call after the step that ended the episode
 
 
-@pytest.mark.parametrize("first, agent, work", list(STOPS.values()), ids=list(STOPS))
-def test_a_step_agent_stopped_by_the_end_of_the_episode_ends_the_run_at_its_step(tmp_path, first, agent, work):
+@pytest.mark.parametrize("work", list(STOPS.values()), ids=list(STOPS))
+def test_a_step_agent_stopped_by_the_end_of_the_episode_ends_the_run_at_its_step(tmp_path, work):
     """The second plan step never starts, as when a call ends the episode inside the first (test_plan_execute_paper, the plan
     steps a run reached): one step reached, nothing logged, one step agent."""
+    _, first = without_a_limit()
     result, ep = run_ending_at(("iot", "causal_diagnosis"), [plan(first, SECOND), VALID, *work], tmp_path, 2)
     assert (result.executed_steps, result.plan_steps, result.history, len(result.step_agents)) == (1, 2, [], 1)
 

@@ -13,7 +13,7 @@ named by a string `"module:attribute"` and imported only by a run that asks for 
 
 | field | shape | what the core reads from it |
 | --- | --- | --- |
-| AGENTS | {name: {model_agent, route, surfaces, trained, paper_paradigm, modules, entry}} | the agent kinds of the driver; an agent without model_agent counts as a model agent |
+| AGENTS | {name: {model_agent, route, surfaces, trained, paper_paradigm, withheld_tools, modules, entry}} | the agent kinds of the driver; an agent without model_agent counts as a model agent |
 | SURFACES | {name: {servers, state_file, launch_module, stores, store_environment, export_file, default_on_row_presets, action_server_name, covers, withheld_actions, levels, gateway, entry}} | the tool servers an agent plays, how they start, and which of the environment's actions they serve at each level (utils/frameworks.py ANSWER_ACTIONS, LEVELS) |
 | JUDGES | {name: {protocols, entry}} | the judges of a run |
 | SCENARIO_SETS | {name: {asset_id, env, entry}} | the scenarios a preset may anchor |

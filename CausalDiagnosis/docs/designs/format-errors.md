@@ -1,6 +1,6 @@
 # Format errors: one malformed call ends the episode
 
-Status: settled, not built. Every part of this page is settled: the rule, the line between a format error and a rule refusal, the errors that a harness catches, the legal values of the two answer tools, the parameters that may be empty, and the control run. The page names functions and texts, not lines.
+Status: settled, not built. Every part of this page is settled: the rule, the line between a format error and a rule refusal, the errors that a harness catches, the legal values of the two answer tools, the parameters that may be empty, and the control run. The two IBM designs do not list `summarize_changes_since` on the rows with the CausalDiagnosis MCP (`withheld_tools`), so the example of that tool in part B has no reader, while its description and its range refusal serve the `causal` agent. The page names functions and texts, not lines.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree, except the files and names that this design adds, the names of the published systems it cites, and the key check of the tool contract and the agent-side key for an omitted argument, which the alignment change of the agent adds in the next release. The change is built after the bounded wait of [waits-and-notices.md](waits-and-notices.md) and after the change that rebuilds the examples of the reference designs from development starts, in the release after the next. Section 9.1 gives the order.
 

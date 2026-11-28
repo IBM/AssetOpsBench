@@ -1,6 +1,6 @@
 # Tool use of the agent designs: examples and tool descriptions
 
-Status: settled, not built. The example, the description and the range refusal of `summarize_changes_since` (sections 4.1, 4.2 and 4.4) are designed here in full, in the form that the format error rule also specifies for them. The rule that the descriptions and the refusals of `submit_diagnosis` and `declare_insufficient_evidence` list their legal values (section 4.3) is settled, and its file-level design is part of the format error rule, on [format-errors.md](format-errors.md) (part C).
+Status: settled, not built. The example, the description and the range refusal of `summarize_changes_since` (sections 4.1, 4.2 and 4.4) are designed here in full, in the form that the format error rule also specifies for them. The two IBM designs do not list `summarize_changes_since` on the rows with the CausalDiagnosis MCP (`withheld_tools`), so the example of section 4.1, which only their TaskAgent would show, has no reader, while sections 4.2 and 4.4 serve the `causal` agent. The rule that the descriptions and the refusals of `submit_diagnosis` and `declare_insufficient_evidence` list their legal values (section 4.3) is settled, and its file-level design is part of the format error rule, on [format-errors.md](format-errors.md) (part C).
 
 Base: the main branch as of this page. Every path and name below was checked on that tree.
 

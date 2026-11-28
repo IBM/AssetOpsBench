@@ -1,6 +1,6 @@
 # Reply limits of the two reference designs on the rows with the CausalDiagnosis MCP
 
-Status: settled, not built on this commit. Section 4 is the whole design. The first build ships the rule of section 4.1. The names of the two kinds `planner` and `summary` (section 4.2) and the correction of the docstring of `CausalDiagnosis/utils/model_reply_room.py` (section 6) follow later, each as a change of its own. One check is owed on the first runs of the integrated tree, whether the planner's limit cuts a plan before or inside its step that orders a repair (section 8); it sets no number.
+Status: superseded. Every call of both reference designs asks for IBM's limit of 500 new tokens on every row, the rows with the CausalDiagnosis MCP included, so the room of the action reply of section 4.1 is not built and nothing of sections 4.2, 6 and 8 follows. The page stays as the record of the design. Its paths and names are those of the commit that held it, and some no longer exist.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree. Paths of the two designs are written in full once: `CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/` (Agents-as-Tools), `CausalDiagnosis/frameworks/AssetOpsBench/agents/Plan_Execute_Paper/` (Plan-and-Execute) and the vendored `CausalDiagnosis/frameworks/AssetOpsBench/agents/ReActXen/`.
 

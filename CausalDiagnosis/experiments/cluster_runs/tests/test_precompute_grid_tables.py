@@ -174,8 +174,9 @@ def test_a_selector_among_the_run_options_keeps_the_tables_of_the_launch(tmp_pat
 def test_a_pinned_start_plays_on_the_start_set_of_its_line_and_the_development_tables_drop_it(tmp_path, monkeypatch, capsys):
     """A preset whose field start pins a start plays it on the start set of its line, and a configuration widened to the
     development starts no longer pins it. So the second tables call of a grid job, on the development starts, resolves a line whose
-    preset pins a start of the test set, one whose preset pins a development start and one that pins none to one configuration,
-    and both calls of the launch end with the tables ready. The label and the grade computations are stood in for."""
+    preset pins a start of the test set, one whose preset pins a development start and one that pins none to one label table
+    (one key of the rules that a rollout reads, diagnosability_label.RULE_KEYS), and both calls of the launch end with the tables
+    ready. The label and the grade computations are stood in for."""
     from CausalDiagnosis.datasets.splits.development_split import development_starts, starts_of_test_set
     from CausalDiagnosis.experiments.episode_runners import run_episodes
     from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
@@ -198,7 +199,7 @@ def test_a_pinned_start_plays_on_the_start_set_of_its_line_and_the_development_t
     assert [config.start for _name, config in seeded] == [None, *({"combination": list(c), "entry_offset": 0} for c in pins.values())]
     widened = precompute_tables.configurations([grid], [], "development", blocks)
     assert [config.start for _name, config in widened] == [None] * 3
-    assert len({json.dumps(config.to_json(), sort_keys=True) for _name, config in widened}) == 1
+    assert len({separability.rules_key(separability.rules_of(config)) for _name, config in widened}) == 1
     monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None: {
         "rules_key": separability.rules_key(separability.rules_of(config)), "labels": {}, "code": separability.code_digest(config.asset_id)})
     monkeypatch.setattr(grade, "grade", lambda *args, **kwargs: None)

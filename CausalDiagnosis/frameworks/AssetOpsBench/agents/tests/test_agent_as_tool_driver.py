@@ -26,7 +26,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
 PORT_TESTS = PACKAGE / "frameworks" / "AssetOpsBench" / "agents" / "Agent_As_Tool_Paper" / "tests"
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.tests.scripted_endpoint import REVIEW_OK, ScriptedEndpoint, finish, step  # noqa: E402
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry  # noqa: E402
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS, REPLY_ROOM  # noqa: E402
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS  # noqa: E402
 
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
 
@@ -88,20 +88,19 @@ def test_the_port_plays_the_base_row_and_is_recorded_with_the_columns_the_tables
     run_dir, rows, meta, ep = _play(tmp_path, monkeypatch, script, ["--config", "base"])
     assert meta["agent"] == "agent_as_tool" and meta["agent_label"] == f"agent_as_tool_{MODEL}" and meta["servers"][-1] == "causal_diagnosis"
     block = meta["agent_as_tool"]
-    assert block["form"] == sub_agent_registry.MCP_FORM and block["supervisor_max_steps"] is None and block["reflections"] == 1
+    assert block["form"] == sub_agent_registry.MCP_FORM and block["supervisor_max_steps"] == sub_agent_registry.SUPERVISOR_STEPS and block["reflections"] == 1
     assert block["sub_agents"] == ["IoTAgent", "TaskAgent", "FMSRAgent", "WOAgent", "CausalDiagnosisAgent"]
     # the example start of the run, a development start drawn by the registered seed, and the TaskAgent's prompt shows its levels
     example = block["diagnosis_example"]
     assert example["seed"] == 0 and example["n_faulty"] == sum(level != ok for level, ok in zip(example["levels"].values(), (100, 100, 0, 130)))
     shown = ", ".join(f"{c}={v}" for c, v in example["levels"].items())
     assert f"Action Input 1: {shown}, evidence_ids=" in ep.completions()[2]["prompt"]
-    assert block["decoding"] == {"temperature": 0.0, "max_tokens": REPLY_ROOM, "min_tokens": 1, "no_stop_trim": True}
-    # the row lists the CausalDiagnosis MCP, so an action asks for the room its prompt leaves in the served context and every
-    # other request carries the paper's 500, recorded
-    assert meta["served"] == {"context_length": 131072, "cache_report": None} and meta["decoding"]["max_tokens"] == REPLY_ROOM
+    assert block["decoding"] == {"temperature": 0.0, "max_tokens": 500, "min_tokens": 1, "no_stop_trim": True}
+    # the row lists the CausalDiagnosis MCP, and every request, an action as every other, carries the paper's 500, recorded
+    assert meta["served"] == {"context_length": 131072, "cache_report": None} and meta["decoding"]["max_tokens"] == 500
     actions = [KINDS.get(tuple(b["stop"])) == "action" for b in ep.completions()]
     assert any(actions) and not all(actions)
-    assert [b["max_tokens"] for b in ep.completions()] == [131072 - len(b["prompt"].split()) - 2 if action else 500 for b, action in zip(ep.completions(), actions)]
+    assert all(b["max_tokens"] == 500 for b in ep.completions())
     assert "react_steps" in COLUMNS and len(rows) == 1 and rows[0]["error"] == "", rows[0]
     row = rows[0]
     assert row["agent"] == f"agent_as_tool_{MODEL}" and row["end_reason"] == "finish" and row["react_steps"] == "4"

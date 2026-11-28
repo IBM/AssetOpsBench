@@ -42,7 +42,8 @@ def fix_history_sentence(noun):
 
 def _serves(config, tool):
     """Whether the task server of the configuration lists the tool, which on a row without the CausalDiagnosis MCP it does not for the
-    time tools, the manual and the change summary; the three answer tools are served at both levels."""
+    time tools, the manual and the change summary, and on a row with it not for a tool that the declaration of the agent kind of the
+    run withholds (tools_for); the three answer tools are served at both levels."""
     return tool in layer_contract.tools_for(TASK_SERVER, config)
 
 

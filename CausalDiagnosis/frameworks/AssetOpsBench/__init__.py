@@ -15,12 +15,15 @@ tool_servers
 # it); route: the route of its model calls; surfaces: the tool surfaces it plays; trained: it
 # enters the training tables; paper_paradigm: it is a paradigm of the paper's tables; registered: the start check may register a
 # run of it, true when the flag is left out and false for a check that no table reads; modules: the modules through which the
-# driver reaches its code, which the test of the agent files imports alone in a fresh interpreter.
+# driver reaches its code, which the test of the agent files imports alone in a fresh interpreter; withheld_tools: the tools of
+# the task server that a run of it is not served on a row with the CausalDiagnosis MCP (tool_servers/aob_tool_contract.py tools_for).
 AGENTS = {
     "plan_execute": {"model_agent": True, "route": "completion", "surfaces": ("aob",), "trained": True, "paper_paradigm": True,
+                     "withheld_tools": ("summarize_changes_since",),
                      "modules": ("CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper",),
                      "entry": "CausalDiagnosis.frameworks.AssetOpsBench.agents.agent_runs:PLAN_EXECUTE"},
     "agent_as_tool": {"model_agent": True, "route": "completion", "surfaces": ("aob",), "trained": True, "paper_paradigm": True,
+                      "withheld_tools": ("summarize_changes_since",),
                       "modules": ("CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper",),
                       "entry": "CausalDiagnosis.frameworks.AssetOpsBench.agents.agent_runs:AGENT_AS_TOOL"},
     "scripted": {"model_agent": False, "surfaces": ("action", "aob"), "trained": False, "paper_paradigm": False,

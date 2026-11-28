@@ -33,9 +33,14 @@ from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggrega
 from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
 from CausalDiagnosis.training import rejection_sampling_examples as rft_data
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import STEP_AGENT_STEPS, plan_agent
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests.test_agent_as_tool_driver import _no_calls, _without_entry
+from CausalDiagnosis.utils import frameworks
+from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import TASK_SERVER, registered_servers
+from CausalDiagnosis.frameworks.AssetOpsBench.agents import handback_check
+from CausalDiagnosis.utils.paths import preset_path
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
 
@@ -67,12 +72,12 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
     assert meta["agent"] == "plan_execute" and meta["agent_label"] == f"plan_execute_{MODEL}" and meta["servers"][-1] == "causal_diagnosis"
     assert meta["model_id"] == MODEL and meta["agent_as_tool"] is None
     block = meta["plan_execute"]
-    assert block["form"] == sub_agent_registry.MCP_FORM and block["plans"] == 5 and block["step_agent_max_steps"] is None and block["reflections"] == 1
+    assert block["form"] == sub_agent_registry.MCP_FORM and block["plans"] == 5 and block["step_agent_max_steps"] == STEP_AGENT_STEPS and block["reflections"] == 1
     assert meta["served"] == {"context_length": 131072, "cache_report": None}
-    # an action of a step agent asks for the room its prompt leaves in the served context, every other request carries the paper's 500
+    # every request, an action of a step agent as every other, carries the paper's 500
     actions = [KINDS.get(tuple(b["stop"])) == "action" for b in ep.completions()]
     assert any(actions) and not all(actions)
-    assert [b["max_tokens"] for b in ep.completions()] == [131072 - len(b["prompt"].split()) - 2 if action else 500 for b, action in zip(ep.completions(), actions)]
+    assert all(b["max_tokens"] == 500 for b in ep.completions())
     assert block["agents"] == ["IoT Data Download", "TaskAgent", "Failure Mode and Sensor Relevancy Expert for Industrial Asset",
                                "Work Order Management", "CausalDiagnosisAgent"]
     # the example start of the run, and the planner lists the question of the diagnosis example written for it
@@ -108,12 +113,12 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
 def test_a_planning_round_takes_the_no_call_step_of_the_driver(tmp_path, monkeypatch):
     """The planning round calls no tool of the row, so it ends an iteration without a counted call, which takes the episode's
     no_call step through the entry the driver hands the runner, one step of the row's step cap, as for every design. On the row
-    with the CausalDiagnosis MCP the Finish of the IoT step agent, a ReAct step without a counted call, takes one more. The control
-    is the same play with the runner built without that entry, which takes none."""
+    with the CausalDiagnosis MCP the Finish of the IoT step agent, which has a step limit of its own, takes none, as on its twin. The
+    control is the same play with the runner built without that entry, which takes none."""
     run_dir, rows, _, _ = _play(tmp_path / "bare", monkeypatch, SCRIPT, ["--config", "base", "--no-diagnostics"])
     assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish" and _no_calls(run_dir) == 1, rows[0]
     run_dir, rows, _, _ = _play(tmp_path / "entry", monkeypatch, SCRIPT, ["--config", "base"])
-    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish" and _no_calls(run_dir) == 2, rows[0]
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish" and _no_calls(run_dir) == 1, rows[0]
     runner_class = agent_runs.plan_execute_runner_class()
     monkeypatch.setattr(agent_runs, "plan_execute_runner_class", lambda: _without_entry(runner_class))
     run_dir, rows, _, _ = _play(tmp_path / "control", monkeypatch, SCRIPT, ["--config", "base"])
@@ -260,10 +265,10 @@ def test_each_port_plays_an_order_through_a_visit_on_the_repair_rules_row(tmp_pa
     # a call that the wrapper refuses never reaches the trajectory, and the row accepted every call that did
     assert [(t["agent"], t["server"], t["tool"]) for t in trajectory] == REPAIR_CALLS
     assert [t["error"] for t in trajectory] == [None] * len(REPAIR_CALLS)
-    # on this row, with the CausalDiagnosis MCP, the Finish of the WO agent is a ReAct step without a counted call and takes a no_call
-    # step, one cycle of the pinned clock, so the third wait brings the close of the order and the fourth times out
+    # on this row, with the CausalDiagnosis MCP, the Finish of the WO agent, which has a step limit of its own, takes no no_call step,
+    # as on its twin, so the fourth wait brings the close of the order
     closes = [i for i, t in enumerate(trajectory) if "Work order wo-1 on the cooler closed." in t["response"]]
-    assert closes == [6] and [t["tool"] for t in trajectory[4:8]] == ["wait_for_notification"] * 4, closes
+    assert closes == [7] and [t["tool"] for t in trajectory[4:8]] == ["wait_for_notification"] * 4, closes
     _stopped_at_the_end(ep_dir, agent, ep, script)
     row = rows[0]
     assert row["agent"] == f"{agent}_{MODEL}" and row["error"] == "" and row["end_reason"] == "finish" and row["refusals"] == "0", row
@@ -271,11 +276,128 @@ def test_each_port_plays_an_order_through_a_visit_on_the_repair_rules_row(tmp_pa
 
 
 @pytest.mark.parametrize("agent", PORTS)
+def test_the_handback_check_reads_the_run_folder_of_each_port_on_the_repair_rules_row(tmp_path, monkeypatch, capsys, agent):
+    """The hand-back check of the smoke run on the folder that the driver writes: run.json names the agents without a step
+    limit of their own under the names that the records of their runs carry, and on this row each of them answers its
+    delegations and hands control back, so the check passes and counts the one episode as handed back."""
+    script = _script(agent, REPAIR)
+    run_dir, rows, _, _ = _play(tmp_path, monkeypatch, script, ["--config", pinned_preset(tmp_path, "repair_rules")], agent)
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+    unlimited = sorted(s.name for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+    capsys.readouterr()
+    assert handback_check.main([str(run_dir.parent)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"HANDBACK {run_dir.name}: {', '.join(unlimited)} handed back in 1 episodes, "
+                                                    "ended inside in 0, not exercised in 0"]
+
+
+@pytest.mark.parametrize("agent", PORTS)
+def test_the_handback_check_fails_the_run_folder_of_a_port_whose_agent_without_a_step_limit_never_writes_finish(tmp_path, monkeypatch, capsys,
+                                                                                                                agent):
+    """The agent without a step limit of its own calls a tool of its server at every step and never writes Finish, so the step cap
+    of the row, below its steps, ends the episode inside its run: the record of the run holds the stop, and the check fails the run
+    and names the episode."""
+    spec = next(s for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+    steps = [(f"I need the effect of replacing the {c}.", "estimate_intervention_effect", f"action=replace:{c}") for c in get_profile(DEFAULT_ASSET).healthy]
+    script = _script(agent, [("estimate the effect of each replacement", spec.name, plan_agent(spec)[0], steps, None)])
+    preset = json.loads(preset_path("base").read_text(encoding="utf-8"))
+    path = tmp_path / "base.json"
+    path.write_text(json.dumps({**preset, "max_steps": len(steps) - 1}), encoding="utf-8")
+    run_dir, rows, _, _ = _play(tmp_path, monkeypatch, script, ["--config", str(path)], agent)
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "max_steps", rows[0]
+    capsys.readouterr()
+    assert handback_check.main([str(run_dir.parent)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"HANDBACK {run_dir.name}: {spec.name} handed back in 0 episodes, ended inside in 1, not exercised in 0",
+        f"HANDBACK_ENDED_INSIDE {run_dir.name}/seed000000: the episode ended inside the run of {spec.name}"]
+
+
+@pytest.mark.parametrize("agent", PORTS)
+def test_the_handback_check_reads_an_error_inside_the_run_of_the_agent_without_a_step_limit_from_the_model_calls(
+        tmp_path, monkeypatch, capsys, agent):
+    """The agent without a step limit of its own calls a tool of its server at every step until the endpoint has no reply left for
+    it, so its run raises and the port does not return, which leaves the record of that run unwritten: the check reads the end
+    from the model calls of the episode. On Plan-Execute the step agent raises the error to the runner, so the episode ended
+    inside the run and the check fails the run and names the episode. On Agent-As-Tool the sub-agent tool answers the error to
+    the supervisor as a failure, as the paper's tools answer one, and the supervisor calls the model again, so the check counts a
+    hand back. The endpoint's answer to a request past the script is a server error, which the harness counts against the
+    infrastructure and plays again, so the replay is turned off here and the attempt that the error ended stands."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.agent_builders import FAILURE_MESSAGE
+
+    monkeypatch.setattr("CausalDiagnosis.experiments.episode_runners.run_episodes.play_one_episode.INFRASTRUCTURE_REPLAYS", 0)
+    spec = next(s for s in sub_agent_registry.SURFACES["rig"] if s.max_steps == sub_agent_registry.NO_STEP_CAP)
+    steps = [(f"I need the effect of replacing the {c}.", "estimate_intervention_effect", f"action=replace:{c}") for c in get_profile(DEFAULT_ASSET).healthy]
+    script = _script(agent, [("estimate the effect of each replacement", spec.name, plan_agent(spec)[0], steps, None)])
+    run_dir, rows, _, _ = _play(tmp_path, monkeypatch, script, ["--config", "base"], agent)
+    ep_dir = run_dir / "seed000000"
+    assert rows[0]["error"] and rows[0]["runner_end"] == "error", rows[0]
+    calls = read_json(ep_dir / "llm_calls.json")
+    assert calls[-1]["error"] and spec.name in {c["agent"] for c in calls}
+    inside = {"plan_execute": True, "agent_as_tool": False}[agent]  # the two ends of the docstring, by the design of each port
+    answered = FAILURE_MESSAGE in json.dumps(read_json(ep_dir / "react_trajectory.json", {}))
+    assert answered is not inside
+    capsys.readouterr()
+    assert handback_check.main([str(run_dir.parent)]) == int(inside)
+    assert capsys.readouterr().out.splitlines() == [
+        f"HANDBACK {run_dir.name}: {spec.name} handed back in {int(not inside)} episodes, ended inside in {int(inside)}, not exercised in 0",
+        *([f"HANDBACK_ENDED_INSIDE {run_dir.name}/seed000000: the episode ended inside the run of {spec.name}"] if inside else [])]
+
+
+@pytest.mark.parametrize("agent", PORTS)
+def test_an_agent_that_both_rows_register_sends_the_prompts_of_its_twin_on_the_row_with_the_mcp(tmp_path, monkeypatch, agent):
+    """Every agent that the row without the CausalDiagnosis MCP registers too answers one delegation on the base row with the MCP
+    and on its twin without it, and sends the same prompts on both rows, its examples and its tools being those of its twin. The
+    first prompt of the supervisor or the planner on the row with the MCP shows each of these agents as the twin's does: the
+    supervisor's examples of the agent, and the planner's block of the agent with the Question lines of its examples."""
+    twins = [s for s in sub_agent_registry.registration(registered_servers("aob", False), "rig") if s.kind == "react"]
+    [task] = [s for s in sub_agent_registry.registration((TASK_SERVER,), "rig") if s.kind == "react"]  # the agent whose server ends the task
+    tasks = [*((f"answer the request {n}", s.name, plan_agent(s)[0], [], f"The request {n} is answered") for n, s in enumerate(twins)),
+             ("end the task with the summary every request is answered", task.name, plan_agent(task)[0],
+              [("I need to end the task.", END_TASK, "summary=every request is answered")], None)]
+    played = {}
+    for row, args in (("with", []), ("without", ["--no-diagnostics"])):
+        run_dir, rows, _, _ = _play(tmp_path / row, monkeypatch, _script(agent, tasks), ["--config", "base", *args], agent)
+        assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+        played[row] = read_json(run_dir / "seed000000" / "llm_calls.json")
+    for spec in twins:
+        sent = {row: [c["prompt"] for c in calls if c["agent"] == spec.name] for row, calls in played.items()}
+        assert sent["with"] and sent["with"] == sent["without"], spec.name
+    lead = {row: calls[0]["prompt"] for row, calls in played.items()}
+    if agent == "agent_as_tool":
+        shown = [s.supervisor_examples_for() for s in twins if s.supervisor_examples_for()]
+    else:  # workflow.agent_descriptions: one block per agent, each opened by its number and closed by a blank line
+        shown = [block.split("\n\n")[0] for block in lead["without"].split("\n(")[1:] if "Agent name: " in block]
+        assert len(shown) == len(twins)
+    assert shown and all(text in lead["without"] and text in lead["with"] for text in shown)
+
+
+@pytest.mark.parametrize("agent", PORTS)
+def test_on_a_row_with_the_mcp_the_task_server_leaves_out_the_tools_that_the_declaration_of_the_port_withholds(tmp_path, monkeypatch, agent):
+    """The driver names the port as the agent design of the run, so the task server of the row with the CausalDiagnosis MCP leaves
+    out the tools that the declaration of the port withholds: no prompt before the TaskAgent's first action names them, and a call
+    of one by the TaskAgent is refused before it reaches the row, so the trajectory holds only the end of the task."""
+    withheld = frameworks.agents()[agent]["withheld_tools"]
+    calls = [("I need a tool the row does not list.", react_tool_adapter.agent_name(name), "cycle=0") for name in withheld]
+    [task] = [s for s in sub_agent_registry.registration((TASK_SERVER,), "rig") if s.kind == "react"]  # the agent of the server that withholds them
+    tasks = [("call the tools that the row does not list", task.name, plan_agent(task)[0], calls, "The tools are not listed"),
+             ("end the task with the summary nothing changed", task.name, plan_agent(task)[0],
+              [("I need to end the task.", END_TASK, "summary=nothing changed")], None)]
+    script = _script(agent, tasks)
+    run_dir, rows, meta, ep = _play(tmp_path, monkeypatch, script, ["--config", "base"], agent)
+    ep_dir = run_dir / "seed000000"
+    assert meta["config"]["agent_design"] == agent and meta["servers"][-1] == "causal_diagnosis"
+    assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish", rows[0]
+    assert [t["tool"] for t in read_json(ep_dir / "trajectory.json")] == ["finish"]
+    calls = read_json(ep_dir / "llm_calls.json")
+    first_action = next(i for i, c in enumerate(calls) if c["agent"] == task.name and c["kind"] == "action")
+    assert not [name for name in withheld for call in calls[:first_action + 1] if name in call["prompt"]]
+
+
+@pytest.mark.parametrize("agent", PORTS)
 def test_each_port_stops_when_the_failure_event_ends_the_episode(tmp_path, monkeypatch, agent):
     # each no_call step is one cycle of the pinned clock, and a run meets the failure one wait earlier for each: the planning round of
-    # Plan-Execute, an iteration without a counted call, and, on this row with the CausalDiagnosis MCP, the Finish of the TaskAgent
-    # after its first five waits, a ReAct step without a counted call
-    no_calls = (agent == "plan_execute") + 1
+    # Plan-Execute, an iteration without a counted call; the Finish of the TaskAgent after its first five waits takes none on this row
+    # with the CausalDiagnosis MCP, as on its twin, since the TaskAgent has a step limit of its own
+    no_calls = int(agent == "plan_execute")
     tasks = [FAILURE[0], (*FAILURE[1][:3], _waits(6, 5 - no_calls), None)]
     script = _script(agent, tasks)
     run_dir, rows, _, ep = _play(tmp_path, monkeypatch, script, ["--config", pinned_preset(tmp_path, "deterioration")], agent)
@@ -352,12 +474,11 @@ def _closes(response):
 
 @pytest.mark.parametrize("diagnostics", [True, False], ids=["with_mcp", "control_without_mcp"])
 @pytest.mark.parametrize("agent", PORTS)
-def test_a_close_inside_the_no_call_step_of_an_ibm_agent_reaches_its_next_call(tmp_path, monkeypatch, agent, diagnostics):
-    """With the CausalDiagnosis MCP the Finish of the WO agent is a ReAct step without a counted call and takes a no_call step,
-    whose thinking runs past the close of the order just made. A no_call step answers no agent, so the close stays pending and
-    the next counted call, the TaskAgent's read of the profile, carries it with its cycle, and no later call carries it again.
-    The control without the MCP: the paper's rule charges that thinking to the read itself, which carries the close too, and no
-    no_call step holds it."""
+def test_a_close_inside_the_thinking_of_the_finish_of_an_ibm_agent_reaches_its_next_call(tmp_path, monkeypatch, agent, diagnostics):
+    """The thinking of the Finish of the WO agent runs past the close of the order just made. The WO agent has a step limit of its
+    own, so on both rows its Finish takes no no_call step: the paper's rule charges that thinking to the next counted call, the
+    TaskAgent's read of the profile, which carries the close with its cycle, no later call carries it again, and no no_call step
+    holds it."""
     _name, config = load_config(TOKEN_ROW)
     per_cycle = config.think_seconds_per_cycle / config.seconds_per_token  # the generated tokens of one cycle of thinking
     durations = config.durations
@@ -375,4 +496,4 @@ def test_a_close_inside_the_no_call_step_of_an_ibm_agent_reaches_its_next_call(t
     assert _closes(trajectory[3]["response"]) == []
     stepped = [e for e in log if e.get("step") is not None and e.get("event") != "end"]
     held = [e for e in stepped if e["event"] == "no_call" and max((s["t_end"] for s in stepped if s["step"] < e["step"]), default=-1) < close["t_end"] <= e["t_end"]]
-    assert len(held) == int(diagnostics), held
+    assert held == [], held

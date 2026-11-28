@@ -14,22 +14,22 @@ SUPERVISOR_STEPS = 10  # meta_agent.py run(inner_loop_step=10)
 REFLECTIONS = 1  # tests/test_singleagent.py NUM_REFLECT, passed as getAgent's reflect_step
 # the CausalDiagnosis MCP advises and is no server of the environment, so a call of it is no counted call (Runtime.answered)
 CAUSAL_SERVER = "causal_diagnosis"
-# On a run whose servers list the CausalDiagnosis MCP both ports run with the limits of the CausalDiagnosis agent (with_mcp), the
-# reply limit aside: an action asks for the room the served context leaves its prompt and every other call keeps the paper's 500
-# (text_completion_route.ROOM_KINDS, CompletionRoute, reply_room), no agent has a step limit of its own (NO_STEP_CAP), and every
-# ReAct step without a counted call takes a no_call step of the episode's step cap, as a planning turn of the CausalDiagnosis
-# agent without one does (sub_agent_runtime.ReactStepCharge). Every other run keeps the paper's form.
+# On a run whose servers list the CausalDiagnosis MCP (with_mcp) every agent of both ports keeps the step limit it has on every
+# other run, and the CausalDiagnosisAgent, which the port adds, has none of its own (NO_STEP_CAP). Every call keeps the paper's
+# 500 (text_completion_route.PAPER_DECODING), and every agent with a step limit of its own takes the no_call steps it takes on every
+# other run. One rule is added: every ReAct step without a counted call of an agent without a step limit of its own takes a
+# no_call step of the episode's step cap, as a planning turn of the CausalDiagnosis agent without one does, so that the step cap
+# of the episode ends its run (sub_agent_runtime.ReactStepCharge). Every other run keeps the paper's form.
 PAPER_FORM, MCP_FORM = "paper_era", "ibm_with_causal_mcp"
 NO_STEP_CAP = sys.maxsize  # the step limit of an agent that has none of its own, so the step cap of the episode governs
 # the least served context of a run with the CausalDiagnosis MCP, 48k tokens: the driver refuses a smaller one, or an endpoint that
-# names none, before the run folder (agent_runs.PaperAgent.served_refusal), since on such a run no action is capped and no agent
-# has a step limit of its own, and the prompt of an action that leaves no room ends the run with the end context
-# (CompletionRoute.room_of)
+# names none, before the run folder (agent_runs.PaperAgent.served_refusal), since on such a run the CausalDiagnosisAgent has no
+# step limit of its own
 SERVED_CONTEXT_MIN = 49152
 # the rule of the no_call steps of a run with the CausalDiagnosis MCP as run.json records it
-NO_CALL_RULE = ("one for each ReAct step of a sub-agent or a step agent without a counted call, one for each planning round of "
-                "Plan-Execute, and one for a supervisor step or the closing pass of Plan-Execute only when nothing in it took a step of "
-                "the step cap")
+NO_CALL_RULE = ("one for each ReAct step without a counted call of an agent without a step limit of its own, one for each planning "
+                "round of Plan-Execute, and one for a supervisor step or the closing pass of Plan-Execute only when nothing in it took "
+                "a step of the step cap")
 
 
 @dataclass(frozen=True)
@@ -90,19 +90,20 @@ def _supervisor_written_here(text):
 
 
 def with_mcp(servers):
-    """Whether a run on these servers lists the CausalDiagnosis MCP, and so runs with the limits of the CausalDiagnosis agent, the
-    reply limit aside."""
+    """Whether a run on these servers lists the CausalDiagnosis MCP, and so records the form of its rows."""
     return CAUSAL_SERVER in servers
 
 
-def step_cap(paper_cap, servers):
-    """The step limit of an agent on a run on these servers: the paper's, or none of its own on a run with the CausalDiagnosis MCP."""
-    return NO_STEP_CAP if with_mcp(servers) else paper_cap
+def row_for(spec, row):
+    """The McpRow that the examples of spec show on a run whose McpRow is row: the run's for an agent that only a run with the
+    CausalDiagnosis MCP registers, whose first server, which decides its registration (registration), is the MCP, and None for
+    every agent that a run without the MCP registers too, which shows its own examples and the supervisor's of it as there."""
+    return row if spec.servers[:1] == (CAUSAL_SERVER,) else None
 
 
-def recorded_cap(paper_cap, servers):
-    """The step limit of an agent as run.json records it: the paper's, or null for none of its own."""
-    return None if with_mcp(servers) else paper_cap
+def recorded_cap(cap):
+    """The step limit of an agent as run.json records it: its own, or null for none of its own (NO_STEP_CAP)."""
+    return None if cap == NO_STEP_CAP else cap
 
 
 def mcp_row(servers, asset_id, example_start, example_ranked=None):
@@ -173,9 +174,10 @@ OURS = {
                   "the asset or a declaration that the evidence is insufficient, and ends the task. Where the task has a clock it also "
                   "reads the clock and waits for notifications, and where repair rules hold it looks up the repair manual.",
                   "A request to the task tools of the asset."),
-    "CausalDiagnosisAgent": ("The CausalDiagnosisAgent gives the advice of the CausalDiagnosis MCP. It lists the evidence released so far, "
-                             "ranks the candidate root causes of the readings, estimates the effect of an intervention and verifies the "
-                             "outcome of a repair against its prediction.", "A request for the advice of the CausalDiagnosis MCP."),
+    "CausalDiagnosisAgent": ("The CausalDiagnosisAgent uses the diagnostics server. It lists the evidence released so far with "
+                             "get_episode_evidence, ranks the candidate root causes of the readings with rank_root_causes, estimates "
+                             "the effect of an intervention with estimate_intervention_effect and verifies the outcome of a repair "
+                             "against its prediction with verify_outcome.", "A request for the advice of the CausalDiagnosis MCP."),
 }
 DECLARATION_TOOL, CLOCK_TOOLS, MANUAL_TOOL = "declare_insufficient_evidence", ("get_current_time", "wait_for_notification"), "lookup_fix"
 
@@ -205,7 +207,7 @@ SURFACES = {
               "Task Agent", describe=_task_description),
         _spec("FMSRAgent", ("fmsr",), 10, _own_written_here(examples.FMSR_RIG), examples.PAPER_SUPERVISOR["FMSRAgent"], "FMSR Agent"),
         _spec("WOAgent", ("wo",), 20, _own_written_here(examples.WO_RIG, examples.orders_on_mcp_row), examples.PAPER_SUPERVISOR["WOAgent"], "Work Order Agent"),
-        _spec("CausalDiagnosisAgent", (CAUSAL_SERVER,), SUPERVISOR_STEPS, _per_tool(examples.CAUSAL_TOOLS),
+        _spec("CausalDiagnosisAgent", (CAUSAL_SERVER,), NO_STEP_CAP, _per_tool(examples.CAUSAL_TOOLS),
               _supervisor_written_here(examples.CAUSAL_SUPERVISOR), "Causal Diagnosis Agent"),
     ),
     "repro": (
@@ -245,6 +247,6 @@ def registration(servers, surface):
 
 def merged_examples(specs, row=None):
     """AgentHub.merge_all_examples: every agent's supervisor examples in registration order, one newline apart, on a run whose
-    McpRow is row, None on a run without the CausalDiagnosis MCP."""
-    shown = (s.supervisor_examples_for(row) for s in specs)
+    McpRow is row, None on a run without the CausalDiagnosis MCP, each for the McpRow that its agent shows (row_for)."""
+    shown = (s.supervisor_examples_for(row_for(s, row)) for s in specs)
     return "\n".join(text for text in shown if text)

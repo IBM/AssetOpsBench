@@ -149,9 +149,11 @@ def build_parser():
 
 
 def configure(a):
-    """The validated configuration of a run from the command line: the preset, the overrides, the price table."""
+    """The validated configuration of a run from the command line: the preset, the overrides with the agent kind of the run as
+    its agent design, the price table."""
     config_name, config = load_config(a.config, getattr(a, "asset", None))
-    overrides = {k: v for k, v in (("clock_mode", a.clock_mode), ("guidance_level", a.guidance), ("verifier_scope", a.verifier_scope)) if v is not None}
+    overrides = {k: v for k, v in (("clock_mode", a.clock_mode), ("guidance_level", a.guidance), ("verifier_scope", a.verifier_scope),
+                                   ("agent_design", a.agent)) if v is not None}
     if a.no_diagnostics:
         overrides["diagnostics_server"] = False
     if overrides:

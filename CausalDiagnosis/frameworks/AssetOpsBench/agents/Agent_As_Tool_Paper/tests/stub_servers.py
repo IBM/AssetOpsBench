@@ -1,7 +1,9 @@
 """Stand-in MCP servers for the Agent-As-Tool port's tests, one per server name of the AssetOpsBench rows, each with a few
 tools answered from constants. Every call appends one JSON line (server, tool, arguments) to the file the launcher names, so
 a test can tell which tool ran with which arguments. The task server's finish ends the episode: every later call of any
-server is answered with the refusal the rig's servers give after the end."""
+server is answered with the refusal the rig's servers give after the end. The task server's submit_diagnosis takes alpha and
+beta, or the components the launcher names, as the rig's task server takes the components of its asset."""
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -25,7 +27,21 @@ def ranked_stand_ins(asset_id, start):
     return [combination for combination in others if combination != start][:RANKED_AFTER_START]
 
 
-def serve(name, log_path):
+def diagnosis_over(components, record):
+    """A submit_diagnosis of the stand-in task server over the given components, a level each, with the cited evidence: the tool
+    that the diagnosis example of a run fits when its example start holds these components (in_context_examples.diagnosis_example)."""
+    def submit_diagnosis(**arguments) -> dict:
+        evidence_ids = arguments["evidence_ids"]
+        return record("submit_diagnosis", **arguments) or {"diagnosis": {c: arguments[c] for c in components},
+                                                          "evidence_ids": [e for e in evidence_ids.split(",") if e]}
+    keyword = inspect.Parameter.KEYWORD_ONLY
+    submit_diagnosis.__signature__ = inspect.Signature([*(inspect.Parameter(c, keyword, annotation=int) for c in components),
+                                                        inspect.Parameter("evidence_ids", keyword, annotation=str)], return_annotation=dict)
+    submit_diagnosis.__doc__ = "Record a diagnosis of the components with the cited evidence."
+    return submit_diagnosis
+
+
+def serve(name, log_path, components=()):
     log, over = Path(log_path), Path(log_path).with_suffix(".over")
     mcp = FastMCP(f"stub-{name}")
 
@@ -55,11 +71,14 @@ def serve(name, log_path):
             """The asset profile."""
             return record("get_asset_profile") or {"asset": {"asset_id": "CHL-A100"}}
 
-        @mcp.tool()
-        def submit_diagnosis(alpha: int, beta: int, evidence_ids: str) -> dict:
-            """Record a diagnosis of the components alpha and beta with the cited evidence."""
-            return record("submit_diagnosis", alpha=alpha, beta=beta, evidence_ids=evidence_ids) or {
-                "diagnosis": {"alpha": alpha, "beta": beta}, "evidence_ids": [e for e in evidence_ids.split(",") if e]}
+        if components:
+            mcp.tool()(diagnosis_over(components, record))
+        else:
+            @mcp.tool()
+            def submit_diagnosis(alpha: int, beta: int, evidence_ids: str) -> dict:
+                """Record a diagnosis of the components alpha and beta with the cited evidence."""
+                return record("submit_diagnosis", alpha=alpha, beta=beta, evidence_ids=evidence_ids) or {
+                    "diagnosis": {"alpha": alpha, "beta": beta}, "evidence_ids": [e for e in evidence_ids.split(",") if e]}
 
         @mcp.tool()
         def finish(summary: str) -> dict:
@@ -99,19 +118,21 @@ LAUNCHER = '''import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, {folder!r})
 from stub_servers import serve
-serve({name!r}, {log!r})
+serve({name!r}, {log!r}, {components!r})
 '''
 
 
-def write_launchers(folder, names):
-    """{name: launcher path} for the stand-in servers, all logging into folder/calls.jsonl."""
+def write_launchers(folder, names, components=()):
+    """{name: launcher path} for the stand-in servers, all logging into folder/calls.jsonl, the task server's diagnosis over
+    components when they are given."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     log = folder / "calls.jsonl"
     paths = {}
     for name in names:
         path = folder / f"{name}_server.py"
-        path.write_text(LAUNCHER.format(folder=str(Path(__file__).resolve().parent), name=name, log=str(log)), encoding="utf-8")
+        path.write_text(LAUNCHER.format(folder=str(Path(__file__).resolve().parent), name=name, log=str(log), components=tuple(components)),
+                        encoding="utf-8")
         paths[name] = path
     return paths
 

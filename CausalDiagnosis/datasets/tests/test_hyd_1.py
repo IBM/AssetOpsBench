@@ -22,7 +22,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import env
 from CausalDiagnosis.datasets.hyd_1.tests import knowledge_tables as knowledge
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier, environment_factory as world
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_5_deterioration_and_failure import degradation_order
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import OMITTED_AT_NONE, EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
 from CausalDiagnosis.datasets.hyd_1 import former_field_names as names
 
@@ -35,8 +35,6 @@ CHANGED_SINCE_BASELINE = {"fix_history", "prices"}
 # fields that the engine gained after the baseline: the thinking rate, which the asset file decides,
 # and the switch of the time tools of the real-time clock, which a composition sets
 ADDED_SINCE_BASELINE = {"think_seconds_per_cycle", "time_tools", "seconds_per_token"}
-# seconds_per_token, the rate of the generated_tokens clock, which the JSON of a configuration states in that mode alone
-TOKEN_ONLY = {"seconds_per_token"}
 # fields that the engine lost after the baseline
 REMOVED_SINCE_BASELINE = {"external_events"}  # removed with the card of external events
 # the repr digests of the tables and lookups of hyd_1_tables.py, former_field_names.py, knowledge_tables.py and tier_classifiers.py at the baseline, when these
@@ -172,7 +170,7 @@ def test_the_history_card_carries_the_windows_of_the_engine_configuration(baseli
 def test_the_engine_configuration_gains_no_field_and_differs_from_the_asset_only_where_the_engine_changed(baseline_digests):
     built = get_profile("hyd_1").default_config().to_json()
     engine = EpisodeConfig().to_json()
-    assert list(built) == list(engine) == [f.name for f in dataclasses.fields(EpisodeConfig) if f.name not in TOKEN_ONLY]
+    assert list(built) == list(engine) == [f.name for f in dataclasses.fields(EpisodeConfig) if f.name not in OMITTED_AT_NONE]
     baseline = {field for field in engine if field not in ADDED_SINCE_BASELINE}
     assert {f"config.default.{field}" for field in baseline | REMOVED_SINCE_BASELINE} == {
         key for key in baseline_digests if key.startswith("config.default.")}

@@ -13,11 +13,11 @@ description (tests/multi_agent/run.py and tools/*.py of the archive), and by the
 examples, the Question lines of its few-shots, as ReactReflectAgent derives them. Each step runs ReactReflectAgent with
 the keywords of AgentHive's wrapper (STEP_AGENT_OPTIONS).
 
-On a run whose servers list the CausalDiagnosis MCP both designs run with the limits of the CausalDiagnosis agent, the reply
-limit aside: an action asks for the room the served context leaves its prompt and every other request, those of the planner,
-the plan reviewer and the summarizer among them, keeps the paper's 500 (text_completion_route.ROOM_KINDS), no step agent has a
-step limit of its own, and every ReAct step without a counted call takes a no_call step (sub_agent_registry.with_mcp).
-Every other run keeps the paper's limits.
+On a run whose servers list the CausalDiagnosis MCP every step agent of both designs keeps the step limit it has on every other
+run, and the CausalDiagnosisAgent, which the port adds, has none of its own (sub_agent_registry.NO_STEP_CAP). Every request
+keeps the paper's 500 and every step agent with a step limit takes its no_call steps as on every other run. One rule is added:
+every ReAct step without a counted call of a step agent without a step limit of its own takes a no_call step
+(sub_agent_runtime.ReactStepCharge). Every other run keeps the paper's limits.
 
 Three departures from the archive, each on purpose. One reflection round per step agent (REFLECTIONS). A run that raises
 is not retried: the archived runner retries a whole scenario up to seven times, which would replay an episode of the
@@ -50,7 +50,7 @@ from observability import persist_trajectory
 
 from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import PAPER_DECODING, REPLY_ROOM, CompletionRoute, RunStopped, activated
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import PAPER_DECODING, CompletionRoute, RunStopped, activated
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import Runtime
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import ReactReflectAgent
@@ -106,21 +106,24 @@ def plan_agent(spec):
     return spec.name, spec.description
 
 
-def step_agent_options(servers):
-    """The keywords of a step agent on a run on these servers: AgentHive's, without its step limit on a run with the
-    CausalDiagnosis MCP (sub_agent_registry.step_cap)."""
-    return {**STEP_AGENT_OPTIONS, "max_steps": sub_agent_registry.step_cap(STEP_AGENT_STEPS, servers)}
+def step_agent_options(spec):
+    """The keywords of the step agent of this spec: AgentHive's, without its step limit for an agent that has none of its own
+    (sub_agent_registry.NO_STEP_CAP, the CausalDiagnosisAgent)."""
+    return {**STEP_AGENT_OPTIONS, "max_steps": spec.max_steps} if spec.max_steps == sub_agent_registry.NO_STEP_CAP else STEP_AGENT_OPTIONS
 
 
 def run_settings(server_names, surface="rig", temperature=None):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
-    a run with the CausalDiagnosis MCP the form with its limits, as for Agent-As-Tool (supervisor_runner.run_settings)."""
+    a run with the CausalDiagnosis MCP the form with its limits, as for Agent-As-Tool (supervisor_runner.run_settings), and, where a
+    step agent has no step limit of its own (step_agent_options), the step limit of every step agent, null for such an agent."""
     servers = tuple(server_names)
     specs, mcp = [s for s in sub_agent_registry.registration(servers, surface) if s.kind == "react"], sub_agent_registry.with_mcp(servers)
+    limits = {plan_agent(s)[0]: sub_agent_registry.recorded_cap(step_agent_options(s)["max_steps"]) for s in specs}
     return {"form": sub_agent_registry.MCP_FORM if mcp else sub_agent_registry.PAPER_FORM, "engine": "AgentHive 27552e9 on ReActXen da40e4b, vendored",
-            "plans": workflow.PLANS, "step_agent_max_steps": sub_agent_registry.recorded_cap(STEP_AGENT_STEPS, servers), "reflections": REFLECTIONS,
+            "plans": workflow.PLANS, "step_agent_max_steps": STEP_AGENT_STEPS,
+            **({"step_agent_max_steps_by_agent": limits} if None in limits.values() else {}), "reflections": REFLECTIONS,
             "surface": surface, "agents": [plan_agent(s)[0] for s in specs],
-            "decoding": dict(PAPER_DECODING, temperature=0.0 if temperature is None else temperature, **({"max_tokens": REPLY_ROOM} if mcp else {})),
+            "decoding": dict(PAPER_DECODING, temperature=0.0 if temperature is None else temperature),
             **({"no_call_steps": sub_agent_registry.NO_CALL_RULE} if mcp else {})}
 
 
@@ -135,11 +138,10 @@ class PlanExecutePaperRunner:
         self._log_path = Path(log_path) if log_path else None
         self.on_idle = on_idle  # the driver's no_call entry, called after each planning round, which calls no tool of the rig
         self._example_start = example_start  # the registered example start, which the diagnosis example of the task tools shows
-        self._example_asset = example_asset  # the asset of the run, which the examples of a run with the CausalDiagnosis MCP show
+        self._example_asset = example_asset  # the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the MCP
         self._example_ranked = example_ranked  # the development starts that the ranking example of a run with the MCP ranks after the start
         self.specs = [s for s in sub_agent_registry.registration(tuple(self._server_paths), surface) if s.kind == "react"]
-        self.route = CompletionRoute(base_url, api_key, model, temperature=temperature,
-                                     reply_room=sub_agent_registry.with_mcp(tuple(self._server_paths)))
+        self.route = CompletionRoute(base_url, api_key, model, temperature=temperature)
         self.calls = self.route.calls
         self.trajectory: list[dict] = []
         self.flow = None  # the workflow of the run, kept so that a run without a result leaves its plans, history and count
@@ -200,12 +202,12 @@ class PlanExecutePaperRunner:
                 outer, runtime._request = runtime._request, user_input
                 try:
                     with self.route.agent(spec.name):
-                        charge = runtime.step_charge()
+                        charge = runtime.step_charge(spec)
                         agent = ReactReflectAgent(question=user_input, key="", cbm_tools=tools,
                                                   react_llm_model_id=self._model, reflect_llm_model_id=self._model,
                                                   react_example=runtime.examples_of(spec),
                                                   stop_when=charge if charge is not None else runtime.episode_ended,
-                                                  **step_agent_options(tuple(self._server_paths)))
+                                                  **step_agent_options(spec))
                         if charge is not None:
                             charge.agent = agent
                         agent.run()
@@ -237,7 +239,7 @@ class PlanExecutePaperRunner:
                 planned = runtime.mark()
                 flow.execute()
                 # the pass of the step agents with the summary is one iteration of its own, charged when nothing in it took a step
-                # of the step cap: no counted call, and on a run with the CausalDiagnosis MCP no no_call step of a step agent
+                # of the step cap: no counted call, and no no_call step of a step agent without a step limit of its own
                 runtime.iteration_end(runtime.acted_since(planned))
                 end = self.route.stop_reason or "finish"
             except RunStopped as stop:

@@ -10,14 +10,11 @@ exact prompt and reply, the token counts, the finish reason, the stop list, the 
 call, read from the stop list ReActXen passes. count_tokens and context_length use SGLang's /v1/tokenize and /v1/models.
 A record also keeps the cached prompt tokens that the server reports, None when it reports no count, and enters the trace of the
 episode as it happens (CausalDiagnosis.utils.episode_trace).
-Every request carries the paper's max_tokens of 500, except on a run with the CausalDiagnosis MCP (reply_room), where a call of the
-kinds of ROOM_KINDS, the action, carries the room the served context leaves its prompt, so that no tool call and no answer that
-leaves an agent is cut, as no reply of the CausalDiagnosis agent is (CausalDiagnosis.utils.model_reply_room); every other call
-keeps the paper's 500 there too, the request of a run without the CausalDiagnosis MCP. The route has no time limit and no count of
-retries of its own (CausalDiagnosis.utils.model_request_retry): each attempt gets the time left before the row's deadline. A prompt
-that, with the max_tokens of its request, does not fit the served context is refused by SGLang with 400 BadRequest; that refusal
-is not retried and ends the run with the end "context". On a run with the CausalDiagnosis MCP the prompt of an action that leaves
-no room ends the run with that end before any request (room_of).
+Every request carries the max_tokens its caller passes, the paper's 500 (PAPER_DECODING), on a run with the CausalDiagnosis MCP as
+on one without it, as IBM's design sends it. The route has no time limit and no count of retries of its own
+(CausalDiagnosis.utils.model_request_retry): each attempt gets the time left before the row's deadline. A prompt that, with the
+max_tokens of its request, does not fit the served context is refused by SGLang with 400 BadRequest; that refusal is not retried
+and ends the run with the end "context".
 
 The vendored agents reach the route of the running episode through active_route(), since ReActXen binds watsonx_llm as
 the default argument of every agent class at import.
@@ -31,18 +28,10 @@ from contextlib import contextmanager
 import httpx
 
 from CausalDiagnosis.utils.model_request_retry import RETRY_DELAY_S, STATUSES, current_deadline, post_with_retries, reported_cached_tokens
-from CausalDiagnosis.utils.model_reply_room import ENGINE_MARGIN, ContextEnd, ReplyRoom, card_context_length
+from CausalDiagnosis.utils.model_reply_room import card_context_length
 from CausalDiagnosis.utils import episode_trace
 
 PAPER_DECODING = {"temperature": 0.0, "max_tokens": 500, "min_tokens": 1, "no_stop_trim": True}
-# the kinds of call (KINDS) whose request asks for the room on a run with the CausalDiagnosis MCP: the action, the tool call or the
-# answer that leaves the agent. Every other call keeps the max_tokens its caller passes, the paper's 500, as IBM's design sends it:
-# the prompts of the planner, the plan reviewer and the summarizer of Plan-Execute show no stop string of their request, so that
-# limit is what ends their replies
-ROOM_KINDS = ("action",)
-# the max_tokens of a route with reply_room as run.json records it, a value computed for each request of the kinds of ROOM_KINDS
-REPLY_ROOM = (f"the paper's {PAPER_DECODING['max_tokens']}, and on a call of the kind {' or '.join(ROOM_KINDS)} the served context "
-              "less the tokenize count of the prompt less 2")
 # the route retries as every model client of the benchmark does (CausalDiagnosis.utils.model_request_retry): no count of attempts, the registered wait of
 # watsonx's ModelInference(delay_time=2), and 429 beside the paper's 502 and 503
 RETRY_STATUS = STATUSES
@@ -78,12 +67,10 @@ class CompletionRoute:
     """One endpoint, one served model and the records of one run.
 
     temperature, when given, replaces the temperature of every call (a sampling run for training data), where the paper's
-    agents pass 0.0 on every call. reply_room, on a run with the CausalDiagnosis MCP, replaces the max_tokens of a call of the
-    kinds of ROOM_KINDS by the room the served context leaves its prompt (room_of)."""
+    agents pass 0.0 on every call."""
 
-    def __init__(self, base_url, api_key, model, temperature=None, client=None, deadline=None, reply_room=False):
+    def __init__(self, base_url, api_key, model, temperature=None, client=None, deadline=None):
         self.base_url, self.model, self.temperature = base_url.rstrip("/"), model, temperature
-        self.reply_room = reply_room
         self.deadline = deadline  # the monotonic deadline of the row's wall limit, else the one the driver names (CausalDiagnosis.utils.model_request_retry)
         # no time limit of the client's own: every request is bounded by the row's deadline (CausalDiagnosis.utils.model_request_retry.post_with_retries)
         self._client = client or httpx.Client(timeout=None, headers={"Authorization": f"Bearer {api_key}"})
@@ -139,8 +126,6 @@ class CompletionRoute:
         stop = list(stop or [])
         temperature = self.temperature if self.temperature is not None else temperature
         kind = KINDS.get(tuple(stop), "other")
-        if self.reply_room and kind in ROOM_KINDS:
-            max_tokens = self.room_of(prompt)
         body = {"model": self.model, "prompt": prompt, "temperature": temperature, "max_tokens": max_tokens,
                 "min_tokens": PAPER_DECODING["min_tokens"], "stop": stop, "no_stop_trim": PAPER_DECODING["no_stop_trim"]}
         if seed is not None:
@@ -171,20 +156,6 @@ class CompletionRoute:
                        else "stop_sequence" if isinstance(choice.get("matched_stop"), str) else "eos_token")
         return {"generated_text": choice["text"], "generated_token_count": record["output_tokens"],
                 "input_token_count": record["input_tokens"], "stop_reason": stop_reason}
-
-    def room_of(self, prompt):
-        """The max_tokens of a request that caps no reply on the completion route, which reads an absent max_tokens as 16 tokens:
-        the served context less the tokenize count of the prompt less ENGINE_MARGIN, the most the engine generates, which also
-        keeps the request clear of the engine's refusal of a prompt and a reply that reach the context. A prompt that leaves no
-        room ends the run with the end context, as the engine's refusal of it does."""
-        try:
-            room = ReplyRoom(self.context_length(), self.count_tokens).max_tokens(prompt) - ENGINE_MARGIN
-        except ContextEnd:
-            room = 0
-        if room < 1:
-            self.stop(CONTEXT_END)
-            raise RunStopped(CONTEXT_END)
-        return room
 
     def count_tokens(self, text):
         self.check()

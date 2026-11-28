@@ -145,6 +145,16 @@ def _set_command(run_dir, argv):
     write_json(path, record)
 
 
+def _as_a_gepa_loop(run_dir, argv):
+    """A copied run made a run of the online loop of GEPA with the command line argv: the loop's mode, the command, and the agent
+    design of the configuration, which a loop composes from the agent of its command line (gepa_online.driver_settings)."""
+    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
+
+    agent = gepa_online.driver_settings(gepa_online.build_parser().parse_args(argv)).agent
+    _set_meta(run_dir, mode=gepa_online.MODE, config={**read_json(Path(run_dir) / "run.json")["config"], "agent_design": agent})
+    _set_command(run_dir, argv)
+
+
 # ----- the replay through the servers -----
 
 @pytest.mark.parametrize("form", ["rig", "aob"])
@@ -484,15 +494,13 @@ def test_a_counted_call_cancelled_in_its_service_replays_with_its_entry_and_exit
 def test_a_loop_episode_and_a_sampled_episode_replay_like_an_episode_of_a_table(scripted, tmp_path):
     """A run in the mode of the online loop of GEPA with the episode folder of a metric call, and a run in the sampling mode of fine
     tuning, replay as an episode of a table does, since the replay reads the episode folder and never the mode."""
-    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
     from CausalDiagnosis.experiments.table_definitions import training_variants as training
 
     loop = _copy(scripted("rig"), tmp_path / "loop")
-    _set_meta(loop, mode=gepa_online.MODE)
     # the command of a loop on the run's preset, which composes the configuration of its run.json as the loop composes it
     argv = read_json(loop / ledger.LEDGER)["command"]["argv"]
     preset = argv[argv.index("--config") + 1]
-    _set_command(loop, ["--config", preset, "--model", "m", "--training-fold", "0", "--reflection-model", "r", "--reflection-base-url", "http://127.0.0.1:9"])
+    _as_a_gepa_loop(loop, ["--config", preset, "--model", "m", "--training-fold", "0", "--reflection-model", "r", "--reflection-base-url", "http://127.0.0.1:9"])
     rows = read_rows(loop)
     (loop / EPISODE).rename(loop / episode_name(rows[0]["seed"], call=3))
     write_rows(loop / "scores.csv", [{**rows[0], "gepa_call": "3"}], list(rows[0]))
@@ -539,19 +547,16 @@ def test_a_gepa_loop_of_a_trial_replays_with_the_configuration_it_played(scripte
     for them, the preset widened to the development starts, and the replay composes its command the same way, so the loop replays
     with no problem. The same loop on the registered split composes the preset itself, and the keys that the widening set are
     named."""
-    from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
-
     trial = scripted("trial")
     argv = read_json(trial / ledger.LEDGER)["command"]["argv"]
     keys = _widened_keys(trial, _on_the_registered_split(argv))
     loop = _copy(trial, tmp_path)
-    _set_meta(loop, mode=gepa_online.MODE)
     command = ["--config", argv[argv.index("--config") + 1], "--model", "m", "--training-fold", "0", "--reflection-model", "r",
                "--reflection-base-url", "http://127.0.0.1:9"]
     rows = read_rows(loop)
     (loop / EPISODE).rename(loop / episode_name(rows[0]["seed"], call=3))
     write_rows(loop / "scores.csv", [{**rows[0], "gepa_call": "3"}], list(rows[0]))
-    _set_command(loop, [*command, "--training-split", "development"])
+    _as_a_gepa_loop(loop, [*command, "--training-split", "development"])
     assert replay_check.replay_run(loop)["problems"] == []
     _set_command(loop, command)
     assert replay_check.replay_run(loop)["problems"] == [

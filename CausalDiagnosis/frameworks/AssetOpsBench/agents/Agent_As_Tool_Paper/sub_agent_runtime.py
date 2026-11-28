@@ -25,11 +25,9 @@ def request_settings(temperature=None, servers=()):
     """What a run folder records of the requests of a port, the same for both ports, since they share the route and the
     runtime: the block decoding, what the completion route sends, and the block transport, how its client and the tool
     sessions carry a request. temperature is None for the paper's value, or the temperature of a sampling run, and servers
-    are those of the run, whose max_tokens is the rule REPLY_ROOM, the room of an action and the paper's 500 of every other
-    call, where they list the CausalDiagnosis MCP."""
+    are those of the run, whose requests carry the paper's max_tokens with the CausalDiagnosis MCP as without it."""
     paper = completion.PAPER_DECODING
-    max_tokens = completion.REPLY_ROOM if sub_agent_registry.with_mcp(servers) else paper["max_tokens"]
-    return {"decoding": {"route": "/v1/completions", "max_tokens": max_tokens, "min_tokens": paper["min_tokens"],
+    return {"decoding": {"route": "/v1/completions", "max_tokens": paper["max_tokens"], "min_tokens": paper["min_tokens"],
                          "temperature": paper["temperature"] if temperature is None else temperature,
                          "stop": {kind: list(stop) for stop, kind in completion.KINDS.items()}, "no_stop_trim": paper["no_stop_trim"],
                          "extra_body": None},
@@ -51,9 +49,6 @@ class Runtime:
         self.on_idle = on_idle
         self._no_calls = 0  # the no_call steps the run took through on_idle
         self._supervisor_mark = (0, 0)  # mark() at the supervisor's last step
-        # on a run with the CausalDiagnosis MCP every ReAct step of a sub-agent or a step agent that makes no counted call takes a
-        # no_call step (ReactStepCharge), and no agent has a step limit of its own (sub_agent_registry.step_cap)
-        self.charges_steps = sub_agent_registry.with_mcp(tuple(definitions or ()))
         self.action = action_servers()  # the servers whose calls step the episode, by the rule of the clock (servers_of_a_run)
         self.example_start = example_start  # {component: level} of the registered example start, which the diagnosis example shows
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
@@ -93,7 +88,7 @@ class Runtime:
 
     def acted_since(self, mark):
         """Whether the run took a step of the episode's step cap since mark: a counted call, or a no_call step that a ReAct step
-        of a sub-agent or a step agent took on a run with the CausalDiagnosis MCP, so that no iteration is charged twice."""
+        of an agent without a step limit of its own took (ReactStepCharge), so that no iteration is charged twice."""
         answered, no_calls = mark
         return self.answered() > answered or self._no_calls > no_calls
 
@@ -113,10 +108,11 @@ class Runtime:
             self._supervisor_mark = self.mark()
         return self.episode_ended()
 
-    def step_charge(self):
-        """The stop_when of a sub-agent or a step agent with the charge of its ReAct steps on a run with the CausalDiagnosis MCP
-        (ReactStepCharge, whose close the caller calls after the agent's run), and None on every other run."""
-        return ReactStepCharge(self) if self.charges_steps else None
+    def step_charge(self, spec):
+        """The stop_when of the sub-agent or the step agent of spec with the charge of its ReAct steps when it has no step limit of
+        its own (ReactStepCharge, whose close the caller calls after the agent's run), and None for an agent with a limit, which
+        stops as on a run without the CausalDiagnosis MCP."""
+        return ReactStepCharge(self) if spec.max_steps == sub_agent_registry.NO_STEP_CAP else None
 
     def tools_of(self, spec):
         """The LangChain tools of a sub-agent, one per MCP tool of its servers, built once per run."""
@@ -130,18 +126,19 @@ class Runtime:
         return self._tools[spec.name]
 
     def mcp_row(self):
-        """The McpRow of the run, built once: what the examples written for the port show of the asset of a run whose servers list
-        the CausalDiagnosis MCP, None on every other run (sub_agent_registry.mcp_row)."""
+        """The McpRow of the run, built once: what the examples of an agent that only a run with the CausalDiagnosis MCP registers
+        show of the asset of a run whose servers list the MCP, None on every other run (sub_agent_registry.mcp_row, row_for)."""
         if self._row is None:
             self._row = (sub_agent_registry.mcp_row(tuple(self.definitions), self.example_asset, self.example_start, self.example_ranked),)
         return self._row[0]
 
     def examples_of(self, spec):
         """The agent's own examples for the tools it has, written once per run: the diagnosis example from the tool's listed
-        schema and the example start of the run (hub._per_tool), and on a run with the CausalDiagnosis MCP the asset of the run
-        in every example written for the port (mcp_row)."""
+        schema and the example start of the run (hub._per_tool), and on a run with the CausalDiagnosis MCP, for an agent that
+        only such a run registers, the asset of the run in every example written for the port (mcp_row, row_for)."""
         if spec.name not in self._examples:
-            self._examples[spec.name] = spec.own_examples(self.tools_of(spec), self.example_start, self.mcp_row())
+            self._examples[spec.name] = spec.own_examples(self.tools_of(spec), self.example_start,
+                                                          sub_agent_registry.row_for(spec, self.mcp_row()))
         return self._examples[spec.name]
 
     def prepare(self, specs):
@@ -208,10 +205,9 @@ class Runtime:
         outer, self._request = self._request, request
         try:
             with self.route.agent(spec.name):
-                charge = self.step_charge()
+                charge = self.step_charge(spec)
                 agent = agent_builders.build_sub_agent(spec, request, tools, self.model, self.examples_of(spec),
-                                                       stop_when=charge if charge is not None else self.episode_ended,
-                                                       max_steps=sub_agent_registry.step_cap(spec.max_steps, tuple(self.definitions)))
+                                                       stop_when=charge if charge is not None else self.episode_ended)
                 if parent_agent:
                     agent.parent_agent = parent_agent
                 if charge is not None:
@@ -237,9 +233,9 @@ class Runtime:
 
 
 class ReactStepCharge:
-    """The stop_when of a sub-agent or a step agent on a run with the CausalDiagnosis MCP: one no_call step for each of its ReAct
-    steps that made no counted call (a call of the MCP, Finish, an invalid action), as a planning turn of the CausalDiagnosis agent
-    without one takes it. ReActXen asks stop_when before every step and once after its round, and the caller calls close after
+    """The stop_when of a sub-agent or a step agent without a step limit of its own: one no_call step for each of its ReAct steps
+    that made no counted call (a call of the MCP, Finish, an invalid action), as a planning turn of the CausalDiagnosis agent
+    without one takes it, so that the step cap of the episode ends its run. ReActXen asks stop_when before every step and once after its round, and the caller calls close after
     the agent's run, so each step is charged once, read from the agent's step counter, which every step advances by one."""
 
     def __init__(self, runtime):

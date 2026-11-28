@@ -35,7 +35,7 @@
     "causal": "CausalDiagnosis agent",
     "causal+mcp": "CausalDiagnosis agent + CausalDiagnosis MCP"
   },
-  "tool_levels": "Every row plays the framework's tools with get_asset_profile and the three answer tools, submit_diagnosis, declare_insufficient_evidence and finish. A row with the MCP adds get_current_time and wait_for_notification where its layers run a clock, lookup_fix where repair rules run on a clock, summarize_changes_since and the four tools of the MCP.",
+  "tool_levels": "Every row plays the framework's tools with get_asset_profile and the three answer tools, submit_diagnosis, declare_insufficient_evidence and finish. A row with the MCP adds get_current_time and wait_for_notification where its layers run a clock, lookup_fix where repair rules run on a clock, summarize_changes_since except on plan_execute+mcp and agent_as_tool+mcp, whose agent declarations withhold it, and the four tools of the MCP.",
   "questions": [
     {"id": "RQ1", "table": "agents", "families": ["h0"], "tests": [],
      "text": "Whether an LLM judge of the trajectory and the verifier of the hidden state reach the same conclusions on which episodes succeed and on which agent is better."},

@@ -17,6 +17,7 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_4_repair_rules import HISTORY_PREFIX
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
+from CausalDiagnosis.utils import frameworks
 
 CONTRACT_PATH = Path(__file__).resolve().parent / "aob_tool_contract.json"
 CONTRACT_FORMAT = 1
@@ -24,7 +25,8 @@ AOB_SERVERS = ("iot", "fmsr", "wo")
 TASK_SERVER = "task"
 ROWS = layers.LADDER  # one row of the environment table per big layer
 # what a row without the CausalDiagnosis MCP (no diagnostics server) serves of the tools this project adds: the profile, which every agent design opens with, and the
-# three answer tools; the time tools, the manual, the change summary and the diagnostics tools belong to the rows with the CausalDiagnosis MCP
+# three answer tools; the time tools, the manual, the change summary and the diagnostics tools belong to the rows with the CausalDiagnosis MCP,
+# where the declaration of an agent kind may withhold task tools from its runs (withheld_tools)
 FRAMEWORK_LEVEL_ACTIONS = ("get_asset_profile", "submit_diagnosis", "declare_insufficient_evidence", "finish")
 # the name under which these rows serve the actions of this project's action server, and the actions their own tools carry to the engine
 # (the declaration of the framework holds both after the move)
@@ -92,10 +94,15 @@ def tools_of(server, row=ROWS[-1]):
 def tools_for(server, config):
     """The names a server lists for a configuration: the tools of the base and those of every big layer whose tools
     CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.lists_tools lists, in the order of the file, which on every ladder preset are the tools of
-    its row. The task server of a row without the CausalDiagnosis MCP (diagnostics_server off) lists FRAMEWORK_LEVEL_ACTIONS alone."""
+    its row. The task server of a row without the CausalDiagnosis MCP (diagnostics_server off) lists FRAMEWORK_LEVEL_ACTIONS alone,
+    and that of a row with it every task tool of the row but those that the declaration of the agent kind of the run withholds
+    (withheld_tools of its entry, agent_design of the configuration), none for a configuration that names no agent kind."""
     names = tuple(name for name, entry in entries(server).items() if layers.lists_tools(entry["row"], config))
     if server == TASK_SERVER and not config.diagnostics_server:
         return tuple(name for name in names if name in FRAMEWORK_LEVEL_ACTIONS)
+    if server == TASK_SERVER:
+        withheld = frameworks.agents().get(config.agent_design, {}).get("withheld_tools", ())
+        return tuple(name for name in names if name not in withheld)
     return names
 
 

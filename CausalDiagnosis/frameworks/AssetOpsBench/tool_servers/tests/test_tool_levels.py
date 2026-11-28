@@ -69,3 +69,36 @@ def test_the_framework_level_actions_are_answers_and_the_profile():
 async def test_the_rig_action_server_lists_all_twelve_actions():
     names = [t.name for t in await build_server(DEFINITIONS_ONLY, record=False).list_tools()]
     assert names == list(contract.tools_of(contract.ACTION_SERVER))
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_a_row_with_the_mcp_serves_each_agent_kind_every_task_tool_of_the_row_but_those_its_declaration_withholds(preset):
+    """The driver names the agent kind of a run as the agent design of its configuration. The task server of a row with the
+    CausalDiagnosis MCP lists the task tools of the row without those that the declaration of that kind withholds, a row without
+    the MCP lists the same tools for every kind, and the profile's tool table follows the listing."""
+    from CausalDiagnosis.experiments.episode_runners import run_episodes
+    from CausalDiagnosis.utils import frameworks
+
+    declared = frameworks.agents()
+    assert any(entry.get("withheld_tools") for entry in declared.values())  # some kind withholds a tool, so the check is not empty
+    for ours in (True, False):
+        unnamed = layer_contract.tools_for(TASK_SERVER, preset_config(preset, diagnostics_server=ours))
+        for kind in run_episodes.AGENTS:
+            args = run_episodes.build_parser().parse_args(["--config", preset, "--agent", kind, *([] if ours else ["--no-diagnostics"])])
+            config = run_episodes.configure(args)[1]
+            withheld = declared.get(kind, {}).get("withheld_tools", ())
+            assert config.agent_design == kind and set(withheld) <= set(layer_contract.entries(TASK_SERVER))
+            listed = layer_contract.tools_for(TASK_SERVER, config)
+            assert listed == (tuple(name for name in unnamed if name not in withheld) if ours else unnamed), (kind, ours)
+            served = {name for server in (*AOB_SERVERS, TASK_SERVER) for name in layer_contract.tools_for(server, config)}
+            assert {row["name"] for row in layer_contract.public_table(config)} == served | (DIAGNOSTICS_TOOLS if ours else set())
+
+
+def test_the_two_ports_of_ibm_alone_withhold_the_change_summary():
+    """The change summary serves every agent kind on the rows with the CausalDiagnosis MCP but IBM's two ports, the agent kinds
+    that reach the model on the completion route, which play those rows with every other task tool of the row."""
+    from CausalDiagnosis.experiments.episode_runners import run_episodes
+    from CausalDiagnosis.utils import frameworks
+
+    withheld = {name: entry["withheld_tools"] for name, entry in frameworks.agents().items() if "withheld_tools" in entry}
+    assert withheld == {name: ("summarize_changes_since",) for name in run_episodes.PAPER_ERA_AGENTS}

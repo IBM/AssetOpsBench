@@ -1,6 +1,6 @@
 # The layered ablation of the environment, the time reminder, and the two clocks
 
-Status: settled, not built. The budget of section 4.10 follows a rule of the design of the environment constants that is settled and not built either. The time tools on every row with a clock are a settled rule of this page; how the listing is built for them is designed with the bounded waits ([waits-and-notices.md](waits-and-notices.md), section 4.10). The page names functions and texts, not lines.
+Status: settled, not built. The budget of section 4.10 follows a rule of the design of the environment constants that is settled and not built either. The time tools on every row with a clock are a settled rule of this page; how the listing is built for them is designed with the bounded waits ([waits-and-notices.md](waits-and-notices.md), section 4.10). On the rows with the CausalDiagnosis MCP the two IBM designs do not list `summarize_changes_since` (`withheld_tools`), so the change summary of sections 4.1 and 4.3 stays on those rows for the `causal` agent alone. The page names functions and texts, not lines.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree, except the names that this design adds (`time_reminder`, the arm preset, the item presets and the table of the item ladder) and the inbox of a step without a tool call (`deliver` and `take` of the idle hook), which the bounded waits and notices design adds. The build follows that design and the agent switch registry of [program-plans-and-ladder.md](program-plans-and-ladder.md).
 

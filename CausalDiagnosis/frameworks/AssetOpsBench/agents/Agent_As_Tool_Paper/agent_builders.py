@@ -66,24 +66,22 @@ def build_supervisor(question, specs, runtime, model, stop_when=None):
     """getAgent of src/tmp/meta_agent/utils.py with the arguments MetaAgent.run passes: AgentHub's agents and tools, the
     merged examples, 10 steps, one round, Agent-Ask off and the debug printout on. stop_when stops the supervisor at its
     first step after the environment ended the episode. On a run with the CausalDiagnosis MCP the merged examples show the asset of
-    the run (Runtime.mcp_row) and the supervisor has no step limit of its own (sub_agent_registry.step_cap)."""
+    the run (Runtime.mcp_row)."""
     tools = supervisor_tools(specs, runtime)
-    servers = tuple(runtime.definitions) if runtime is not None else ()
     return ReactReflectAgent(question=question, key="", cbm_tools=tools, tool_desc=get_tool_description(tools),
-                             max_steps=sub_agent_registry.step_cap(sub_agent_registry.SUPERVISOR_STEPS, servers),
+                             max_steps=sub_agent_registry.SUPERVISOR_STEPS,
                              react_llm_model_id=model, reflect_llm_model_id=model, react_example=sub_agent_registry.merged_examples(specs, runtime.mcp_row() if runtime is not None else None),
                              num_reflect_iteration=sub_agent_registry.REFLECTIONS, handle_context_length_overflow=True, apply_loop_detection_check=True,
                              log_structured_messages=True, early_stop=True, enable_agent_ask=False, debug=True, stop_when=stop_when)
 
 
-def build_sub_agent(spec, request, tools, model, own_examples, stop_when=None, max_steps=None):
+def build_sub_agent(spec, request, tools, model, own_examples, stop_when=None):
     """The paper's wrappers call their agent function with the request, the parent's model, reflect_step 1 and Agent-Ask on,
     and the agent functions are getAgent with the agent's tools, examples and step limit. own_examples is the text of the
-    agent's examples for these tools (Runtime.examples_of), and max_steps the step limit of the run when it is not the agent's
-    own (sub_agent_registry.step_cap). The engine renders its prompt template once per process, for the
+    agent's examples for these tools (Runtime.examples_of). The engine renders its prompt template once per process, for the
     supervisor, so the line that Agent-Ask adds to a prompt reaches no sub-agent, as in the source."""
     return ReactReflectAgent(question=request, key="", cbm_tools=tools, tool_desc=get_tool_description(tools),
-                             max_steps=spec.max_steps if max_steps is None else max_steps,
+                             max_steps=spec.max_steps,
                              react_llm_model_id=model, reflect_llm_model_id=model, react_example=own_examples,
                              num_reflect_iteration=1, handle_context_length_overflow=True, apply_loop_detection_check=True,
                              log_structured_messages=True, early_stop=True, enable_agent_ask=True, debug=False, stop_when=stop_when)

@@ -186,7 +186,7 @@ def test_the_agents_and_their_examples_are_those_of_the_agent_as_tool_port():
     settings = run_settings(("iot", "fmsr", "wo", "task", "causal_diagnosis"))
     assert settings["agents"] == ["IoT Data Download", "TaskAgent", "Failure Mode and Sensor Relevancy Expert for Industrial Asset",
                                   "Work Order Management", "CausalDiagnosisAgent"]
-    assert settings["plans"] == 5 and settings["step_agent_max_steps"] is None and settings["form"] == sub_agent_registry.MCP_FORM
+    assert settings["plans"] == 5 and settings["step_agent_max_steps"] == runner_module.STEP_AGENT_STEPS and settings["form"] == sub_agent_registry.MCP_FORM
     bare = run_settings(("iot", "fmsr", "wo", "task"))
     assert "causal_diagnosis" not in str(bare["agents"])
     assert (bare["plans"], bare["step_agent_max_steps"], bare["form"], bare["decoding"]["max_tokens"]) == (5, 6, "paper_era", 500)
@@ -485,8 +485,9 @@ RIG_ASSET, RIG_START = "hyd_1", {"cooler": 3, "valve": 100, "pump": 0, "accumula
 
 
 def run_on(servers, script, tmp_path):
-    """A run over the stand-in servers of a row with its no_call entries counted: (runner, result, endpoint, entries)."""
-    launchers = stub_servers.write_launchers(tmp_path / "servers", servers)
+    """A run over the stand-in servers of a row with its no_call entries counted: (runner, result, endpoint, entries). The task
+    server's diagnosis takes the components of RIG_START, which the diagnosis example of the run shows."""
+    launchers = stub_servers.write_launchers(tmp_path / "servers", servers, components=RIG_START)
     entries = []
     with ScriptedEndpoint(script) as ep:
         runner = PlanExecutePaperRunner(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in", log_path=tmp_path / "react_log.txt",  # pragma: allowlist secret
@@ -497,21 +498,18 @@ def run_on(servers, script, tmp_path):
 
 
 @pytest.mark.parametrize("servers", ROWS.values(), ids=ROWS.keys())
-def test_on_a_run_with_the_mcp_the_step_agents_have_no_step_limit_and_every_step_without_a_counted_call_is_charged(tmp_path, servers, monkeypatch):
-    """One planning round, one step agent that calls sites, a counted call, and writes Finish, and the summary. With the MCP the
-    round and the step agent's Finish take a no_call step each, and the pass with the summary none, since it took steps; an action
-    of the step agent asks for the room the served context leaves its prompt and every other request carries 500, and the step
-    agent has no step limit of its own. Without it the round alone is charged, every request carries 500 and the step agent keeps
-    AgentHive's six steps."""
+def test_on_a_run_with_the_mcp_a_step_agent_keeps_its_step_limit_and_the_no_call_steps_of_its_twin(tmp_path, servers, monkeypatch):
+    """One planning round, one step agent that calls sites, a counted call, and writes Finish, and the summary. On both rows the
+    round alone takes a no_call step, the step agent's Finish none, since it has a step limit of its own, and the pass with the
+    summary none, since it made a counted call; every request carries 500, and the step agent keeps AgentHive's six steps."""
     built = []
     real = runner_module.ReactReflectAgent
     monkeypatch.setattr(runner_module, "ReactReflectAgent", lambda **keywords: built.append(keywords["max_steps"]) or real(**keywords))
     script = [plan(("List the IoT sites.", "IoT Data Download", "None")), VALID, *agent_step("I need the sites.", "sites", "{}", "The sites are MAIN"), "MAIN"]
     runner, result, ep, entries = run_on(servers, script, tmp_path)
-    mcp = "causal_diagnosis" in servers
     assert result.error is None and result.end == "finish" and [r["tool"] for r in result.trajectory] == ["sites"]
-    assert entries == ([1, 1] if mcp else [1])
-    assert built == [sub_agent_registry.NO_STEP_CAP if mcp else runner_module.STEP_AGENT_STEPS]
+    assert entries == [1]
+    assert built == [runner_module.STEP_AGENT_STEPS]
     bodies, actions = ep.completions(), [c["kind"] == "action" for c in runner.calls]
     assert len(bodies) == len(actions) and any(actions) and not all(actions)
-    assert [b["max_tokens"] for b in bodies] == [131072 - len(b["prompt"].split()) - 2 if mcp and action else 500 for b, action in zip(bodies, actions)]
+    assert all(b["max_tokens"] == 500 for b in bodies)

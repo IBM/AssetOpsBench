@@ -3,7 +3,8 @@
 EpisodeConfig holds every parameter an episode depends on besides its seed: the asset and its components, the sensor
 groups, the prices, the durations and the downtime rates of the clock, the repair rules (dependencies, priorities and the
 emergency option), the budget, the horizon and the step cap, the fault rule of the starts, the hidden processes drawn at reset
-with the degradation hazard, the fix history, the failure rule, the clock mode and the briefing. Every field belongs to the
+with the degradation hazard, the fix history, the failure rule, the clock mode, the briefing and the agent design of the run,
+which decides what the task server of the AssetOpsBench rows lists to it. Every field belongs to the
 base or to one of the five big layers of CausalDiagnosis/environment/Causal_Diagnosis_Environment/layers, whose modules hold the rules that the
 helpers below apply. The defaults are design parameters, and every run records them.
 The fields an asset decides take their defaults from the hyd_1 asset file
@@ -31,6 +32,9 @@ VERIFIER_SCOPES = ("writes", "all")  # the scopes of the verifier, which verifie
 FIX_KINDS = ("replace", "service")  # the standard fix of a component, as the price table names it
 ORDER_MODES = ("standard", "emergency")
 DEFAULT_ASSET = "hyd_1"  # the asset whose profile gives the defaults of EpisodeConfig
+# the fields that the JSON of a configuration leaves out at None: the rate of the generated_tokens clock outside that mode, and
+# the agent design where no run named one
+OMITTED_AT_NONE = ("seconds_per_token", "agent_design")
 
 
 def asset_channels(asset_id):
@@ -109,6 +113,7 @@ class EpisodeConfig:
     anchors: dict = None
     verifier_scope: str = "writes"
     diagnostics_server: bool = True
+    agent_design: str = None
 
     def __post_init__(self):
         self.seconds_per_token = real_time.token_rate(self)
@@ -118,10 +123,12 @@ class EpisodeConfig:
     def to_json(self):
         """A JSON-ready copy: every tuple becomes a list, so that from_json(json.loads(json.dumps(...))) gives an equal config.
         seconds_per_token, None outside the generated_tokens mode, is left out there, so that the JSON of a configuration of
-        every other mode keeps its bytes."""
+        every other mode keeps its bytes, and so is agent_design where no run named it, so that the JSON of a preset and of a
+        configuration built in code keeps its bytes."""
         data = {f.name: getattr(self, f.name) for f in fields(self)}
-        if self.seconds_per_token is None:
-            del data["seconds_per_token"]
+        for name in OMITTED_AT_NONE:
+            if data[name] is None:
+                del data[name]
         return _listed(data)
 
     @classmethod
@@ -468,6 +475,8 @@ class EpisodeConfig:
             problems.append(f"verifier_scope must be one of {list(VERIFIER_SCOPES)}")
         if not isinstance(self.diagnostics_server, bool):
             problems.append("diagnostics_server must be a boolean")
+        if self.agent_design is not None and not isinstance(self.agent_design, str):
+            problems.append("agent_design must be null or the name of an agent kind")
         return problems
 
 

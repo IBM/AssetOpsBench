@@ -108,8 +108,10 @@ and work order ids (88), multi-agent tasks the end-to-end ids (32), the split of
   list whose items have another type, reach the server and are refused there in the server's own words, as by IBM's
   released servers. The reproduction lists
   no CausalDiagnosis MCP, so both ports play it with IBM's code, prompts, examples and limits, as on every row of the gym
-  without the MCP, while the rows of the gym with the MCP change the examples written for the port, the reply cap of an
-  action, the step limits and the served context (`CausalDiagnosis/docs/experiments.md`).
+  without the MCP. On the rows of the gym with the MCP every agent of IBM's keeps those examples and limits, the
+  CausalDiagnosisAgent that those rows add has no step limit of its own and shows examples written for the asset of the
+  run, the task server lists the change summary to neither port, and the served context is at least 49,152 tokens
+  (`CausalDiagnosis/docs/experiments.md`).
 - Both ports run against the six MCP servers of `main-0.x`, under the names of `DEFAULT_SERVER_PATHS`. `--agents` names
   either port or both, and both play by default.
 - A stdio MCP server inherits only HOME, LOGNAME, PATH, SHELL, TERM and USER from its client. Each server therefore starts
