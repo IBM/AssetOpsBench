@@ -8,7 +8,6 @@ readings and the rule that name the rest, and the items of the evidence become o
 normal range of each field once. concise keeps what an agent acts on and headline one line. Their text is JSON without
 indentation, since indentation adds characters that carry no value, and a repeated answer opens with the key unchanged, which
 names the call that first returned it."""
-from CausalDiagnosis.mcp_servers.utils.response_levels import DEFAULT_LEVEL, LEVELS, first_step, level_error, level_of, marked, text_of  # noqa: F401  the levels every server shares
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import tool_texts
 
 TOP_CHANNELS = 3  # the channels of each component that the attribution of a shorter ranking keeps, in the order of the attribution

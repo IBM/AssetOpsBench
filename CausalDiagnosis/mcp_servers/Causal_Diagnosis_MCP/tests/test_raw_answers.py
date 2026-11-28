@@ -21,7 +21,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import FixtureEpisode
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_answer_levels import START, served
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import answer_levels
-from CausalDiagnosis.mcp_servers.utils import transcript
+from CausalDiagnosis.mcp_servers.utils import response_levels, transcript
 
 # (tool, arguments, level) in the order served; the evidence stores nothing, so its concise call and the raw call after it read alike
 CALLS = [("get_episode_evidence", {"sensor_group": "all"}, "concise"), ("get_episode_evidence", {"sensor_group": "all"}, "raw"),
@@ -63,7 +63,7 @@ def test_every_shorter_answer_keeps_its_raw_level_beside_the_line_of_its_call(tm
             continue
         again = answer_levels.at_level(tool, json.loads(raws[line["n"]]), view, level)
         served_answer = {k: v for k, v in json.loads(text).items() if k != "unchanged"}
-        assert answer_levels.text_of(again) == answer_levels.text_of(served_answer), (tool, level)
+        assert response_levels.text_of(again) == response_levels.text_of(served_answer), (tool, level)
     # the raw call right after the concise one of the evidence, which stores nothing, gives the record byte for byte
     assert raws[lines[0]["n"]] == texts[1]
     # every record is one member without a file name (flag 8) and with the time 0, in the order the lines were written
@@ -72,4 +72,4 @@ def test_every_shorter_answer_keeps_its_raw_level_beside_the_line_of_its_call(tm
     assert [json.loads(body)["n"] for _flags, _mtime, body in found] == shorter
     # the control: the record of the concise ranking read for the line of the detailed one does not give back what that line served
     wrong = answer_levels.at_level("rank_root_causes", json.loads(raws[lines[2]["n"]]), view, "detailed")
-    assert answer_levels.text_of(wrong) != answer_levels.text_of({k: v for k, v in json.loads(texts[3]).items() if k != "unchanged"})
+    assert response_levels.text_of(wrong) != response_levels.text_of({k: v for k, v in json.loads(texts[3]).items() if k != "unchanged"})

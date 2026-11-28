@@ -17,6 +17,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import CausalTools, answer_levels, tool_texts
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests import answer_level_rules as rules
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.fixture_episode import FixtureEpisode, default_rules, episode_models
+from CausalDiagnosis.mcp_servers.utils import response_levels
 from CausalDiagnosis.utils.paths import ROOT
 
 if not Path(default_facts_path()).exists():
@@ -122,8 +123,8 @@ def test_a_shorter_level_is_its_function_of_the_raw_answer_written_alike_on_ever
         expected = SHORTER[tool](full, view, level)
         answer = json.loads(text)
         assert answer == structured and "\n" not in text
-        assert answer_levels.text_of(unmarked(answer, earlier)) == answer_levels.text_of(expected)
-        assert text == answer_levels.text_of(answer)
+        assert response_levels.text_of(unmarked(answer, earlier)) == response_levels.text_of(expected)
+        assert text == response_levels.text_of(answer)
         earlier.append(expected)
 
 
@@ -264,8 +265,8 @@ def test_a_level_of_another_name_is_an_error_answer_before_the_tool_runs(tmp_pat
     episode = FixtureEpisode(tmp_path, cycles, build_blocks(cycles), START, seed=0)
     episode.read("tier1")
     server = build_server(episode.released_path, left_out=START)
-    assert answer_levels.level_of("") == answer_levels.level_of(" concise ") == "concise" and answer_levels.level_of("raw") == "raw"
-    assert all(answer_levels.level_of(value) is None for value in ("Raw", "compact", "summary", "full", None))
+    assert response_levels.level_of("") == response_levels.level_of(" concise ") == "concise" and response_levels.level_of("raw") == "raw"
+    assert all(response_levels.level_of(value) is None for value in ("Raw", "compact", "summary", "full", None))
     for tool, args in (("rank_root_causes", {"top_k": 1}), ("estimate_intervention_effect", {"action": "replace:valve"})):
         text, structured = asyncio.run(served(server, tool, {**args, "response_format": "full"}))
         assert structured == {"error": "response_format must be one of headline, concise, detailed, raw"} and json.loads(text) == structured

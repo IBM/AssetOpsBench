@@ -51,7 +51,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import answer_levels
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.mcp_servers.utils.profile_levels import raw_of
-from CausalDiagnosis.mcp_servers.utils.response_levels import DEFAULT_LEVEL
+from CausalDiagnosis.mcp_servers.utils.response_levels import DEFAULT_LEVEL, text_of
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.scripted_wiring_check import ScriptedBackend
 
 DRIVERS = Path(__file__).resolve().parents[1]
@@ -1287,7 +1287,7 @@ def test_every_answer_with_levels_carries_the_level_it_was_written_at(played, tm
             raw = json.loads(levels["texts"]["raw"])
             for level in ("headline", "concise", "detailed"):
                 if level != c["level"]:
-                    assert levels["texts"][level] == answer_levels.text_of(answer_levels.at_level(c["tool"], raw, view, level)), (name, c["n"], level)
+                    assert levels["texts"][level] == text_of(answer_levels.at_level(c["tool"], raw, view, level)), (name, c["n"], level)
             written += 1
         for r in e["rankings"]:
             answer = next(c for c in e["calls"] if c["n"] == r["n"])["answer"]
