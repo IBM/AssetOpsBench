@@ -5,7 +5,8 @@
 # module LangChain 1 keeps. Fore and Style come from the blank stand-ins of _colors.py instead of colorama. Imports of
 # the package reactxen are renamed to CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.
 # One additive switch, with the upstream behaviour as its default (THIRD_PARTY_NOTICES.md): stop_when, a callable, stops
-# the agent at its first step after it returns true, as the end of an episode of the environment does.
+# the agent at its first step after it returns true, as the end of an episode of the environment does. A ReactReflectAgent
+# that it stops before any of its rounds was reviewed takes STOPPED_REVIEW as its review, so that its metric is written.
 import io
 import re
 import signal
@@ -1709,6 +1710,11 @@ class ReactAgent:
         self.key = key
 
 
+# The review of a ReactReflectAgent that stop_when stopped before any of its rounds was reviewed: the keys of the reviewer's
+# answer, a status that names the stop, and the words ReactReflectAgent.run itself writes for a review without them.
+STOPPED_REVIEW = {"status": "Stopped: the episode ended", "reasoning": "No reasoning provided.", "suggestions": "No suggestions provided."}
+
+
 class ReactReflectAgent(ReactAgent):
     def __init__(
         self,
@@ -1902,6 +1908,8 @@ class ReactReflectAgent(ReactAgent):
             ReactAgent.run(self, reset)
             self.per_round_info.append(self.get_experiment_summary())
             if self.stopped():
+                if review is None:
+                    review = dict(STOPPED_REVIEW)
                 skip_review = True
                 break
 

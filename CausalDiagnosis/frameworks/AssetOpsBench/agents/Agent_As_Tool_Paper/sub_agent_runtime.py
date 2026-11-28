@@ -9,6 +9,7 @@ from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import action_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import text_completion_route as completion, agent_builders, react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import RunStopped
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import STOPPED_REVIEW
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
 
 
@@ -71,6 +72,14 @@ class Runtime:
         """Whether the run must stop: the environment ended the episode or the run was cut. A ReActXen agent reads it before
         every step (stop_when), so a sub-agent stops inside the supervisor's call."""
         return self.route.stopped()
+
+    def end_if_stopped(self, agent):
+        """Ends the run with the end of the episode when stop_when stopped a step agent or a sub-agent before any of its rounds was
+        reviewed, so that it holds STOPPED_REVIEW (ReActXen's agents.py), as a call that ends the episode inside the agent's run
+        ends it (call_tool). The caller records the agent first. An agent with a review of its own returns as before, also when
+        the episode is over by then."""
+        if self.episode_ended() and agent.final_review == STOPPED_REVIEW:
+            raise RunStopped(self.route.stop_reason)
 
     def answered(self):
         """The counted calls of the run: the calls of a server of the environment that it answered, a refusal included. A call
@@ -223,6 +232,7 @@ class Runtime:
         self.sub_agents.append({"agent": spec.name, "turn": self.turn(), "request": request, "answer": answer, "review": review,
                                 "react_steps": agent.per_round_info[-1]["step"] if agent.per_round_info else agent.step_n,
                                 "metric": agent.metric})
+        self.end_if_stopped(agent)
         return json.dumps(reply, indent=2)
 
 

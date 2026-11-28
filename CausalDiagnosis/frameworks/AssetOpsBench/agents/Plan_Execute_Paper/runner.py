@@ -216,6 +216,7 @@ class PlanExecutePaperRunner:
                 step_agents.append({"agent": spec.name, "request": user_input, "answer": agent.answer,
                                     "react_steps": agent.per_round_info[-1]["step"] if agent.per_round_info else agent.step_n,
                                     "metric": agent.metric})
+                runtime.end_if_stopped(agent)
                 return agent.answer
             return execute
 
