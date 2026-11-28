@@ -28,8 +28,8 @@ of the check.
 
 The calibration check of the selected pairs compares the served fits with a main effects fit built by the same rule, on the
 count of wrong first candidates and on the gap between the mean probability of the first candidate and the share of right ones.
-The reference takes the covariance estimator of the start's form, so it differs from the served fits in the pairs alone. Both
-tests of the gap are printed, the two sided one as first registered and the one sided one that
+The reference takes the covariance estimator and the grouping of the start's form, so it differs from the served fits in the
+pairs alone. Both tests of the gap are printed, the two sided one as first registered and the one sided one that
 replaced it (comparison).
 
 The run order computes the table on the cluster, and the file in the repository holds its header alone until the test set runs.
@@ -81,11 +81,11 @@ def first_candidate(post):
 
 def start_fits(models, start, alpha):
     """The fits of an episode of the start, the E14 interval of the start, and the main effects fit built by the same rule under the
-    covariance estimator of the start's form, the like for like reference."""
+    covariance estimator and the grouping of the start's form, the like for like reference."""
     episode = models.without(start)
     width = np.array([episode.calibration.quantile(k, alpha)[0] for k in range(len(models.space.fields))]) * episode.sigma
-    estimator = models.covariance_without(start)
-    main_effects = fit_episode(models.recorded, [], start, 0, 0, covariance=estimator).effect
+    estimator, grouping = models.covariance_without(start), models.grouping_without(start)
+    main_effects = fit_episode(models.recorded, [], start, 0, 0, covariance=estimator, grouping=grouping).effect
     return StartFits(episode, EffectDiagnostics(episode, block=True, resampled=False), main_effects, episode.effect.mu(start), width)
 
 

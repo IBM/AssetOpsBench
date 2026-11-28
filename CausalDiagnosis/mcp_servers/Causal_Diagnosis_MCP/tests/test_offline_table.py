@@ -60,18 +60,20 @@ def test_the_calibration_check_states_both_tests_of_the_gap():
 
 
 def test_the_like_for_like_reference_takes_the_estimator_of_the_start(tiny, tiny_recordings):
-    """The main effects fit that the selected pairs are compared with is built under the covariance estimator of the start's
-    form, so the two differ in the pairs alone."""
+    """The main effects fit that the selected pairs are compared with is built under the covariance estimator and the grouping
+    of the start's form, so the two differ in the pairs alone."""
     raw = fit(tiny_recordings, asset_id=tiny.asset_id, resamples=0)
     start = start_sets(asset_view(tiny.asset_id), Models(raw).blocks)[1][0]
     key = combo_key(start)
     for estimator in COVARIANCE_ESTIMATORS:
         models = Models({**raw, "selections": {**raw["selections"], key: {**raw["selections"][key], "covariance": estimator}}})
         fits = offline_table.start_fits(models, start, DEFAULT_ALPHA)
+        grouping = models.grouping_without(start)
         assert fits.main_effects.pairs == []
-        assert np.array_equal(fits.main_effects.sigma_within, fit_episode(models.recorded, [], start, 0, 0, covariance=estimator).effect.sigma_within)
+        assert np.array_equal(fits.main_effects.sigma_within,
+                              fit_episode(models.recorded, [], start, 0, 0, covariance=estimator, grouping=grouping).effect.sigma_within)
         assert np.array_equal(fits.episode.effect.sigma_within[0], fit_episode(models.recorded, models.pairs_without(start), start, 0, 0,
-                                                                                covariance=estimator).effect.sigma_within[0])
+                                                                                covariance=estimator, grouping=grouping).effect.sigma_within[0])
 
 
 def test_the_table_reads_the_development_starts_when_asked_and_the_command_keeps_them_out_of_the_table_of_the_test_set(tiny, tiny_recordings):
