@@ -535,6 +535,8 @@ FETCH_MODULE = "CausalDiagnosis.datasets.hyd_1.download_and_build"
 # the ledger that a job asks for the record check and the serving check, and the digest tool of its opening check
 LEDGER_MODULE = "CausalDiagnosis.experiments.run_verification.run_ledger"
 DIGESTS_MODULE = "CausalDiagnosis.experiments.run_verification.invariant_digests"
+# the files of the fork that the opening check imports to build its request bound to the reply schema, written into a tree of run_lines.sh as they are
+REPLY_SCHEMA_FILES = ("utils/json_digest.py", "agents/Causal_Diagnosis_Agent/plan/plan_schema.py", "agents/Causal_Diagnosis_Agent/plan/reply_schema.py")
 
 
 def _jobs(tree):
@@ -1135,6 +1137,8 @@ def _lines_tree(tmp_path, freeze=False):
     runs = root / "runs" / ("record" if freeze else "development") / tree_id
     # the opening checks of a job with a served model: the digest tool and the digest label of the clone, and run_ledger/
     _module_file(tree, DIGESTS_MODULE, "import os, sys\nsys.exit(int(os.environ.get('FAKE_DIGESTS', '0')))\n")
+    for name in REPLY_SCHEMA_FILES:
+        _module_file(tree, "CausalDiagnosis." + name.removesuffix(".py").replace("/", "."), (PACKAGE / name).read_text(encoding="utf-8"))
     (root / "digests").mkdir(parents=True, exist_ok=True)
     (root / "digests" / f"{tree_id}.json").write_text("{}", encoding="utf-8")
     if not freeze:

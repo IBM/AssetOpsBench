@@ -98,7 +98,7 @@ A serving job holds one card from its start to its end, the Elapsed of `job_reco
 | server start | `server_start_s` | the start of the job in `job_record.txt` to the `started` line of the endpoint file, once the model server answers |
 | opening | `opening_s` | the `started` line to the first line of the grid runner in the Slurm log, after the opening checks have passed |
 | opening call | `opening_call_s` | the seconds of the one timed chat call that the line `OPENING_CALL` of the log names |
-| opening checks | `opening_check_s` | the opening less the opening call: the start of CouchDB, the digest check of the node and the check of the serving file |
+| opening checks | `opening_check_s` | the opening less the opening call: the start of CouchDB, the digest check of the node, the check of the serving file and the request bound to the reply schema |
 | to the first episode | `to_first_episode_s` | the grid runner's first line to the start of the first model episode: the check of the tables, the start of the run and its start check, and the one tool listing of the run, and every run without the served model played before it |
 | episodes | `episodes_span_s` | the start of the first model episode to the end of the last model episode, with every run without the served model played between them |
 | after the last episode | `after_last_episode_s` | the end of the last model episode to the end of the job: the verifier and the report of the last model episode, the end of its run, every run without the served model played after it, and the checks and the record of the job |
