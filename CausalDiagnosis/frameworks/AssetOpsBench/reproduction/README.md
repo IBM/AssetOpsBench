@@ -97,8 +97,16 @@ and work order ids (88), multi-agent tasks the end-to-end ids (32), the split of
   it. A string argument loses its outer quotes, which ReActXen keeps from a key=value input such as `work_type="CM"`,
   layer by layer, as `""CM""` gives `CM`, but keeps a pair whose quote also stands inside the text, as `"pump" is "bad"`
   passes as written, and each comma item then loses its own quotes by the same rule, so
-  `evidence_ids="obs/1/a", "obs/2/b"` reaches the server as `obs/1/a, obs/2/b`
-  (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/react_tool_adapter.py`). The reproduction lists
+  `evidence_ids="obs/1/a", "obs/2/b"` reaches the server as `obs/1/a, obs/2/b`. An array of text reads a text that is not
+  JSON as its comma items by the same rule, so `sensors=a, b` reaches the server as the list of `a` and `b` and a single name
+  as a list of one, the engine's forms for no value leave an optional array unset, and a text in brackets that is not JSON
+  stays refused, as IBM's reader breaks that form before any call
+  (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/react_tool_adapter.py`). A field of any other one
+  listed type, a number, a Boolean, an object or an array whose items are not text, reads a JSON text as the server's own
+  pre-parse reads it, so the port refuses only inputs that the server also refuses, and of the inputs that the server
+  refuses only those that the port's argument model admits, such as `null` for an optional field that admits no null or a
+  list whose items have another type, reach the server and are refused there in the server's own words, as by IBM's
+  released servers. The reproduction lists
   no CausalDiagnosis MCP, so both ports play it with IBM's code, prompts, examples and limits, as on every row of the gym
   without the MCP, while the rows of the gym with the MCP change the examples written for the port, the reply cap of an
   action, the step limits and the served context (`CausalDiagnosis/docs/experiments.md`).

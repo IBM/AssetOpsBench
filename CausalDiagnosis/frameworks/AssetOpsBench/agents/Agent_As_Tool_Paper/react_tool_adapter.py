@@ -131,6 +131,29 @@ def _optional_text_from_engine(value):
     return _unquoted(value)
 
 
+def _list_from_engine(value):
+    """An array argument whose items are text or not listed: a JSON text that the server replaces by its value is that value
+    (_as_the_server_reads), and any other text is its comma items. The quotes that wrap the whole text go first, and then each
+    item loses the spaces around it and then its own outer quotes as _unquoted reads them, so that a, b and "a", "b" give the
+    list of a and b, an item quoted among others keeps the spaces inside its quotes as a JSON list does (" a ", "b" gives
+    ' a ' and b), quotes around the whole text go with the spaces inside them (" a " gives a), and a single name gives a list
+    of one. The engine's forms for no value, a text of spaces alone among them, give no value, which the port refuses for a
+    required field and the server takes for an optional field that admits null and refuses for any other. A text in brackets
+    that is not JSON goes as written and is refused, as IBM's reader of an Action Input breaks the bracket form before any
+    call. Any other value passes unchanged."""
+    value = _as_the_server_reads(value)
+    if not isinstance(value, str) or _peeled(value.strip()).startswith("["):
+        return value
+    items = [_peeled(item.strip()) for item in _peeled(value.strip()).split(",")]
+    return None if _no_value(items) else items
+
+
+def _listed(prop):
+    """The listed schema of a field without its null alternative: the one other type of an anyOf, or the schema itself."""
+    kinds = [p for p in prop.get("anyOf", []) if p.get("type") != "null"]
+    return kinds[0] if len(kinds) == 1 else prop
+
+
 def _kind(prop):
     if isinstance(prop.get("type"), str):
         return TYPES.get(prop["type"], Any)
@@ -138,22 +161,33 @@ def _kind(prop):
     return TYPES.get(kinds[0], Any) if len(kinds) == 1 else Any
 
 
+def _reads_comma_text(prop):
+    """Whether a field is an array whose items are listed as text or not listed (no item schema, an empty one or true), the
+    fields that _list_from_engine reads. Any other item schema (another type, a reference, alternatives, the prefixItems of a
+    tuple) keeps the server's reading."""
+    listed = _listed(prop)
+    items = listed.get("items", {})
+    return (_kind(prop) is list and "prefixItems" not in listed
+            and (items is True or items == {} or isinstance(items, dict) and items.get("type") == "string"))
+
+
 def _field(prop, required):
     kind = _kind(prop)
     description = prop.get("description", "")
     # the reading of the engine's forms follows the type of the listed schema, for any tool of any server: a text reads the
-    # engine's forms of a text, and a field of any other one listed type reads a JSON text as the server does (an open field,
-    # Any, refuses no value and goes as written)
+    # engine's forms of a text, an array of text reads a comma text as its items, and a field of any other one listed type
+    # reads a JSON text as the server does (an open field, Any, refuses no value and goes as written)
+    reader = _list_from_engine if _reads_comma_text(prop) else _as_the_server_reads
     if required:
         if kind is str:
             kind = Annotated[str, BeforeValidator(_text_from_engine)]
         elif kind is not Any:
-            kind = Annotated[kind, BeforeValidator(_as_the_server_reads)]
+            kind = Annotated[kind, BeforeValidator(reader)]
         return kind, Field(..., description=description)
     if kind is str:
         return Annotated[Optional[str], BeforeValidator(_optional_text_from_engine)], Field(default=prop.get("default"), description=description)
     if kind is not Any:
-        return Annotated[Optional[kind], BeforeValidator(_as_the_server_reads)], Field(default=prop.get("default"), description=description)
+        return Annotated[Optional[kind], BeforeValidator(reader)], Field(default=prop.get("default"), description=description)
     return Optional[kind], Field(default=prop.get("default"), description=description)
 
 
@@ -203,11 +237,14 @@ def mcp_tool(name, description, schema, call: Callable[[dict], str]):
 
     def run(*text, **arguments):
         # a plain string input goes to the first field, the way the paper's one argument tools took it. LangChain validates it
-        # there but hands on the raw text, so a text field reads it here as its argument model reads it
+        # there but hands on the raw text, so a text field reads it here as its argument model reads it, and so does an array of
+        # text, for a text that the server's rule leaves as text (a JSON text that the rule replaces goes as written, and the
+        # server reads it as the model does)
         try:
             if text:
                 value = text[0]
-                if first is not None and _kind(properties[first]) is str:
+                if first is not None and (_kind(properties[first]) is str
+                                          or _reads_comma_text(properties[first]) and isinstance(_as_the_server_reads(value), str)):
                     value = getattr(model.model_validate({first: value}), first)
                 arguments = {first: value} if fields else {}
             return one_line(call(arguments))

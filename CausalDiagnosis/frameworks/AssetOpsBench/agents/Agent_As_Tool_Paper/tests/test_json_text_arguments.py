@@ -2,7 +2,9 @@
 read them. FastMCP replaces such a text by the JSON value it holds, unless that value is a text or a number, before it checks the
 argument (pre_parse_json of mcp's func_metadata), so null leaves an optional field unset and ["a", "b"] is a list, where the
 model of the port (react_tool_adapter.mcp_tool) refused both before any call. FastMCP's own reading of one synthetic signature
-is the reference: the port refuses nothing the server takes, and what it sends reads at the server as the raw input does."""
+is the reference: the port refuses nothing the server takes; where the server takes the raw input, what the port sends reads at the
+server as the raw input does; and where the server refuses a text in an array of text, the port sends that text's comma items
+(test_comma_list_arguments.py), a reading that IBM's released server does not have."""
 import itertools
 import json
 from typing import Optional
@@ -31,6 +33,36 @@ def server_reading(arguments):
         return METADATA.arg_model.model_validate(METADATA.pre_parse_json(sent)).model_dump_one_level()
     except ValidationError:
         return REFUSED
+
+
+ARRAYS_OF_TEXT = ("items", "more")
+
+
+def _quoted(text):
+    return len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'"
+
+
+def comma_reading(arguments):
+    """The input as the port reads a text in an array of text, written plainly for the texts of this module: a JSON text that the
+    server replaces by its value stays (the server reads it), a text in brackets stays (refused as before), and any other text is
+    its comma items without spaces and outer quotes, or no value when no item holds text. Every other value stays."""
+    read = dict(arguments)
+    for field in ARRAYS_OF_TEXT:
+        text = arguments.get(field)
+        if not isinstance(text, str):
+            continue
+        try:
+            if not isinstance(json.loads(text), (str, int, float)):
+                continue
+        except json.JSONDecodeError:
+            pass
+        core = text.strip()
+        core = core[1:-1] if _quoted(core) else core
+        if core.startswith("["):
+            continue
+        items = [item.strip()[1:-1] if _quoted(item.strip()) else item.strip() for item in core.split(",")]
+        read[field] = items if any(items) else None
+    return read
 
 
 def port_sends(tool_input):
@@ -77,20 +109,21 @@ def test_json_text_in_a_field_that_is_not_text_reaches_the_server_as_the_server_
     assert sent != REFUSED and sent[field] == read == server_reading(arguments)[field]
 
 
-def test_the_port_refuses_nothing_the_server_takes_and_what_it_sends_reads_at_the_server_as_the_raw_input():
+def test_the_port_refuses_nothing_the_server_takes_and_what_it_sends_reads_at_the_server_as_the_raw_input_or_its_comma_items():
     """The port's own model is coarser than the server's (a list of any items), so what the server refuses may pass the port and
-    the server refuses it then; the server's reading of what the port sends is its reading of the raw input in every case."""
+    the server refuses it then; the server's reading of what the port sends is its reading of the raw input with the texts of an
+    array of text read as their comma items (comma_reading), which is the raw input itself whenever the server takes it."""
     cases = list(generated())
     assert len({json.dumps(case, sort_keys=True) for case in cases}) > len(FIELDS) * len(TEXTS)
     for arguments in cases:
         sent, raw = port_sends(arguments), server_reading(arguments)
         assert (sent == REFUSED) <= (raw == REFUSED), arguments
-        assert (REFUSED if sent == REFUSED else server_reading(sent)) == raw, arguments
+        assert (REFUSED if sent == REFUSED else server_reading(sent)) == server_reading(comma_reading(arguments)), arguments
 
 
 @pytest.mark.parametrize("text", TEXTS)
-def test_a_plain_text_input_goes_to_the_first_field_and_reads_at_the_server_as_that_field_written_as_it(text):
+def test_a_plain_text_input_goes_to_the_first_field_and_reads_at_the_server_as_that_field_written_as_it_or_its_comma_items(text):
     """A plain text Action Input goes to the first field, the way the paper's one argument tools took it."""
     sent, raw = port_sends(text), server_reading({"items": text})
     assert (sent == REFUSED) <= (raw == REFUSED)
-    assert (REFUSED if sent == REFUSED else server_reading(sent)) == raw
+    assert (REFUSED if sent == REFUSED else server_reading(sent)) == server_reading(comma_reading({"items": text}))
