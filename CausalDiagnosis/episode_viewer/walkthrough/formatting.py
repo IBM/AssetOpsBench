@@ -57,13 +57,13 @@ def levels_of(combination, components):
 
 
 def short_levels(combination, components):
-    """The compact form of parts 2 and 5, (3, 80, 0, 130), the levels in component order."""
+    """The compact form of parts 2 and 5, (100, 90, 1, 90), the levels in component order."""
     levels = levels_of(combination, components)
     return "(" + ", ".join(num(levels.get(c)) for c in components) + ")"
 
 
 def long_levels(combination, components):
-    """The written out form of parts 3 and 4, cooler 3, valve 80, pump 0, accumulator 130."""
+    """The written out form of parts 3 and 4, cooler 100, valve 90, pump 1, accumulator 90."""
     levels = levels_of(combination, components)
     return ", ".join(f"{c} {num(levels.get(c))}" for c in components)
 

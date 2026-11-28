@@ -159,8 +159,7 @@ def played_config(a, config, blocks):
 def start_state_of(a, config):
     """The field start of EpisodeConfig that --start-state names, {"combination": the levels in component order, "entry_offset":
     the offset}, or None without the option. The option writes the level of every component of the asset in their order, each as
-    the asset file writes it, joined by /, then @ and the entry offset, one shell word that a grid line and GRID_EXTRA carry as it
-    is: 3/100/0/130@2 on the rig."""
+    the asset file writes it, joined by /, then @ and the entry offset, one shell word that a grid line and GRID_EXTRA carry as it is."""
     text = getattr(a, "start_state", None)
     if text is None:
         return None

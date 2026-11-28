@@ -59,7 +59,7 @@ def build_parser():
                          "split so that every faulty level of a component that they hold is covered")
     ap.add_argument("--start-state", default=None, metavar="LEVELS@OFFSET",
                     help="with --starts seeds: play every seed at this start state, as a preset whose field start names it plays: the level "
-                         "of each component of the asset in their order joined by /, then @ and the entry offset (3/100/0/130@2 on the rig), "
+                         "of each component of the asset in their order joined by /, then @ and the entry offset, "
                          "refused when the fault rule of the preset does not allow the combination or the data hold no recording of it at "
                          "that entry offset, and, as the field start of a preset, not held to the allowed starts of the preset; run.json and "
                          "the ledger record it, and no cell of a table reads such a run")
