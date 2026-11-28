@@ -51,6 +51,7 @@ FROZEN = {
         "Ledger.targets": ("self", "candidate"), "Ledger.verifying_call": ("self", "targets"), "Ledger.ranges": ("self",),
         "Ledger.sections": ("self", "vocabulary"),
         "Walk.step": ("self", "row", "args"), "Walk.end": ("self",), "Walk.needs": ("self", "repairs"), "Walk.totals": ("self",),
+        "Walk.open_targets": ("self",),
         "StepCost": ("price", "time", "calls", "needs_facts", "reasons", "stands"), "Needs": ("price", "time", "calls"),
     },
     f"{NEXT}.plan.plan_schema": {
@@ -70,7 +71,11 @@ FROZEN = {
     },
     f"{NEXT}.plan.plan_check": {
         "step_problems": ("plan", "board", "ledger", "table", "modules"), "check_plan": ("plan", "board", "ledger", "table", "modules"),
-        "WalkState": ("table", "board", "walk", "earlier", "plan"),
+        "WalkState": ("table", "board", "walk", "earlier", "plan", "ledger", "modules", "forms", "candidates", "commitment", "observed",
+                      "preview", "cost"),
+        "inspect_plan": ("plan", "board", "ledger", "table", "modules"), "walk_state": ("plan", "board", "ledger", "table", "modules"),
+        "CheckedStep": ("index", "step", "stood", "cost", "notes", "problems"), "CheckResult": ("steps", "problems"),
+        "CheckResult.executable": ("self",),
     },
     f"{NEXT}.plan.rules": {name: ("step", "index", "state") for name in (*RULES, "standing")},
     f"{NEXT}.plan.reply_schema": {"plan_schema_of": ("table", "forms", "options"), "differential_schema": (),

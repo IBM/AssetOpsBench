@@ -24,6 +24,7 @@ GENERATED = (  # relative to ROOT
     "CausalDiagnosis/results/runs/", "CausalDiagnosis/results/published_runs/", "CausalDiagnosis/docs/walkthroughs/",
     "CausalDiagnosis/cluster_jobs/runs_synced/", "CausalDiagnosis/cluster_jobs/uploads/",
     "CausalDiagnosis/results/calibration_*.md", "CausalDiagnosis/datasets/**/data/*",
+    "CausalDiagnosis/frameworks/*/data/*",
     "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/models.json",
     "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/grades.json",
     "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/grades.json.lock",

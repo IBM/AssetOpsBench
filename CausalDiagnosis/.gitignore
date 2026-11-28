@@ -3,6 +3,9 @@
 # the data folder of every asset but its CHECKSUMS.txt
 datasets/**/data/*
 !datasets/**/data/CHECKSUMS.txt
+# framework-local inputs and dependency environments are transferred separately
+frameworks/*/data/*
+!frameworks/*/data/CHECKSUMS.txt
 # the run folders, their published subsets and the walkthrough pages, which quote sensor readings of single cycles
 results/runs/
 results/published_runs/

@@ -28,8 +28,9 @@ from CausalDiagnosis.experiments.run_verification.run_ledger import UPLOAD_MANIF
 # of earlier manifests that CausalDiagnosis/cluster_jobs/0_setup/upload_fork.sh keeps, the walkthrough pages, which quote readings and stay on the laptop,
 # and the folder files of macOS. An upload ships no generated table: the fitted models, the grade table and the label table, with
 # their lock files, are computed on the cluster before the first line of a grid (precompute_grid_tables.py), and run.json holds
-# their hashes as the job computed them. No file of the data folder of an asset travels but its CHECKSUMS.txt: the
-# cluster fetches and builds its own data file and checks it against those pins.
+# their hashes as the job computed them. No file of the data folder of an asset or of a framework travels but its CHECKSUMS.txt:
+# the cluster fetches and builds the data file of an asset and checks it against those pins, and the inputs of a framework are
+# transferred apart from the upload.
 SKIPPED_DIRS = {".venv", ".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".show-your-work"}
 SKIPPED_PATHS = {"CausalDiagnosis/results/runs", "CausalDiagnosis/results/published_runs", "CausalDiagnosis/docs/walkthroughs",
                  "CausalDiagnosis/cluster_jobs/runs_synced", "CausalDiagnosis/cluster_jobs/uploads"}
@@ -39,7 +40,7 @@ SKIPPED_PATHS = {"CausalDiagnosis/results/runs", "CausalDiagnosis/results/publis
 SKIPPED_NAMES = {".DS_Store", UPLOAD_MANIFEST, ".env"}
 LOCAL_FILES = ("CausalDiagnosis/cluster_jobs/env.sh", "CausalDiagnosis/cluster_jobs/grids/local_*.txt",
                "CausalDiagnosis/results/calibration_*.md")
-DATA_FILES = re.compile(r"^CausalDiagnosis/datasets/(?:[^/]+/)*data/(?!CHECKSUMS\.txt$)")
+DATA_FILES = re.compile(r"^CausalDiagnosis/(?:datasets/(?:[^/]+/)*|frameworks/[^/]+/)data/(?!CHECKSUMS\.txt$)")
 
 
 def skipped(path):
@@ -57,7 +58,8 @@ def shipped(root):
     paths = []
     for folder, dirs, files in os.walk(root):
         relative = Path(folder).relative_to(root)
-        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS and (relative / d).as_posix() not in SKIPPED_PATHS]
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS and (relative / d).as_posix() not in SKIPPED_PATHS
+                   and (d == "data" or not DATA_FILES.match((relative / d / "_probe").as_posix()))]
         paths += [(relative / name).as_posix() for name in files if not skipped((relative / name).as_posix())]
     return sorted(paths)
 

@@ -11,7 +11,7 @@ from CausalDiagnosis.experiments.run_verification import run_identity_file_lists
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import ROOT
 
-NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction")
+NOT_LOADED = ("scoring", "analysis", "training", "upstream", "rendering", "checks", "documents", "reproduction", "tool_loop")
 
 
 def _fresh(code, cwd=ROOT):
@@ -58,8 +58,24 @@ def test_every_file_under_the_roots_lies_in_exactly_one_list_or_in_agent_lists_o
     assert run_identity_file_lists.lists_of("CausalDiagnosis/frameworks/AssetOpsBench/reproduction/acceptance_check.py") == ("reproduction",) and run_identity_file_lists.role_of("reproduction", "causal") == "bound"
     assert run_identity_file_lists.lists_of("uv.lock") == ("harness",) and run_identity_file_lists.lists_of("CausalDiagnosis/cluster_jobs/3_run/run_grid.sbatch") == ("cluster",)
     assert run_identity_file_lists.role_of("cluster", "causal") == "bound" and "cluster" not in ledger.identity_lists("causal")
+    assert run_identity_file_lists.lists_of("CausalDiagnosis/agents/utils/tool_call_loop.py") == ("tool_loop",)
+    assert run_identity_file_lists.role_of("tool_loop", "causal") == "bound" and "tool_loop" not in ledger.identity_lists("causal")
     assert run_identity_file_lists.lists_of("CausalDiagnosis/experiments/table_definitions/serving_of_record.json") == ("analysis",)
     assert run_identity_file_lists.lists_of("CausalDiagnosis/results/tables/AGENTS.csv") == () and run_identity_file_lists.lists_of("CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/models.json") == ()
+
+
+def test_the_rule_of_the_inputs_of_a_framework_catches_only_the_data_folder_directly_under_a_framework_folder():
+    """The rule of EXCLUDED for the inputs of a framework takes out the folder data/ directly under a framework folder, as
+    CausalDiagnosis/.gitignore and the upload manifest leave it out, and catches no file of the frameworks folder outside such a
+    folder, so a data/ folder deeper below a framework folder, such as the fixtures of a test, keeps its list."""
+    framework = f"{run_identity_file_lists.FRAMEWORK_ROOT}made_up"
+    assert run_identity_file_lists.excluded(f"{framework}/data/runtime/lib/module.py")
+    assert run_identity_file_lists.lists_of(f"{framework}/agents/tests/data/fixture.json") == ("checks",)
+    (rule,) = [rule for rule in run_identity_file_lists.EXCLUDED if rule.startswith(run_identity_file_lists.FRAMEWORK_ROOT)]
+    depth = run_identity_file_lists.FRAMEWORK_ROOT.count("/")  # the folders of a path before the name of its framework
+    files = [path.relative_to(ROOT).as_posix() for path in (ROOT / run_identity_file_lists.FRAMEWORK_ROOT).rglob("*") if path.is_file()]
+    outside = [path for path in files if run_identity_file_lists.matches(path, rule) and path.split("/")[depth + 1] != "data"]
+    assert outside == [], outside[:5]
 
 
 def test_no_module_of_scoring_analysis_training_or_upstream_is_loaded_by_an_episode():
@@ -134,6 +150,26 @@ def test_a_file_of_the_general_agent_moves_the_identity_of_its_runs_and_not_that
     planted.write_text("general, changed\n", encoding="utf-8")
     after = {agent: ledger.identity_of(ledger.code_identity.tree_files(root), agent) for agent in agents}
     assert after["causal_next"] != before["causal_next"] and after["causal"] == before["causal"] and after["agent_as_tool"] == before["agent_as_tool"]
+
+
+def test_an_edit_of_the_tool_loop_moves_the_identity_of_no_run_of_the_driver(tmp_path):
+    """The JSON tool loop under agents/utils, which no run of the driver loads, lies in the list tool_loop of role bound: an edit
+    of it moves the identity of no agent, while an edit of a file of harness moves the identity of every agent."""
+    root = _small_tree(tmp_path)
+    loop = root / "CausalDiagnosis/agents/utils/tool_call_loop.py"
+    loop.parent.mkdir(parents=True)
+    loop.write_text("loop\n", encoding="utf-8")
+    agents = sorted(run_identity_file_lists.AGENT_LISTS)
+
+    def identities():
+        return {agent: ledger.identity_of(ledger.code_identity.tree_files(root), agent) for agent in agents}
+    before = identities()
+    loop.write_text("loop, changed\n", encoding="utf-8")
+    after = identities()
+    assert after == before and list(ledger.code_identity.tree_files(root)["tool_loop"]) == ["CausalDiagnosis/agents/utils/tool_call_loop.py"]
+    (root / "CausalDiagnosis/experiments/episode_runners/run_episodes/__init__.py").write_text("harness, changed\n", encoding="utf-8")
+    moved = identities()
+    assert all(moved[agent] != after[agent] for agent in agents)
 
 
 def test_every_list_has_one_role_and_an_agent_list_is_identity_for_its_own_run_alone():

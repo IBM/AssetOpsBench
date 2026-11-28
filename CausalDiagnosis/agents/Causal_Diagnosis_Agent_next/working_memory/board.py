@@ -52,7 +52,7 @@ class Board:
 
     def holds_answer(self, tool, args):
         """Whether an answered call of the tool with these arguments stands among the calls that record_call recorded; a refused
-        call is none."""
+        call is none. args None asks for an answered call of the tool with any arguments."""
         raise NotImplementedError
 
     def repeated(self):

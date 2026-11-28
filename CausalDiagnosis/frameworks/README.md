@@ -1,8 +1,9 @@
 # Frameworks
 
 A framework is an agent ecosystem that CausalDiagnosis runs beside its own environment: its agents, the tool servers they play,
-its judge, its scenarios and its cluster scripts. Each lives in one folder here, `frameworks/<Name>/`, and today there is one,
-`AssetOpsBench/`.
+its judge, its scenarios and its cluster scripts. Each lives in one folder here, `frameworks/<Name>/`, and today there are two: `AssetOpsBench/`, and
+`IndustryAssetEQA/`, the adapter of the descriptive maintenance questions of IndustryAssetEQA, which declares commands and
+no agent, surface or judge, and which no run of the episode driver loads.
 
 ## How a framework connects
 

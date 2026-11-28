@@ -117,3 +117,8 @@ class Walk:
     def totals(self):
         """(price, time, calls) of the walk so far."""
         raise NotImplementedError
+
+    def open_targets(self):
+        """target -> when its repair closes at this point of the walk, None where unknown, and {} for a kind that holds no open
+        target."""
+        return {}

@@ -2,15 +2,20 @@
 module of a framework or names one in its code, so a framework is reached by name through its declaration alone. Docstrings and
 comments may name a framework's files for a reader; a string the code uses may not. Tests are exempt."""
 import ast
+import sys
+
+import pytest
 
 from CausalDiagnosis.utils import frameworks
 from CausalDiagnosis.utils.paths import PACKAGE
+from CausalDiagnosis.experiments.run_verification.run_identity_file_lists import excluded
 
 
 def _core_modules():
     for path in sorted(PACKAGE.rglob("*.py")):
         relative = path.relative_to(PACKAGE).as_posix()
-        if relative.startswith("frameworks/") or "/tests/" in f"/{relative}" or path.name.startswith("test_") or path.name == "conftest.py":
+        if (excluded(f"CausalDiagnosis/{relative}") or relative.startswith("frameworks/")
+                or "/tests/" in f"/{relative}" or path.name.startswith("test_") or path.name == "conftest.py"):
             continue
         yield relative, ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
@@ -37,6 +42,22 @@ def test_no_core_module_imports_or_names_a_module_of_a_framework():
                 if any(d in node.value for d in dotted) or any(s in node.value for s in slashed):
                     found.append(f"{relative}:{node.lineno} names {node.value[:80]!r}")
     assert found == []
+
+
+def test_generated_launchers_are_excluded_but_a_core_import_is_still_refused(tmp_path, monkeypatch):
+    package = tmp_path / "CausalDiagnosis"
+    source = package / "utils" / "example.py"
+    generated = package / "results" / "runs" / "example" / "launcher.py"
+    source.parent.mkdir(parents=True)
+    generated.parent.mkdir(parents=True)
+    imported = f"import CausalDiagnosis.frameworks.{frameworks.frameworks()[0]}\n"
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    generated.write_text(imported, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "PACKAGE", package)
+    test_no_core_module_imports_or_names_a_module_of_a_framework()
+    source.write_text(imported, encoding="utf-8")
+    with pytest.raises(AssertionError):
+        test_no_core_module_imports_or_names_a_module_of_a_framework()
 
 
 def test_the_code_list_of_a_rescoring_names_the_judge_of_every_declared_judge_from_its_declaration():

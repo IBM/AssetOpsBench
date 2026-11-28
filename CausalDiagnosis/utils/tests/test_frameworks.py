@@ -1,5 +1,6 @@
 """The registry of the frameworks (utils/frameworks.py): declarations read as data, never imported; unknown fields ignored with
 one message; known fields that are no literal or have the wrong shape refused by name; a name two frameworks declare refused."""
+import ast
 import subprocess
 import sys
 
@@ -28,19 +29,36 @@ def planted(tmp_path, monkeypatch):
 def test_the_declaration_of_assetopsbench_reads_without_importing_a_module_of_the_framework():
     code = ("import sys\nfrom CausalDiagnosis.utils import frameworks as f\n"
             "f.agents(); f.surfaces(); f.judges(); f.scenario_sets(); f.run_kinds(); f.commands()\n"
-            "f.names('CONFIGS'); f.references('PROFILE_CHECKS'); f.lists('AssetOpsBench')\n"
+            "f.names('CONFIGS'); f.references('PROFILE_CHECKS')\n"
+            "for name in f.frameworks(): f.lists(name)\n"
             "loaded = [m for m in sys.modules if m.startswith('CausalDiagnosis.frameworks')]\n"
             "print(f.frameworks(), loaded)")
     out = subprocess.run([sys.executable, "-I", "-B", "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r})\n{code}"],
                          capture_output=True, text=True, check=True).stdout
-    assert out.strip() == "('AssetOpsBench',) []"
+    expected = tuple(sorted(path.name for path in (ROOT / "CausalDiagnosis/frameworks").iterdir()
+                            if path.is_dir() and (path / "__init__.py").is_file()))
+    assert "AssetOpsBench" in expected
+    assert out.strip() == f"{expected!r} []"
+
+
+def _assigned(path, name):
+    """The literal that a module assigns to a name at its top level, read here apart from the registry; None where it assigns none."""
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == [name]:
+            return ast.literal_eval(node.value)
+    return None
 
 
 def test_the_agents_surfaces_and_commands_of_assetopsbench_are_declared():
     assert set(frameworks.agents()) == {"plan_execute", "agent_as_tool", "scripted", "mcp_follower"}
     assert frameworks.surfaces()["aob"]["servers"] == ("iot", "fmsr", "wo", "task")
     assert all(entry["framework"] == "AssetOpsBench" for entry in frameworks.agents().values())
-    assert set(frameworks.commands()) == {"assetopsbench"}
+    declared = {folder.name.lower(): _assigned(folder / "__init__.py", "COMMANDS")
+                for folder in sorted((ROOT / "CausalDiagnosis/frameworks").iterdir()) if (folder / "__init__.py").is_file()}
+    expected = {group: commands for group, commands in declared.items() if commands}
+    assert set(expected["assetopsbench"]) == {"episode-judge", "judge-finished-runs", "download-scenarios", "latency-probe",
+                                              "run-scenarios", "score-runs", "fetch-public-servers-and-data", "acceptance-check"}
+    assert frameworks.commands() == expected
 
 
 def test_an_unknown_field_is_ignored_with_one_message_and_the_known_fields_still_resolve(planted, capsys):

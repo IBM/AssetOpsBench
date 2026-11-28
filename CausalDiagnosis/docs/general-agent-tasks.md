@@ -196,6 +196,10 @@ PATH=$PWD/.venv/bin:$PATH python -m pytest CausalDiagnosis/agents/*_next/plan -q
 ```
 The output names the count of generated replies, and no test reaches the guard.
 
+**Tests that the freeze leaves to this task.** `inspect_plan` changes nothing it reads: on every fixture declaration, for a plan with a step of every role, the plan, the board and the ledger equal their deep copies taken before the check (control: a check that walks the ledger itself instead of its copy fails). On every fixture declaration `step_problems` gives exactly the reasons of `inspect_plan` and `check_plan` their texts (control: a wrapper that drops the reasons of the plan as a whole fails); this real differential replaces the stub pin `test_step_problems_and_check_plan_raise_while_inspect_plan_is_a_stub_on_every_fixture_declaration` of `agents/Causal_Diagnosis_Agent_next/tests/test_plan_check_interface.py`, which holds only while `inspect_plan` is a stub.
+
+**The state of the walk.** `WalkState` keeps `frozen=True`. The check builds each state through `walk_state` and `dataclasses.replace`. `inspect_plan` computes the preview and the `StepCost` once per step after the four rules `known_tool`, `arguments`, `expectation` and `candidate_rank` pass and before `standing`, since a preview of an unknown tool or of arguments that fail their schema cannot be computed. Every rule only reads the state.
+
 **Needs.** Step 0. **Must not touch.** The present agent; `agents/utils/declaration.py`.
 
 ## Task 5: the working memory and the reading of answers
@@ -214,6 +218,8 @@ The output names the count of generated replies, and no test reaches the guard.
 ```bash
 PATH=$PWD/.venv/bin:$PATH python -m pytest CausalDiagnosis/agents CausalDiagnosis/frameworks/AssetOpsBench/tool_servers -q
 ```
+
+**Tests that the freeze leaves to this task.** `holds_answer(tool, None)` is true exactly when the board recorded an answered call of that tool, whatever its arguments (control: a refused call of the tool, or an answered call of another tool alone, gives false).
 
 **Needs.** Step 0. **Must not touch.** What the present agent and the two designs read through `tool_answers.py` and the receipt reader: both keep their names and their behavior.
 

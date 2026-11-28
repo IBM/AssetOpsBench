@@ -3,9 +3,10 @@ from CausalDiagnosis.utils import frameworks
 
 
 # ----- the file lists of a run, which run.json hashes and the group key of the tables reads (results_index.group_key) -----
-# Every file of the fork under these roots lies in one list, or in agent lists only. A path rule is a folder prefix that ends in
-# "/", a pattern over the whole path when it holds *, ? or [, where * also crosses "/", or an exact path, each relative to the fork
-# root. lists_of tries CODE_LISTS in their order and the first list that matches wins, then the agent lists, then upstream.
+# Every file of the fork under these roots lies in one list, or in agent lists only. A path rule is a folder that ends in "/" and
+# holds every file below it, where *, ? and [ match within one folder name, a pattern over the whole path when it holds *, ? or [,
+# where * also crosses "/", or an exact path, each relative to the fork root. lists_of tries CODE_LISTS in their order and the
+# first list that matches wins, then the agent lists, then upstream.
 CODE_ROOTS = ("CausalDiagnosis/agents/", "CausalDiagnosis/cluster_jobs/", "CausalDiagnosis/configs/",
               "CausalDiagnosis/datasets/", "CausalDiagnosis/environment/", "CausalDiagnosis/episode_viewer/",
               "CausalDiagnosis/evaluation/", "CausalDiagnosis/experiments/", "CausalDiagnosis/frameworks/",
@@ -16,7 +17,7 @@ CODE_ROOTS = ("CausalDiagnosis/agents/", "CausalDiagnosis/cluster_jobs/", "Causa
 EXCLUDED = ("CausalDiagnosis/results/", "CausalDiagnosis/results/runs/", "CausalDiagnosis/cluster_jobs/runs_synced/",
             "CausalDiagnosis/cluster_jobs/uploads/", "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/models.json",
             "CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/grades.json",
-            "CausalDiagnosis/datasets/*/data/labels.json", "*.json.lock")
+            "CausalDiagnosis/datasets/*/data/labels.json", "CausalDiagnosis/frameworks/*/data/", "*.json.lock")
 # every runner of an agent imports src/agent/__init__.py, which imports the four agents of AssetOpsBench and the released
 # Plan-Execute, and the driver and every runner open their tool sessions through CausalDiagnosis/agents/utils/mcp_sessions.py. The driver also
 # imports the tools of the CausalDiagnosis agent, which with the Agent-As-Tool port read the receipt of the metering layer through
@@ -114,6 +115,9 @@ CODE_LISTS = {
                "CausalDiagnosis/mcp_servers/", "CausalDiagnosis/utils/", "src/servers/", "CausalDiagnosis/datasets/"),
     "reproduction": (),
     "cluster": ("CausalDiagnosis/cluster_jobs/",),
+    # the JSON tool loop that the runner of a framework adapter loads and no run of the driver: its edit moves the record of the
+    # runs that use it alone
+    "tool_loop": ("CausalDiagnosis/agents/utils/tool_call_loop.py",),
 }
 UPSTREAM = ("src/",)  # every other file under src: the agents and tools of AssetOpsBench that no run loads
 # the files of each agent of --agent beyond the shared ones, by what its runner loads alone; static and the reference policies run
@@ -125,7 +129,7 @@ AGENT_LISTS = {"causal": ("CausalDiagnosis/agents/Causal_Diagnosis_Agent/",),
 # identity: a change can change an episode or its score, so the list enters code.identity and the start check. bound: no run loads
 # the file, yet a registered number or record depends on it, so the start check compares it. free: recorded and never compared
 LIST_ROLES = {"checks": "free", "documents": "free", "scoring": "identity", "analysis": "bound", "rendering": "free", "training": "free",
-              "harness": "identity", "episode": "identity", "reproduction": "bound", "cluster": "bound",
+              "harness": "identity", "episode": "identity", "reproduction": "bound", "cluster": "bound", "tool_loop": "bound",
               "upstream": "free",
               "framework": "bound"}
 AGENT_LIST = "agent:"  # the prefix of the name of an agent list
@@ -164,9 +168,13 @@ AGENT_LISTS.update(_DECLARED_AGENTS)
 
 def matches(path, rule):
     """Whether a path relative to the fork root falls under a path rule of CODE_LISTS, AGENT_LISTS or EXCLUDED."""
+    wild = any(sign in rule for sign in "*?[")
     if rule.endswith("/"):
-        return path.startswith(rule)
-    if any(sign in rule for sign in "*?["):
+        if not wild:
+            return path.startswith(rule)
+        folders, parts = rule.split("/")[:-1], path.split("/")
+        return len(parts) > len(folders) and all(map(fnmatch.fnmatchcase, parts, folders))
+    if wild:
         return fnmatch.fnmatchcase(path, rule)
     return path == rule
 
