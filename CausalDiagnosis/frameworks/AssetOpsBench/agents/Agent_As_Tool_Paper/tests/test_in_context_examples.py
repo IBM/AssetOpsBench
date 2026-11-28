@@ -738,6 +738,89 @@ def test_the_fault_probability_of_each_component_in_the_ranking_example_is_the_m
     assert any(current[c] > 0 for c in row.components if any(k["combination"][c] != healthy[c] for k in ranked["candidates"]))
 
 
+@pytest.fixture(scope="module")
+def mcp_rows(rig_start, rig_ranked, tmp_path_factory):
+    """The McpRow of a run with the CausalDiagnosis MCP on the rig's asset and on the tiny asset of the asset tests (on its written
+    recordings, registered while its row is written), each with the example start and the ranked starts that the driver records."""
+    from CausalDiagnosis.datasets.dataset_loader import recordings as records
+    from CausalDiagnosis.datasets.dataset_loader.profile_data import AssetProfile
+    from CausalDiagnosis.datasets.dataset_loader.profile_registry import register_profile, unregister_profile
+    from CausalDiagnosis.datasets.tests.conftest import TINY_FILE, write_recordings
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
+
+    tiny = register_profile(AssetProfile.from_json(json.loads(TINY_FILE.read_text(encoding="utf-8")), str(TINY_FILE)))
+    try:
+        cycles = records.load_cycles(write_recordings(tmp_path_factory.mktemp("tiny") / "tiny_cycles.jsonl", tiny), tiny)
+        record = agent_runs.diagnosis_example(tiny.default_config(), records.build_blocks(cycles))
+        tiny_row = sub_agent_registry.mcp_row(WITH_MCP, tiny.asset_id, record["levels"], record["ranked"])
+    finally:
+        unregister_profile(tiny.asset_id)
+    return [sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked), tiny_row]
+
+
+NUMBER = r"(-?\d+(?:\.\d+)?)"
+# the numbers of an answer of the estimate and of the verification that their Finish lines and CAUSAL_SUPERVISOR's replies restate
+ESTIMATE_RESTATED = re.compile(rf"addresses a fault with probability {NUMBER}, the predicted recovery is {NUMBER}, the price is {NUMBER} and "
+                               rf"the duration is {NUMBER} cycles?\.")
+POSTERIOR_RESTATED = re.compile(rf"the recovery posterior is {NUMBER}\.")
+
+
+def _restated(pattern, text):
+    """The numbers that pattern reads from its one match in text."""
+    [match] = pattern.findall(text)
+    return [json.loads(n) for n in ((match,) if isinstance(match, str) else match)]
+
+
+def _doubled_standard_fix(row):
+    """row with every number of the standard fix of its repair manual doubled, which keeps every sum among them."""
+    manual = json.loads(row.manual)
+    manual["standard"] = {key: 2 * value if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+                          for key, value in manual["standard"].items()}
+    return dataclasses.replace(row, manual=json.dumps(manual))
+
+
+def _derived_numbers(row):
+    """Asserts for row the relations of the test below and returns the numbers of the estimate that follow from another example:
+    addresses_fault, the price and the duration."""
+    ranking_text, estimate_text, verify_text = examples.ranking_example(row), examples.estimate_example(row), examples.verify_example(row)
+    [(_, ranking)], [(_, effect)], [(_, verdict)], [(_, manual)] = (
+        tool_observations(text) for text in (ranking_text, estimate_text, verify_text, examples.lookup_fix_example(row)))
+    healthy, current = dict(row.healthy), ranking["current_fault_probability"]
+    for c in row.components:
+        assert abs(current[c] - sum(k["probability"] for k in ranking["candidates"] if k["combination"][c] != healthy[c])) < 1e-9, (row.asset, c)
+    assert effect["action"] == f"replace:{row.component}" and effect["addresses_fault"] == current[row.component], (row.asset, effect)
+    standard = manual["standard"]
+    assert effect["price"] == standard["part"] + standard["repair_charge"] + standard["visit_charge"], (row.asset, effect, standard)
+    assert effect["duration"] == standard["lead_time"] + standard["repair_downtime"], (row.asset, effect, standard)
+    supervisor = examples.causal_supervisor(row)
+    numbers = [effect[key] for key in ("addresses_fault", "recovery", "price", "duration")]
+    for text in (finish_line(estimate_text), supervisor):
+        assert _restated(ESTIMATE_RESTATED, text) == numbers, (row.asset, text)
+    for text in (finish_line(verify_text), supervisor):
+        assert _restated(POSTERIOR_RESTATED, text) == [verdict["recovery_posterior"]], (row.asset, text)
+    stated = [json.loads(p) for p in re.findall(rf"with probability {NUMBER}", finish_line(ranking_text))]
+    assert stated == [k["probability"] for k in ranking["candidates"]] and finish_line(ranking_text) in supervisor, row.asset
+    return effect["addresses_fault"], effect["price"], effect["duration"]
+
+
+def test_every_number_that_the_mcp_derives_from_numbers_of_another_example_is_computed_from_them(mcp_rows, monkeypatch):
+    """On a run with the CausalDiagnosis MCP, on the rig's asset and on the tiny asset, every number of an example of the MCP that
+    the MCP derives from numbers another example shows follows from them as the MCP derives it: the current fault probability of
+    each component in the ranking from the listed candidates (E5, belief_at_one_cycle.current_marginals), the probability that the
+    replacement addresses a fault in the estimate from the ranking's current fault probability of its component (E13,
+    causal_tools.estimate_intervention_effect), and the price and the duration of the replacement from the repair manual of the
+    lookup_fix example (the part plus the repair charge plus the visit charge, the lead time plus the repair downtime). Every Finish
+    line and every reply of CAUSAL_SUPERVISOR restates the numbers of its answer. The numbers are computed, not typed: with the
+    illustrative probabilities halved and every number of the standard fix doubled, which keeps their order, their sums at most one
+    and the sums of the manual, every relation still holds and every derived number that was not zero moves."""
+    written = [_derived_numbers(row) for row in mcp_rows]
+    for name in ("ILLUSTRATIVE_RANKING", "ILLUSTRATIVE_EFFECT"):
+        monkeypatch.setattr(examples, name, tuple(p / 2 for p in getattr(examples, name)))
+    moved = [_derived_numbers(_doubled_standard_fix(row)) for row in mcp_rows]
+    for row, before, after in zip(mcp_rows, written, moved):
+        assert all(a != b for b, a in zip(before, after) if b), (row.asset, before, after)
+
+
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
 def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_on_a_run_with_the_mcp(world, rig_start, rig_ranked, servers):
     """Every site_id that an Action Input of the WO agent's examples names, split as the engine splits it, against the site of the

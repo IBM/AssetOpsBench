@@ -36,8 +36,9 @@ failure modes that fmsr files under the asset's own class, or, where it files no
 those of that component and the other components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its
 components, its served fields, its start's and healthy levels, the development starts nearest the start, which the ranking ranks
 after it, and the MCP's price and duration of the replacement, with illustrative readings, normal range, probabilities and
-predicted effects, and the fault probability of each component that the listed candidates give as the MCP sums its belief
-(ROW_EXAMPLES). Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
+predicted effects, and the fault probability of each component that the listed candidates give as the MCP sums its belief,
+which the estimate example states for its component as the probability that the replacement addresses a fault (ROW_EXAMPLES).
+Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
 identifier copied from them is never released evidence. The examples of
 AssetOpsBench and those adapted from them stay as they are on every row, and every example stays as it is on the rows without the
 MCP.
@@ -789,14 +790,14 @@ def diagnosis_named(row):
 
 # The examples of the CausalDiagnosis MCP, the TaskAgent's lookup_fix and the FMSR agent's, written for the asset of a run with the
 # CausalDiagnosis MCP. Names, fields, levels, the repair manual and the failure modes are the asset's; the readings and their normal
-# range, the probabilities of the candidates, the predicted addressing and recovery and the recovery posterior are illustrative
-# values, the made-up examples' own, since no example can show what the model of an episode will answer; the current fault
-# probabilities follow from the listed candidates (ranking_example).
+# range, the probabilities of the candidates, the predicted recovery and the recovery posterior are illustrative values, the
+# made-up examples' own, since no example can show what the model of an episode will answer; the current fault probabilities
+# follow from the listed candidates and the predicted addressing of the replacement from them (_current_fault).
 ILLUSTRATIVE_READING = ("7.9", 5.5, 7.5)  # the value of the reading and the normal range of its field
 ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates of the ranking
 RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the ranking ranks after the example start (McpRow.ranked)
 ILLUSTRATIVE_RERANKING = (0.91, 0.06)  # the probabilities of the two candidates of the ranking after the last reading
-ILLUSTRATIVE_EFFECT = (0.95, 0.81, 0.97)  # addresses_fault and recovery of the prediction, and the recovery posterior of its verification
+ILLUSTRATIVE_EFFECT = (0.81, 0.97)  # the recovery of the prediction and the recovery posterior of its verification
 
 
 def _cycles(n):
@@ -841,17 +842,26 @@ def _effect(row):
     return f"replace:{row.component}", price, standard["lead_time"] + standard["repair_downtime"]
 
 
+def _current_fault(row):
+    """E5 of the MCP (belief_at_one_cycle.current_marginals) over the candidates of the ranking example: a component's fault
+    probability is the summed probability of the candidates that hold it off its healthy level, in decimals, so the sum keeps the
+    places of its terms. The estimate example states that of its component as the probability that the replacement addresses a
+    fault, as the MCP sets addresses_fault (E13, the mass of the combinations in which the component is faulty now)."""
+    candidates, healthy = _candidates(row), dict(row.healthy)
+    return {c: float(sum(Decimal(str(p)) for k, p in zip(candidates, ILLUSTRATIVE_RANKING) if k[c] != healthy[c])) for c in row.components}
+
+
 def estimate_summary(row):
     action, price, duration = _effect(row)
-    addresses, recovery, _posterior = ILLUSTRATIVE_EFFECT
+    recovery, _posterior = ILLUSTRATIVE_EFFECT
     return (f"The predicted effect of replacing the {row.component} is prediction pred/1: the action addresses a fault with probability "
-            f"{addresses}, the predicted recovery is {recovery}, the price is {price} and the duration is {_cycles(duration)}.")
+            f"{_current_fault(row)[row.component]}, the predicted recovery is {recovery}, the price is {price} and the duration is {_cycles(duration)}.")
 
 
 def verify_summary(row):
     action, _price, _duration = _effect(row)
     return (f"Prediction pred/1 of the action {action} is verified against the reading after the repair: the outcome is consistent with "
-            f"the prediction, the belief after the reading confirms it against its strongest rival and the recovery posterior is {ILLUSTRATIVE_EFFECT[2]}.")
+            f"the prediction, the belief after the reading confirms it against its strongest rival and the recovery posterior is {ILLUSTRATIVE_EFFECT[1]}.")
 
 
 def evidence_example(row):
@@ -871,13 +881,10 @@ Action Input 2: {evidence_summary(row)}"""
 
 def ranking_example(row):
     _group, first, second = _readings(row)
-    candidates, healthy = _candidates(row), dict(row.healthy)
-    # E5 of the MCP (belief_at_one_cycle.current_marginals) over the listed candidates: a component's fault probability is the summed
-    # probability of the candidates that hold it off its healthy level, in decimals, so the sum keeps the places of its terms
-    current = {c: float(sum(Decimal(str(p)) for k, p in zip(candidates, ILLUSTRATIVE_RANKING) if k[c] != healthy[c])) for c in row.components}
+    candidates = _candidates(row)
     answer = {"evidence_ids": [f"obs/1/{first}", f"obs/1/{second}"],
               "candidates": [{"rank": i + 1, "combination": c, "probability": p} for i, (c, p) in enumerate(zip(candidates, ILLUSTRATIVE_RANKING))],
-              "current_fault_probability": current, "read_first": False}
+              "current_fault_probability": _current_fault(row), "read_first": False}
     words = f"{'three' if len(candidates) == 3 else len(candidates)} most likely root causes"
     return f"""Question: rank the {words}
 Thought 1: I need the ranking of the {words}.
@@ -891,8 +898,9 @@ Action Input 2: {ranking_summary(row, ILLUSTRATIVE_RANKING, words)} The ranking 
 
 def estimate_example(row):
     action, price, duration = _effect(row)
-    addresses, recovery, _posterior = ILLUSTRATIVE_EFFECT
-    answer = {"prediction_id": "pred/1", "action": action, "addresses_fault": addresses, "recovery": recovery, "price": price, "duration": duration}
+    recovery, _posterior = ILLUSTRATIVE_EFFECT
+    answer = {"prediction_id": "pred/1", "action": action, "addresses_fault": _current_fault(row)[row.component], "recovery": recovery, "price": price,
+              "duration": duration}
     return f"""Question: estimate the effect of the action {action}
 Thought 1: I need the predicted effect of replacing the {row.component}.
 Action 1: estimate_intervention_effect
@@ -905,7 +913,7 @@ Action Input 2: {estimate_summary(row)} pred/1 is the prediction ID to cite in t
 
 def verify_example(row):
     action, _price, _duration = _effect(row)
-    answer = {"prediction_id": "pred/1", "action": action, "status": "verified", "consistent": True, "confirmed": True, "recovery_posterior": ILLUSTRATIVE_EFFECT[2]}
+    answer = {"prediction_id": "pred/1", "action": action, "status": "verified", "consistent": True, "confirmed": True, "recovery_posterior": ILLUSTRATIVE_EFFECT[1]}
     return f"""Question: verify the outcome of prediction pred/1
 Thought 1: I need to verify prediction pred/1 against the reading after the repair.
 Action 1: verify_outcome
@@ -993,7 +1001,8 @@ def on_mcp_row(text, row):
     TASK_SUPERVISOR written from the asset of the run (ROW_TEXTS), the site list of TASK_SUPERVISOR as the one site of the asset,
     the asset's site in place of every made-up site, and the asset's field in every identifier of a reading of the made-up field."""
     for made_up, written in ROW_EXAMPLES:
-        text = text.replace(made_up, written(row))
+        if made_up in text:  # written only for a text that shows it, so a text never needs an example it does not show
+            text = text.replace(made_up, written(row))
     for written in ROW_TEXTS:
         text = text.replace(written(MADE_UP_ROW), written(row))
     listed, thought, summary = SITE_LIST
