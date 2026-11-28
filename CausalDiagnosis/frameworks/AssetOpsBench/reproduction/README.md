@@ -100,8 +100,8 @@ and work order ids (88), multi-agent tasks the end-to-end ids (32), the split of
   `evidence_ids="obs/1/a", "obs/2/b"` reaches the server as `obs/1/a, obs/2/b`
   (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/react_tool_adapter.py`). The reproduction lists
   no CausalDiagnosis MCP, so both ports play it with IBM's code, prompts, examples and limits, as on every row of the gym
-  without the MCP, while the rows of the gym with the MCP change the examples written for the port, the reply cap, the
-  step limits and the served context (`CausalDiagnosis/docs/experiments.md`).
+  without the MCP, while the rows of the gym with the MCP change the examples written for the port, the reply cap of an
+  action, the step limits and the served context (`CausalDiagnosis/docs/experiments.md`).
 - Both ports run against the six MCP servers of `main-0.x`, under the names of `DEFAULT_SERVER_PATHS`. `--agents` names
   either port or both, and both play by default.
 - A stdio MCP server inherits only HOME, LOGNAME, PATH, SHELL, TERM and USER from its client. Each server therefore starts

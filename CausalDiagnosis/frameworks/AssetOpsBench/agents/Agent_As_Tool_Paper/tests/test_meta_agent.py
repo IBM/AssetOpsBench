@@ -24,6 +24,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_co
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import text_completion_route as completion  # noqa: E402
 
 THOUGHT_STOP = ["\nAction", "\nObservation", "\nQuestion"]
+ACTION_STOP = ["\nObservation", "\nThought", "\nQuestion"]
 EXAMPLE_START = stub_servers.EXAMPLE_START  # the example start of the runs over the stand-in servers
 
 
@@ -228,8 +229,8 @@ def test_a_run_without_a_result_keeps_the_supervisors_counter(tmp_path, monkeypa
 
 
 def test_the_settings_name_the_step_limit_of_every_sub_agent():
-    """The paper's limits without the CausalDiagnosis MCP; with it the form of its rows, no limit of an agent's own, the room of
-    every request as max_tokens and the rule of the no_call steps."""
+    """The paper's limits without the CausalDiagnosis MCP; with it the form of its rows, no step limit of an agent's own, the
+    rule of the room of an action as max_tokens and the rule of the no_call steps."""
     bare = supervisor_runner.run_settings(("iot", "fmsr", "wo", "task"))
     assert list(bare["sub_agent_max_steps"]) == ["IoTAgent", "TaskAgent", "FMSRAgent", "WOAgent"] == bare["sub_agents"]
     assert bare["sub_agent_max_steps"] == {"IoTAgent": 15, "TaskAgent": 10, "FMSRAgent": 10, "WOAgent": 20}
@@ -860,17 +861,22 @@ def words(text):
 
 
 @pytest.mark.parametrize("servers", ROWS.values(), ids=ROWS.keys())
-def test_on_a_run_with_the_mcp_every_request_asks_for_the_room_the_served_context_leaves_its_prompt(tmp_path, servers):
+def test_on_a_run_with_the_mcp_only_an_action_asks_for_the_room_the_served_context_leaves_its_prompt(tmp_path, servers):
     """The completion route reads an absent max_tokens as 16, so a request that caps no reply names the room: the served context
-    less the tokenize count of its prompt less 2, the most the engine generates (CompletionRoute.room_of). Without the MCP every
-    request carries the paper's 500. Each model call records what its request sent."""
+    less the tokenize count of its prompt less 2, the most the engine generates (CompletionRoute.room_of). Only an action asks for
+    it, every other call keeps the paper's 500, and without the MCP every request carries the 500. Each model call records what
+    its request sent."""
     runner, result, ep, _ = run_on(servers, list(SITES_RUN), tmp_path)
     bodies = ep.completions()
     assert result.end == "finish" and len(bodies) == len(runner.calls) == 10
-    expected = [131072 - words(b["prompt"]) - 2 for b in bodies] if "causal_diagnosis" in servers else [500] * len(bodies)
+    actions = [c["kind"] == "action" for c in runner.calls]
+    assert any(actions) and not all(actions)
+    mcp = "causal_diagnosis" in servers
+    expected = [131072 - words(b["prompt"]) - 2 if mcp and action else 500 for b, action in zip(bodies, actions)]
     assert [b["max_tokens"] for b in bodies] == expected == [c["max_tokens"] for c in runner.calls]
     tokenized = [b["prompt"] for path, b in ep.requests if path.endswith("/v1/tokenize")]
-    assert all(b["prompt"] in tokenized for b in bodies) == ("causal_diagnosis" in servers)
+    assert all(b["prompt"] in tokenized for b, action in zip(bodies, actions) if action) == mcp
+    assert not any(b["prompt"] in tokenized for b, action in zip(bodies, actions) if not action)
 
 
 def test_a_prompt_that_leaves_no_room_ends_the_run_as_context_without_a_request():
@@ -879,11 +885,11 @@ def test_a_prompt_that_leaves_no_room_ends_the_run_as_context_without_a_request(
     with ScriptedEndpoint([" ok\nAction"], context_length=6) as ep:
         route = CompletionRoute(ep.base_url, "local", "granite-stand-in", reply_room=True)
         assert route.room_of("a b c") == 1  # 6 less 3 less 2
-        with pytest.raises(RunStopped, match=CONTEXT_END):
-            route.generate("a b c d", stop=THOUGHT_STOP)
+        with pytest.raises(RunStopped, match=CONTEXT_END):  # an action, the call that asks for the room
+            route.generate("a b c d", stop=ACTION_STOP)
         assert route.stop_reason == CONTEXT_END and ep.completions() == []
         control = CompletionRoute(ep.base_url, "local", "granite-stand-in")  # without the room the request goes out with the paper's 500
-        control.generate("a b c d", stop=THOUGHT_STOP)
+        control.generate("a b c d", stop=ACTION_STOP)
         assert [b["max_tokens"] for b in ep.completions()] == [500]
 
 

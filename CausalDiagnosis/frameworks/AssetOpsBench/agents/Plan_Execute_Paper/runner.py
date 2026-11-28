@@ -13,9 +13,11 @@ description (tests/multi_agent/run.py and tools/*.py of the archive), and by the
 examples, the Question lines of its few-shots, as ReactReflectAgent derives them. Each step runs ReactReflectAgent with
 the keywords of AgentHive's wrapper (STEP_AGENT_OPTIONS).
 
-On a run whose servers list the CausalDiagnosis MCP both designs run with the limits of the CausalDiagnosis agent: no step agent
-has a step limit of its own, every ReAct step without a counted call takes a no_call step, and no request caps its reply
-(sub_agent_registry.with_mcp). Every other run keeps the paper's limits.
+On a run whose servers list the CausalDiagnosis MCP both designs run with the limits of the CausalDiagnosis agent, the reply
+limit aside: an action asks for the room the served context leaves its prompt and every other request, those of the planner,
+the plan reviewer and the summarizer among them, keeps the paper's 500 (text_completion_route.ROOM_KINDS), no step agent has a
+step limit of its own, and every ReAct step without a counted call takes a no_call step (sub_agent_registry.with_mcp).
+Every other run keeps the paper's limits.
 
 Three departures from the archive, each on purpose. One reflection round per step agent (REFLECTIONS). A run that raises
 is not retried: the archived runner retries a whole scenario up to seven times, which would replay an episode of the

@@ -33,6 +33,7 @@ from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggrega
 from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
 from CausalDiagnosis.training import rejection_sampling_examples as rft_data
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.tests.test_agent_as_tool_driver import _no_calls, _without_entry
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
@@ -68,7 +69,10 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
     block = meta["plan_execute"]
     assert block["form"] == sub_agent_registry.MCP_FORM and block["plans"] == 5 and block["step_agent_max_steps"] is None and block["reflections"] == 1
     assert meta["served"] == {"context_length": 131072, "cache_report": None}
-    assert [b["max_tokens"] for b in ep.completions()] == [131072 - len(b["prompt"].split()) - 2 for b in ep.completions()]
+    # an action of a step agent asks for the room its prompt leaves in the served context, every other request carries the paper's 500
+    actions = [KINDS.get(tuple(b["stop"])) == "action" for b in ep.completions()]
+    assert any(actions) and not all(actions)
+    assert [b["max_tokens"] for b in ep.completions()] == [131072 - len(b["prompt"].split()) - 2 if action else 500 for b, action in zip(ep.completions(), actions)]
     assert block["agents"] == ["IoT Data Download", "TaskAgent", "Failure Mode and Sensor Relevancy Expert for Industrial Asset",
                                "Work Order Management", "CausalDiagnosisAgent"]
     # the example start of the run, and the planner lists the question of the diagnosis example written for it

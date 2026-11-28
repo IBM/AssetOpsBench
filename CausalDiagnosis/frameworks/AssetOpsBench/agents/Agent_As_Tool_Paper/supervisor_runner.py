@@ -30,7 +30,7 @@ class MetaAgentResult:
 def run_settings(server_names, surface="rig", temperature=None):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
     a run with the CausalDiagnosis MCP the form with its limits (sub_agent_registry.MCP_FORM), no step limit of an agent's own,
-    the room of each request as max_tokens and the rule of its no_call steps."""
+    the rule of its max_tokens (REPLY_ROOM, the room of an action) and the rule of its no_call steps."""
     servers = tuple(server_names)
     specs, mcp = sub_agent_registry.registration(servers, surface), sub_agent_registry.with_mcp(servers)
     return {"form": sub_agent_registry.MCP_FORM if mcp else sub_agent_registry.PAPER_FORM, "engine": "ReActXen da40e4b, vendored",

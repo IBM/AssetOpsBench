@@ -405,7 +405,7 @@ def test_a_harness_finish_after_a_later_tool_call_charges_nothing(tmp_path, monk
 def test_the_settings_blocks_have_the_same_keys_for_the_three_agents_and_are_the_values_of_their_accessors(monkeypatch, diagnostics):
     """The blocks decoding and transport of each agent are what the accessor of its route
     returns on the servers of the run, and the three agents write the same keys in both. The ports' max_tokens is the
-    room of each request on a run with the CausalDiagnosis MCP and the paper's 500 without it."""
+    rule of the room of an action on a run with the CausalDiagnosis MCP and the paper's 500 without it."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import request_settings as controller_settings
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import request_settings as port_settings
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import REPLY_ROOM

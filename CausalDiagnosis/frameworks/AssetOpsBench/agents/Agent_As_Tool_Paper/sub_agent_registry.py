@@ -14,16 +14,17 @@ SUPERVISOR_STEPS = 10  # meta_agent.py run(inner_loop_step=10)
 REFLECTIONS = 1  # tests/test_singleagent.py NUM_REFLECT, passed as getAgent's reflect_step
 # the CausalDiagnosis MCP advises and is no server of the environment, so a call of it is no counted call (Runtime.answered)
 CAUSAL_SERVER = "causal_diagnosis"
-# On a run whose servers list the CausalDiagnosis MCP both ports run with the limits of the CausalDiagnosis agent (with_mcp): every
-# request asks for the room the served context leaves its prompt (text_completion_route.CompletionRoute, reply_room), no agent
-# has a step limit of its own (NO_STEP_CAP), and every ReAct step without a counted call takes a no_call step of the episode's
-# step cap, as a planning turn of the CausalDiagnosis agent without one does (sub_agent_runtime.ReactStepCharge). Every other
-# run keeps the paper's form.
+# On a run whose servers list the CausalDiagnosis MCP both ports run with the limits of the CausalDiagnosis agent (with_mcp), the
+# reply limit aside: an action asks for the room the served context leaves its prompt and every other call keeps the paper's 500
+# (text_completion_route.ROOM_KINDS, CompletionRoute, reply_room), no agent has a step limit of its own (NO_STEP_CAP), and every
+# ReAct step without a counted call takes a no_call step of the episode's step cap, as a planning turn of the CausalDiagnosis
+# agent without one does (sub_agent_runtime.ReactStepCharge). Every other run keeps the paper's form.
 PAPER_FORM, MCP_FORM = "paper_era", "ibm_with_causal_mcp"
 NO_STEP_CAP = sys.maxsize  # the step limit of an agent that has none of its own, so the step cap of the episode governs
 # the least served context of a run with the CausalDiagnosis MCP, 48k tokens: the driver refuses a smaller one, or an endpoint that
-# names none, before the run folder (agent_runs.PaperAgent.served_refusal), since on such a run no reply is capped and no agent has
-# a step limit of its own, and a prompt that leaves no room ends the run with the end context (CompletionRoute.room_of)
+# names none, before the run folder (agent_runs.PaperAgent.served_refusal), since on such a run no action is capped and no agent
+# has a step limit of its own, and the prompt of an action that leaves no room ends the run with the end context
+# (CompletionRoute.room_of)
 SERVED_CONTEXT_MIN = 49152
 # the rule of the no_call steps of a run with the CausalDiagnosis MCP as run.json records it
 NO_CALL_RULE = ("one for each ReAct step of a sub-agent or a step agent without a counted call, one for each planning round of "
@@ -89,7 +90,8 @@ def _supervisor_written_here(text):
 
 
 def with_mcp(servers):
-    """Whether a run on these servers lists the CausalDiagnosis MCP, and so runs with the limits of the CausalDiagnosis agent."""
+    """Whether a run on these servers lists the CausalDiagnosis MCP, and so runs with the limits of the CausalDiagnosis agent, the
+    reply limit aside."""
     return CAUSAL_SERVER in servers
 
 

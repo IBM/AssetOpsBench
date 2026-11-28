@@ -472,9 +472,10 @@ def run_on(servers, script, tmp_path):
 @pytest.mark.parametrize("servers", ROWS.values(), ids=ROWS.keys())
 def test_on_a_run_with_the_mcp_the_step_agents_have_no_step_limit_and_every_step_without_a_counted_call_is_charged(tmp_path, servers, monkeypatch):
     """One planning round, one step agent that calls sites, a counted call, and writes Finish, and the summary. With the MCP the
-    round and the step agent's Finish take a no_call step each, and the pass with the summary none, since it took steps; every
-    request asks for the room the served context leaves its prompt, and the step agent has no step limit of its own. Without it the
-    round alone is charged, every request carries 500 and the step agent keeps AgentHive's six steps."""
+    round and the step agent's Finish take a no_call step each, and the pass with the summary none, since it took steps; an action
+    of the step agent asks for the room the served context leaves its prompt and every other request carries 500, and the step
+    agent has no step limit of its own. Without it the round alone is charged, every request carries 500 and the step agent keeps
+    AgentHive's six steps."""
     built = []
     real = runner_module.ReactReflectAgent
     monkeypatch.setattr(runner_module, "ReactReflectAgent", lambda **keywords: built.append(keywords["max_steps"]) or real(**keywords))
@@ -484,5 +485,6 @@ def test_on_a_run_with_the_mcp_the_step_agents_have_no_step_limit_and_every_step
     assert result.error is None and result.end == "finish" and [r["tool"] for r in result.trajectory] == ["sites"]
     assert entries == ([1, 1] if mcp else [1])
     assert built == [sub_agent_registry.NO_STEP_CAP if mcp else runner_module.STEP_AGENT_STEPS]
-    bodies = ep.completions()
-    assert [b["max_tokens"] for b in bodies] == ([131072 - len(b["prompt"].split()) - 2 for b in bodies] if mcp else [500] * len(bodies))
+    bodies, actions = ep.completions(), [c["kind"] == "action" for c in runner.calls]
+    assert len(bodies) == len(actions) and any(actions) and not all(actions)
+    assert [b["max_tokens"] for b in bodies] == [131072 - len(b["prompt"].split()) - 2 if mcp and action else 500 for b, action in zip(bodies, actions)]

@@ -24,7 +24,8 @@ def request_settings(temperature=None, servers=()):
     """What a run folder records of the requests of a port, the same for both ports, since they share the route and the
     runtime: the block decoding, what the completion route sends, and the block transport, how its client and the tool
     sessions carry a request. temperature is None for the paper's value, or the temperature of a sampling run, and servers
-    are those of the run, whose max_tokens is the room of each request where they list the CausalDiagnosis MCP."""
+    are those of the run, whose max_tokens is the rule REPLY_ROOM, the room of an action and the paper's 500 of every other
+    call, where they list the CausalDiagnosis MCP."""
     paper = completion.PAPER_DECODING
     max_tokens = completion.REPLY_ROOM if sub_agent_registry.with_mcp(servers) else paper["max_tokens"]
     return {"decoding": {"route": "/v1/completions", "max_tokens": max_tokens, "min_tokens": paper["min_tokens"],

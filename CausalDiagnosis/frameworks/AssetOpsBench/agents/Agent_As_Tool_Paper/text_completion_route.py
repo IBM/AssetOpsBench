@@ -10,13 +10,14 @@ exact prompt and reply, the token counts, the finish reason, the stop list, the 
 call, read from the stop list ReActXen passes. count_tokens and context_length use SGLang's /v1/tokenize and /v1/models.
 A record also keeps the cached prompt tokens that the server reports, None when it reports no count, and enters the trace of the
 episode as it happens (CausalDiagnosis.utils.episode_trace).
-Every request carries the paper's max_tokens of 500, except on a run with the CausalDiagnosis MCP (reply_room), where every request
-carries the room the served context leaves its prompt, so that no reply is capped, as no reply of the CausalDiagnosis agent is
-(CausalDiagnosis.utils.model_reply_room). The route has no time limit and no count of retries of its own
-(CausalDiagnosis.utils.model_request_retry): each attempt gets the time left before the row's deadline. A prompt that, with the
-max_tokens of its request, does not fit the served context is refused by SGLang with 400 BadRequest; that refusal is not retried
-and ends the run with the end "context". On a run with the CausalDiagnosis MCP a prompt that leaves no room ends the run with that
-end before any request (room_of).
+Every request carries the paper's max_tokens of 500, except on a run with the CausalDiagnosis MCP (reply_room), where a call of the
+kinds of ROOM_KINDS, the action, carries the room the served context leaves its prompt, so that no tool call and no answer that
+leaves an agent is cut, as no reply of the CausalDiagnosis agent is (CausalDiagnosis.utils.model_reply_room); every other call
+keeps the paper's 500 there too, the request of a run without the CausalDiagnosis MCP. The route has no time limit and no count of
+retries of its own (CausalDiagnosis.utils.model_request_retry): each attempt gets the time left before the row's deadline. A prompt
+that, with the max_tokens of its request, does not fit the served context is refused by SGLang with 400 BadRequest; that refusal
+is not retried and ends the run with the end "context". On a run with the CausalDiagnosis MCP the prompt of an action that leaves
+no room ends the run with that end before any request (room_of).
 
 The vendored agents reach the route of the running episode through active_route(), since ReActXen binds watsonx_llm as
 the default argument of every agent class at import.
@@ -34,8 +35,14 @@ from CausalDiagnosis.utils.model_reply_room import ENGINE_MARGIN, ContextEnd, Re
 from CausalDiagnosis.utils import episode_trace
 
 PAPER_DECODING = {"temperature": 0.0, "max_tokens": 500, "min_tokens": 1, "no_stop_trim": True}
-# the max_tokens of a route with reply_room as run.json records it, a value computed for each request
-REPLY_ROOM = "the served context less the tokenize count of the prompt less 2"
+# the kinds of call (KINDS) whose request asks for the room on a run with the CausalDiagnosis MCP: the action, the tool call or the
+# answer that leaves the agent. Every other call keeps the max_tokens its caller passes, the paper's 500, as IBM's design sends it:
+# the prompts of the planner, the plan reviewer and the summarizer of Plan-Execute show no stop string of their request, so that
+# limit is what ends their replies
+ROOM_KINDS = ("action",)
+# the max_tokens of a route with reply_room as run.json records it, a value computed for each request of the kinds of ROOM_KINDS
+REPLY_ROOM = (f"the paper's {PAPER_DECODING['max_tokens']}, and on a call of the kind {' or '.join(ROOM_KINDS)} the served context "
+              "less the tokenize count of the prompt less 2")
 # the route retries as every model client of the benchmark does (CausalDiagnosis.utils.model_request_retry): no count of attempts, the registered wait of
 # watsonx's ModelInference(delay_time=2), and 429 beside the paper's 502 and 503
 RETRY_STATUS = STATUSES
@@ -71,8 +78,8 @@ class CompletionRoute:
     """One endpoint, one served model and the records of one run.
 
     temperature, when given, replaces the temperature of every call (a sampling run for training data), where the paper's
-    agents pass 0.0 on every call. reply_room, on a run with the CausalDiagnosis MCP, replaces the max_tokens of every call by
-    the room the served context leaves its prompt (room_of)."""
+    agents pass 0.0 on every call. reply_room, on a run with the CausalDiagnosis MCP, replaces the max_tokens of a call of the
+    kinds of ROOM_KINDS by the room the served context leaves its prompt (room_of)."""
 
     def __init__(self, base_url, api_key, model, temperature=None, client=None, deadline=None, reply_room=False):
         self.base_url, self.model, self.temperature = base_url.rstrip("/"), model, temperature
@@ -131,13 +138,14 @@ class CompletionRoute:
         self.check()
         stop = list(stop or [])
         temperature = self.temperature if self.temperature is not None else temperature
-        if self.reply_room:
+        kind = KINDS.get(tuple(stop), "other")
+        if self.reply_room and kind in ROOM_KINDS:
             max_tokens = self.room_of(prompt)
         body = {"model": self.model, "prompt": prompt, "temperature": temperature, "max_tokens": max_tokens,
                 "min_tokens": PAPER_DECODING["min_tokens"], "stop": stop, "no_stop_trim": PAPER_DECODING["no_stop_trim"]}
         if seed is not None:
             body["seed"] = seed
-        record = {"agent": self._agents[-1], "kind": KINDS.get(tuple(stop), "other"), "prompt": prompt, "stop": stop,
+        record = {"agent": self._agents[-1], "kind": kind, "prompt": prompt, "stop": stop,
                   "max_tokens": max_tokens, "temperature": temperature, "model": self.model, "started_at": time.time(), "cached_tokens": None}
         with episode_trace.recorded(episode_trace.MODEL_CALL, self.calls, record):
             started = time.perf_counter()
