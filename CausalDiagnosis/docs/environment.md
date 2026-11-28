@@ -598,16 +598,19 @@ blocks = build_blocks(cycles)
 config = EpisodeConfig()  # the default parameters, static episode
 env = HydraulicRigEnv(cycles, blocks, config)
 
-envelope = env.reset(0)                                   # the result is the asset profile
+profile = env.reset(0)["result"]                          # the result is the asset profile
 envelope, cost, done, info = env.step({"type": "read_sensors", "sensor_group": "tier1", "cycles": 2})
 served = envelope["result"]["served"]                     # one entry per cycle the rig ran, with its values
-guess = {"cooler": 100, "valve": 100, "pump": 1, "accumulator": 130}
+# an illustrative guess, the development example start (development_split.example_start), not the start that reset(0) draws
+guess = {"cooler": 100, "valve": 90, "pump": 1, "accumulator": 90}
 envelope, cost, done, info = env.step({"type": "submit_diagnosis", "diagnosis": guess, "evidence_ids": [f"obs/{s['n']}/{f}" for s in served for f in s["values"]]})
-envelope, cost, done, info = env.step({"type": "create_work_order", "component": "pump", "prediction_id": "", "evidence_ids": []})
-close_t = envelope["result"]["work_order"]["expected_close_t"]
-while env.time < close_t:                                 # no tool sets the time, so the agent waits until the order closes
-    envelope, cost, done, info = env.step({"type": "wait_for_notification", "timeout": close_t - env.time})
-envelope, cost, done, info = env.step({"type": "finish", "summary": "Replaced the pump."})
+replaced = [c for c in profile["components"] if guess[c] != profile["healthy"][c]]  # the parts the guess puts off their nominal level
+for component in replaced:                                # one work order per such part
+    envelope, cost, done, info = env.step({"type": "create_work_order", "component": component, "prediction_id": "", "evidence_ids": []})
+    close_t = envelope["result"]["work_order"]["expected_close_t"]
+    while env.time < close_t:                             # no tool sets the time, so the agent waits until the order closes
+        envelope, cost, done, info = env.step({"type": "wait_for_notification", "timeout": close_t - env.time})
+envelope, cost, done, info = env.step({"type": "finish", "summary": f"Replaced the {', '.join(replaced)}."})
 
 cost_oracle = oracle_cost(HydraulicRigEnv(cycles, blocks, config), 0)  # the oracle policy on the same seed, as the drivers play it
 verdict = verify(env.log, released_from_env(env), env.oracle(), cost_oracle)

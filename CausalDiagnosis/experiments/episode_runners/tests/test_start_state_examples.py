@@ -1,5 +1,6 @@
 """The worked examples of a start state in the texts of the tree name no combination of the test set of the rig: the help of
---start-state, the docstrings that show a start and the lines of the page of the cluster jobs that show the option."""
+--start-state, the docstrings that show a start, the lines of the page of the cluster jobs that show the option and every Markdown
+page that an upload ships."""
 import inspect
 import re
 from pathlib import Path
@@ -13,7 +14,8 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config imp
 from CausalDiagnosis.episode_viewer.walkthrough import formatting
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
-from CausalDiagnosis.utils.paths import CLUSTER_JOBS
+from CausalDiagnosis.experiments.run_verification.upload_manifest import shipped
+from CausalDiagnosis.utils.paths import CLUSTER_JOBS, ROOT
 
 if not Path(default_facts_path()).exists():
     pytest.skip("no data file in this clone, as ASSETS_WITHOUT_DATA=1 states", allow_module_level=True)
@@ -47,9 +49,12 @@ def rig():
 
 
 def _spellings(combination, components):
-    """The three ways that the texts of the tree write a combination: its levels joined by /, as a tuple, and by component."""
+    """The five ways that the texts of the tree write a combination: its levels joined by /, as a tuple, by component, and as the
+    entries of a JSON or Python dict by component, with double or single quotes."""
     levels = [str(level) for level in combination]
-    return ["/".join(levels), "(" + ", ".join(levels) + ")", ", ".join(f"{c} {level}" for c, level in zip(components, levels))]
+    return ["/".join(levels), "(" + ", ".join(levels) + ")", ", ".join(f"{c} {level}" for c, level in zip(components, levels)),
+            ", ".join(f'"{c}": {level}' for c, level in zip(components, levels)),
+            ", ".join(f"'{c}': {level}" for c, level in zip(components, levels))]
 
 
 def _named(text, starts, components):
@@ -69,3 +74,11 @@ def test_the_scan_finds_every_way_that_a_text_writes_a_combination_of_the_test_s
     starts, components = rig
     for spelling in _spellings(starts[0], components):
         assert _named(f"for example {spelling}.", starts, components) == [starts[0]], spelling
+
+
+def test_no_page_that_an_upload_ships_names_a_combination_of_the_test_set(rig):
+    starts, components = rig
+    pages = [name for name in shipped(ROOT) if name.endswith(".md")]
+    assert pages, "no Markdown page was read"
+    named = {name: found for name in pages if (found := _named((ROOT / name).read_text(encoding="utf-8"), starts, components))}
+    assert named == {}
