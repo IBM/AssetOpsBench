@@ -2,6 +2,7 @@
 read by every runner and every tool call of the episode, and never by a call outside one."""
 import asyncio
 import json
+import threading
 import time
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.agents.utils import mcp_sessions
+from CausalDiagnosis.agents.utils.tests.test_mcp_sessions import stand_in
 from CausalDiagnosis.utils import model_request_retry as retry
 
 
@@ -65,6 +67,41 @@ def test_the_runner_reads_the_deadline_in_its_own_threads():
         run_episodes.run_limited(runner)
     assert seen and 0 < seen[0] <= 60
     assert retry.current_deadline() is None  # nothing outside an episode reads a deadline
+
+
+ROW_DEADLINE_S = 1.0  # the wall limit of the row in the run below, whose server is still starting when it comes
+# The stand-in server sleeps this many deadlines before it serves. After the cut the client waits 2 s for a process that does not
+# leave when its stdin closes (mcp.client.stdio.PROCESS_TERMINATION_TIMEOUT), so the end of the run lies a few seconds past the
+# deadline and the sleep leaves that bound open to a machine many times slower.
+SLEEPS_PER_DEADLINE = 20
+
+
+def test_a_server_that_is_still_starting_at_the_deadline_is_cut_with_the_run_and_leaves_no_process_or_thread(tmp_path):
+    """run_limited plays the whole runner coroutine, the start of its servers included, as the task it cancels at the row's
+    deadline. The run below is still in open_sessions when the deadline comes: it ends there as a cut, long before the server
+    would have served, and the process that was still starting is ended by a signal of the teardown."""
+    sleep_s = SLEEPS_PER_DEADLINE * ROW_DEADLINE_S
+    launcher = stand_in(tmp_path, "slow", start_delay_s=sleep_s)
+
+    async def play():
+        async with mcp_sessions.open_sessions({"slow": launcher}):
+            return "the sessions opened"
+
+    # open_sessions imports the MCP client at the first open of a process, which takes seconds on a loaded machine. That import is no
+    # part of the start of a server, so it is done before the row's deadline is named and the test holds in any order.
+    import mcp.client.stdio  # noqa: F401
+
+    before = {t.ident for t in threading.enumerate()}
+    deadline = time.monotonic() + ROW_DEADLINE_S
+    with retry.episode_deadline(lambda: deadline):
+        result, error, seconds = run_episodes.run_limited(play)
+    assert result is None and error.startswith(run_episodes.WALL_LIMIT), (result, error)
+    assert seconds < sleep_s, seconds
+    # the record of the block, not the pid file of the stand-in, which a cut under load can come before: every process the block
+    # started has ended with it, and a server that had not begun to serve ends by the signal that the client sends
+    code = int((tmp_path / "hidden" / "slow.0.returncode").read_text(encoding="utf-8").split()[0])
+    assert code < 0, code
+    assert not [t for t in threading.enumerate() if t.ident not in before and t.is_alive() and t.name.startswith("asyncio_")]
 
 
 class _SlowSession:

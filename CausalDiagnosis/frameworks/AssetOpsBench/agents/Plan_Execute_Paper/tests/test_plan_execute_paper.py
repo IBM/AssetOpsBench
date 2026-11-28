@@ -361,18 +361,44 @@ class Silent:
     def base_url(self):
         return f"http://127.0.0.1:{self.socket.getsockname()[1]}/v1"
 
+    def reached(self):
+        """Whether a client has connected since the endpoint opened: the kernel holds each connection in the backlog until it is accepted."""
+        self.socket.setblocking(False)
+        try:
+            connection, _address = self.socket.accept()
+        except BlockingIOError:
+            return False
+        connection.close()
+        return True
+
     def close(self):
         self.socket.close()
 
 
-def test_a_run_whose_model_never_answers_returns_at_the_rows_deadline_and_leaves_no_thread(tmp_path):
+def test_a_run_whose_model_never_answers_returns_at_the_rows_deadline_and_leaves_no_thread(tmp_path, monkeypatch, request,
+                                                                                           record_testsuite_property):
     """No client of the port has a time limit of its own: on a service that never answers the run ends at the row's deadline
-    (CausalDiagnosis.utils.model_request_retry), its client closes and no thread of the run is left running a call."""
+    (CausalDiagnosis.utils.model_request_retry), its client closes and no thread of the run is left running a call. The time is
+    counted from the moment the sessions are open, since nothing here bounds the start of the servers (run_limited does on the
+    path that ships, see test_episode_deadline.py). A start of the servers that outlasts the deadline ends the run before its first
+    request, so whether the endpoint was reached is recorded in the junit file as the suite property named after this test
+    (test name, a dot, silent_endpoint_reached) and not asserted."""
+    import contextlib
     import threading
     import time
 
     from CausalDiagnosis.utils import model_request_retry as retry
 
+    opened = []
+    original = runner_module.open_sessions
+
+    @contextlib.asynccontextmanager
+    async def noting_the_moment(server_paths):
+        async with original(server_paths) as sessions:
+            opened.append(time.monotonic())  # every server of the run is started and listed
+            yield sessions
+
+    monkeypatch.setattr(runner_module, "open_sessions", noting_the_moment)  # the name that runner.run looks up
     launchers = stub_servers.write_launchers(tmp_path / "servers", ("iot", "task"))
     silent = Silent()
     try:
@@ -380,13 +406,14 @@ def test_a_run_whose_model_never_answers_returns_at_the_rows_deadline_and_leaves
         deadline = time.monotonic() + 3.0
         runner = PlanExecutePaperRunner(launchers, base_url=silent.base_url, api_key="local", model="granite-stand-in",  # pragma: allowlist secret
                                         example_start=EXAMPLE_START)
-        started = time.monotonic()
         with retry.episode_deadline(lambda: deadline):
             result = asyncio.run(runner.run("What IoT sites are available?"))
         ended = time.monotonic()
+        reached = silent.reached()
     finally:
         silent.close()
-    assert result.end == "error" and ended >= deadline and ended - started < 3.0 + 2.0
+    record_testsuite_property(f"{request.node.name}.silent_endpoint_reached", reached)
+    assert result.end == "error" and ended >= deadline and ended - opened[0] < 3.0 + 2.0
     assert runner.route._client.is_closed
     assert not [t for t in threading.enumerate() if t.ident not in before and t.is_alive() and t.name.startswith("asyncio_")]
 
