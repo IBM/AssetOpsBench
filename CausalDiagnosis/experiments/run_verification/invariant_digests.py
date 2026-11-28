@@ -53,14 +53,16 @@ START_SEEDS = tuple(range(200))
 SCRIPTED_SEEDS = 2
 SCRIPTED_FILES = ("hidden/log.json", "released.json", "predictions.json", "episode.json")
 DIGESTS_FILE = Path(__file__).resolve().parent / "invariant_digests.json"  # the digest file of this checkout, which holds the labels of record
-# the clocks of the calls, on the wall, the monotonic and the thread clock, with the clock of the thinking time that they feed,
+# the clocks of the calls, on the wall, the monotonic and the thread clock, with the clock of the thinking time that they feed and
+# the spans of the calls outside the environment that it reads,
 # the fields that the driver writes outside any call (run_episodes.DRIVER_STATE_FIELDS), the end of the episode and the flush of the
 # model server's cache with its times, and the checkout's path
 VOLATILE_KEYS = {"episode.json": ("last_call_wall_time", "episode_started_at", "called_at", "think_seconds_monotonic", "last_call_monotonic_time",
                                   "think_seconds_wall", "handover_wall", "handover_mono", "charged_until_mono", "transcript_cursor",
                                   "failures_cursor", "credited_segments", "started_servers", "open_service", "refused_processes",
                                   "credited_seconds", "uncredited_seconds", "failed_model_seconds", "failed_model_attempts", "facts_path",
-                                  "episode_ended_at", "cache_flush")}
+                                  "episode_ended_at", "cache_flush", "outside_cursor", "outside_spans", "model_requests",
+                                  "outside_seconds")}
 PLAN_LENGTH = None  # the agent's default, no count of steps per plan
 
 

@@ -251,7 +251,7 @@ def build_server(state_path, asset_id=None, record=True, config=None):
     def wait_for_notification(timeout: INTEGER = None) -> str:
         return call("wait_for_notification", {"timeout": timeout})
 
-    get_current_time.__doc__ = time_tools.GET_CURRENT_TIME
+    get_current_time.__doc__ = time_tools.get_current_time_description(config)
     wait_for_notification.__doc__ = time_tools.wait_for_notification_description(profile.text["short_noun"])
 
     def summarize_changes_since(cycle: INTEGER = None) -> str:

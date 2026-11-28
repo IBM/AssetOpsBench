@@ -74,17 +74,18 @@ async def feed_no_call(folder, store):
         episode.call(state_path, NO_CALL_ACTION, {}, {"type": NO_CALL_ACTION})
 
 
-async def _feed_lines(lines, folder, meta, left_out, store, label, ledger=None):
+async def _feed_lines(lines, folder, meta, left_out, store, label, ledger=None, outside=None):
     """Feed every line after the start, one server object per recorded server and process id, and return the problems of the
     evidence versions. Every version of the released evidence that the replay produced is kept, so a call of a server that only
     reads the evidence, whose line names the version it read by hash, is served that version and the current one is put back.
     With the bytes of the recorded failure ledger, each stepped call is preceded by the ledger up to the offset its line names,
-    so its clock reads the failed attempts the recorded call read, a late record and one after the last call included. A counted
+    so its clock reads the failed attempts the recorded call read, a late record and one after the last call included, and with
+    the bytes of the recorded ledger of outside calls the same up to the offset its line names (outside_read). A counted
     call cancelled while it was served, as the cut at the wall limit cancels an open call, left its entry and an exit line and no
     call line, and saved nothing; no server writes those lines again, so the replay writes them back in their places, the entry as
     recorded, as it does for the ready lines, and the exit as a cancelled call writes it, so that a changed exit line is named."""
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import NO_CALL_ACTION
-    from CausalDiagnosis.utils import model_failures
+    from CausalDiagnosis.utils import model_failures, outside_calls
     from CausalDiagnosis.mcp_servers.utils import transcript
     from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 
@@ -120,6 +121,8 @@ async def _feed_lines(lines, folder, meta, left_out, store, label, ledger=None):
             continue
         if ledger is not None and "failures_read" in line:
             (Path(folder) / model_failures.NAME).write_bytes(ledger[:line["failures_read"]])
+        if outside is not None and "outside_read" in line:
+            (Path(folder) / outside_calls.NAME).write_bytes(outside[:line["outside_read"]])
         key = (line.get("server"), line.get("pid"))
         no_call = line.get("tool") == NO_CALL_ACTION
         if key not in apps and not no_call:
@@ -259,7 +262,7 @@ def replay_episode(ep_dir, meta, scratch, store, world, listing=False):
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import SURFACES, tool_surface
-    from CausalDiagnosis.utils import model_failures
+    from CausalDiagnosis.utils import model_failures, outside_calls
     from CausalDiagnosis.mcp_servers.utils import transcript
     from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 
@@ -300,10 +303,12 @@ def replay_episode(ep_dir, meta, scratch, store, world, listing=False):
         # a transcript that names no ledger offset (played before the offset was recorded) gets the whole ledger at once
         (folder / model_failures.NAME).write_bytes(ledger)
         ledger = None
+    outside_file = ep_dir / outside_calls.NAME
+    outside = outside_file.read_bytes() if outside_file.is_file() else None
     try:
         if episode_store:
             episode_store.create()
-        out["problems"] += asyncio.run(_feed_lines(recorded[1:], folder, meta, left_out, store, label, ledger))
+        out["problems"] += asyncio.run(_feed_lines(recorded[1:], folder, meta, left_out, store, label, ledger, outside))
         # the fields the driver wrote outside any call have no line to replay, so the replay takes them as the driver wrote them
         driven = {key: state[key] for key in run_episodes.DRIVER_STATE_FIELDS if key in state}
         if driven:

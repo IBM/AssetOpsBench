@@ -170,8 +170,11 @@ def test_the_launcher_casts_the_left_out_block_and_the_server_fits_without_it(mo
 
 def test_the_instructions_do_not_say_that_a_call_takes_no_time():
     """A call of this server moves no clock of its own. Where the clock of an episode counts the seconds between two calls of
-    the action servers, the seconds of a call to this server lie between two such calls and are counted with them, so the
-    instructions do not say that a call takes no time."""
+    the action servers, it leaves out the seconds in which the agent waits for a call to this server, and the instructions say
+    so in every clock mode, since the sentence names the mode it speaks of; they do not say that a call takes no time, nor that
+    its seconds are counted with the calls of the action servers."""
     text = build_server(None).instructions
     assert "no simulated time" not in text and "takes no time" not in text
-    assert "move no clock themselves" in text and "the seconds of a call to these tools are counted with them" in text
+    assert "move no clock themselves" in text and "the seconds of a call to these tools are counted with them" not in text
+    assert ("Where the clock of the episode counts the seconds between two calls of the action servers, it leaves out the seconds "
+            "in which the agent waits for a call to these tools.") in text

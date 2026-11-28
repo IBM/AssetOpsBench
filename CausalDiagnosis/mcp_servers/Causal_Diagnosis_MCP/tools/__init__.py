@@ -11,8 +11,8 @@ every answer to the transcript of the episode (servers/transcript.py). Every thr
 price, a duration, a downtime rate, the declared error level, the declared confirmation mass or the declared
 confirmation ratio, and the assumptions of the result say how. The wall time of
 every ranking goes to the server's log on stderr, where the job's log keeps it. Where the clock of an episode counts the
-seconds between two calls of the action servers, the seconds of a call to this server lie between two such calls and are
-counted with them.
+seconds between two calls of the action servers, it leaves out the seconds in which the agent waits for a call to this server
+with no model request of its own open (CausalDiagnosis.utils.outside_calls).
 """
 
 from . import tool_texts

@@ -28,8 +28,8 @@ def part_hidden(ep):
     mode = ep.config["clock_mode"]
     if mode == "generation_time":
         seconds = sum(ep.state.get("think_seconds") or [])
-        charge = (f", one cycle for every {formatting.num(ep.config['think_seconds_per_cycle'])} seconds of the {formatting.num(seconds)} seconds between the "
-                  f"calls, which add up from call to call, with {formatting.num(ep.state.get('think_seconds_carried'))} seconds carried past the last call.")
+        charge = (f", one cycle for every {formatting.num(ep.config['think_seconds_per_cycle'])} seconds of the {formatting.num(seconds)} seconds charged "
+                  f"between the calls, which add up from call to call, with {formatting.num(ep.state.get('think_seconds_carried'))} seconds carried past the last call.")
     elif mode == TOKEN_MODE:
         tokens = sum(ep.state.get("think_tokens") or [])
         seconds = sum(ep.state.get("think_seconds") or [])

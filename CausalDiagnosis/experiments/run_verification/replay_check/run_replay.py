@@ -29,14 +29,16 @@ def score_problems(run_dir, ep_dir, row, label):
 def replay_run(run_dir, scratch_root=None, root=ROOT):
     """The replay of every episode folder of a run: {"state", "episodes", "lines", "passed", "problems", "scoring_problems",
     "table_problems", "answers_equal", "advisory", "changed", "agent_files_equal", "loaded_changed", "listings_equal", "data_equal",
-    "data_differences", "config_equal", "store", "platform", "transcripts"}. The state is replayed, no transcript for a run made
+    "data_differences", "config_equal", "store", "platform", "transcripts", "warnings"}. The state is replayed, no transcript for a run made
     before the transcript existed, static for a run whose episodes call no server, or not a run of the rig for a reproduction run of
     AssetOpsBench, which its own scorer judges. The advisory reasons say why a replay that passed counts nowhere: another store kind
     or another platform than the run's, or a run without the data record. data_differences names every entry of the data record
     whose hash differs from the run's. scoring_problems (the files that the verifier writes from what it reads and the score cells)
     and table_problems (the generated tables among those entries, every entry but RECORDED_DATA) lie among the problems, and
     answers_equal holds when the episodes replayed and no other problem stands: every answer, every file the episode wrote while it
-    played, the inputs of the verifier, the listings, the configuration, the recordings and the scenario records equal the run's."""
+    played, the inputs of the verifier, the listings, the configuration, the recordings and the scenario records equal the run's.
+    The checks of the ledger of outside calls of every episode (run_record_checks.outside_call_checks) add their refusals to the
+    problems and the rest to warnings, which leave the replay passed."""
     from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
     from CausalDiagnosis.mcp_servers.utils import transcript
 
@@ -45,7 +47,8 @@ def replay_run(run_dir, scratch_root=None, root=ROOT):
     result = {"run": run_dir.name, "state": "replayed", "episodes": 0, "lines": 0, "passed": False, "problems": [], "scoring_problems": [],
               "table_problems": [], "answers_equal": False, "advisory": [],
               "changed": {}, "agent_files_equal": None, "loaded_changed": {}, "listings_equal": None, "data_equal": None,
-              "data_differences": [], "config_equal": None, "store": {"run": run_record_checks.store_kind(meta), "replay": None}, "platform": None, "transcripts": {}}
+              "data_differences": [], "config_equal": None, "store": {"run": run_record_checks.store_kind(meta), "replay": None}, "platform": None, "transcripts": {},
+              "warnings": []}
     if ledger.run_kind(meta) is not None:
         return {**result, "state": "not a run of the rig"}
     if meta.get("mode") == STATIC_MODE:
@@ -79,6 +82,9 @@ def replay_run(run_dir, scratch_root=None, root=ROOT):
                 cells = score_problems(run_dir, ep_dir, replayed["row"], f"{run_dir.name}/{ep_dir.name}")
                 result["problems"] += cells
                 result["scoring_problems"] += cells
+            refused, named = run_record_checks.outside_call_checks(ep_dir, meta, f"{run_dir.name}/{ep_dir.name}")
+            result["problems"] += refused
+            result["warnings"] += named
             result["lines"] += replayed["lines"]
             result["episodes"] += 1
             result["transcripts"][ep_dir.name] = transcript.file_sha256(ep_dir / transcript.NAME)

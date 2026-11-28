@@ -141,46 +141,46 @@ Layer 0, the rows of the agents table. Exact match is the share of the episodes 
 
 #### Thinking time charged and where its seconds went (`tab:thinking`)
 
-Every row played in the mode that charges the wall seconds between tool calls as thinking time, one line per agent and setting: the cycles charged per episode, the seconds charged behind them, and of these the seconds of the model's generation, the sleep of the machine or a step of the wall clock, measured as the wall gap minus the monotonic gap, which cannot see a stopped process since both clocks run while a process is stopped, and the rest, serving, tools and the harness, each a mean over the episodes. A dagger marks a line of a trained variant whose fold trained no adapter and reads the runs of no training there. The setting of a line with the CausalDiagnosis MCP is its training variant on the preset of training, and a line of the last group plays an arm of the layer that charges thinking time.
+Every row played in the mode that charges the wall seconds between tool calls as thinking time, one line per agent and setting: the cycles charged per episode, the seconds charged behind them, and of these the seconds of the model's generation, the sleep of the machine or a step of the wall clock, measured as the wall gap minus the monotonic gap, which cannot see a stopped process since both clocks run while a process is stopped, and the rest, serving, the harness and the part of a service of the environment beyond its credit, and beside them the seconds that the clock left out for the waits inside calls to tools outside the environment, each a mean over the episodes. A dagger marks a line of a trained variant whose fold trained no adapter and reads the runs of no training there. The setting of a line with the CausalDiagnosis MCP is its training variant on the preset of training, and a line of the last group plays an arm of the layer that charges thinking time.
 
-| Agent | Setting | Cycles charged | Seconds charged | Generation (s) | Wall minus monotonic (s) | Rest (s) |
-|---|---|---|---|---|---|---|
-| Plan-and-Execute + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run |
-| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run |
-| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run |
-| Plan-and-Execute | the thinking time at twice its price | no run | no run | no run | no run | no run |
-| Plan-and-Execute | the thinking time at half its price | no run | no run | no run | no run | no run |
-| Agents-as-Tools | the thinking time at twice its price | no run | no run | no run | no run | no run |
-| Agents-as-Tools | the thinking time at half its price | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent | the thinking time at twice its price | no run | no run | no run | no run | no run |
-| CausalDiagnosis agent | the thinking time at half its price | no run | no run | no run | no run | no run |
+| Agent | Setting | Cycles charged | Seconds charged | Generation (s) | Wall minus monotonic (s) | Rest (s) | Outside calls (s) |
+|---|---|---|---|---|---|---|---|
+| Plan-and-Execute + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | + real-time clock | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | + advanced real-time clock | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | + repair rules | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | + deterioration and failure | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | no training | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | GEPA | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | GEPA on the score alone | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning + GEPA | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent + CausalDiagnosis MCP | fine-tuning on unfiltered trajectories | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute | the thinking time at twice its price | no run | no run | no run | no run | no run | no run |
+| Plan-and-Execute | the thinking time at half its price | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools | the thinking time at twice its price | no run | no run | no run | no run | no run | no run |
+| Agents-as-Tools | the thinking time at half its price | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent | the thinking time at twice its price | no run | no run | no run | no run | no run | no run |
+| CausalDiagnosis agent | the thinking time at half its price | no run | no run | no run | no run | no run | no run |
 
 #### What each big layer changes (`tab:layers`)
 

@@ -6,10 +6,10 @@ refused ones included because they count toward the step cap, and the thinking t
 and in the seconds they came from, with the seconds carried to the next call, and beside those seconds the wall and the
 monotonic seconds between the entries of the same two calls and the wall time of each call, which no replay reads. The
 thinking time is the chess clock of servers/thinking_clock.py: the state keeps the handover, the cursor, the credited
-segments that still matter and the service of the last counted call, and every counted call reads the transcript lines and
-the failed model attempts that arrived since the call before it. Each call rebuilds the environment by
-reset(seed) and replay, which is exact because every draw comes from the generator seeded at reset and the thinking cycles
-are stored, applies the new action, and saves the file before it answers. Beside
+segments that still matter and the service of the last counted call, and every counted call reads the transcript lines, the
+failed model attempts and the lines of the ledger of outside calls that arrived since the call before it. Each call rebuilds
+the environment by reset(seed) and replay, which is exact because every draw comes from the generator seeded at reset and the
+thinking cycles are stored, applies the new action, and saves the file before it answers. Beside
 the state file the server keeps the released evidence, everything the agent has been told and nothing else, for tools
 that reason over the episode without touching the environment, such as the diagnostics server.
 """
@@ -28,10 +28,10 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import Hydraul
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_2_real_time import TOKEN_MODE
 # the rules of the real-time clock, which both surfaces call
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.token_clock import token_seconds
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.wall_clock import monotonic_gap, think_cycles
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.wall_clock import charges_wall_seconds, monotonic_gap, think_cycles
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import RELEASED_FORMAT
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
-from CausalDiagnosis.utils import model_failures
+from CausalDiagnosis.utils import model_failures, outside_calls
 from CausalDiagnosis.mcp_servers.utils import ready_line as ready
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock import thinking_clock
 from CausalDiagnosis.mcp_servers.utils import transcript
@@ -180,7 +180,9 @@ def start(state_path, seed, config, facts_path, env_class=HydraulicRigEnv, compo
     thinking time counts from the handover (hand_over), never from here, so the driver's work between the two is not
     charged. env_class and compose let another engine and its own briefing, those of the AssetOpsBench rows, use the same
     state file and released evidence. The start line of the transcript records both clock readings of the start, from which
-    the first call measures its wall and monotonic gaps, so that a replay starts the episode under the same readings."""
+    the first call measures its wall and monotonic gaps, so that a replay starts the episode under the same readings. A ledger
+    of outside calls that an earlier episode of the folder left is removed, so that none of its spans reaches this clock."""
+    outside_calls.clear(Path(state_path).parent)
     state = new_state(seed, config, facts_path, WALL_CLOCK(), MONOTONIC_CLOCK())
     save_state(state_path, state)
     write_released(state_path, replay(state, env_class=env_class), compose=compose)
@@ -279,8 +281,49 @@ def catch_up(state, folder):
         segments.append((begin, following))
         state["failed_model_seconds"] += max(0.0, following - begin)
         state["failed_model_attempts"] += 1
+    read_outside_calls(state, folder)
     u = state["charged_until_mono"]
     state["credited_segments"] = thinking_clock.after(segments, u) if u is not None else [list(s) for s in thinking_clock.merged(segments)]
+    if u is not None and "outside_spans" in state:
+        for kept in (state["outside_spans"], state["model_requests"]):
+            for key in [key for key, (_open, close) in kept.items() if close is not None and close <= u]:
+                del kept[key]
+
+
+def read_outside_calls(state, folder):
+    """The lines of the ledger of outside calls (CausalDiagnosis.utils.outside_calls) since the last read, in the generation_time
+    mode alone: the spans of the calls and the openings of outside servers and the model requests of the agent, each kept as it
+    was recorded, [open, close] with None while it is open, so that every counted call forms O minus M from what is on record at
+    its entry (outside_segments) and a reading later than the entry stays out of that call. No derived segment is kept, so a
+    request that a later read closes still leaves the instants of a span that it overlaps. A line opened before the handover
+    belongs to an earlier play of the folder and is not taken, nor is the close of a span that was not taken. The keys come in
+    with the first read of a ledger, so the state of an episode without one keeps its keys."""
+    if not (Path(folder) / outside_calls.NAME).is_file() or not charges_wall_seconds(EpisodeConfig.from_json(state["config"])):
+        return
+    for key, empty in (("outside_cursor", 0), ("outside_spans", {}), ("model_requests", {}), ("outside_seconds", 0.0)):
+        state.setdefault(key, empty)
+    lines, state["outside_cursor"] = outside_calls.lines_since(folder, state["outside_cursor"])
+    handover = state.get("handover_mono")
+    for line in lines:
+        kept = state["model_requests"] if line["kind"] == outside_calls.REQUEST else state["outside_spans"]
+        key = str(line["id"])
+        if "open" in line:
+            if handover is not None and line["open"] >= handover:
+                kept[key] = [line["open"], None]
+        elif key in kept:
+            kept[key][1] = line["close"]
+
+
+def outside_segments(state, e):
+    """O minus M at a counted call entering at e: the instants inside the spans of outside calls and openings on record at
+    which no model request on record is open, a span or a request still open taken up to e. Nothing for a state without the
+    ledger."""
+    if "outside_spans" not in state:
+        return []
+
+    def up_to_e(kept):
+        return [(start, e if end is None else end) for start, end in kept.values()]
+    return thinking_clock.minus(up_to_e(state["outside_spans"]), up_to_e(state["model_requests"]))
 
 
 def accrued_thinking(state_path, now_mono=None):
@@ -297,7 +340,7 @@ def accrued_thinking(state_path, now_mono=None):
         seconds = token_seconds(config, generated_total(config, folder) - state.get("generated_tokens_read", 0))
     else:
         now_mono = MONOTONIC_CLOCK() if now_mono is None else now_mono
-        seconds = thinking_clock.charge(state["charged_until_mono"], now_mono, state["credited_segments"])
+        seconds = thinking_clock.charge(state["charged_until_mono"], now_mono, state["credited_segments"] + outside_segments(state, now_mono))
     cycles, _seconds, _carried = think_cycles(config, state["think_seconds_carried"], seconds)
     return seconds, cycles
 
@@ -359,10 +402,13 @@ def step(state, env, action, entered, folder, generated=None):
     if env.config.clock_mode == TOKEN_MODE:
         spent = token_clock.seconds_since_last_call(state, env.config, generated)
     else:
-        spent = thinking_clock.charge(state["charged_until_mono"], entered["mono"], state["credited_segments"])
+        u, e = state["charged_until_mono"], entered["mono"]
+        spent = thinking_clock.charge(u, e, state["credited_segments"] + outside_segments(state, e))
+        if "outside_seconds" in state:  # what O minus M took off this charge beyond the other credits
+            state["outside_seconds"] += thinking_clock.charge(u, e, state["credited_segments"]) - spent
         # the cursor passes the entry with the charge, so a call whose line is never written is not charged again by the next
         # call; its service line, when it comes, advances from max(u, e) as from u
-        state["charged_until_mono"] = max(state["charged_until_mono"], entered["mono"])
+        state["charged_until_mono"] = max(u, e)
     cycles, seconds, carried = think_cycles(env.config, state["think_seconds_carried"], spent)
     state["called_at"].append(entered["wall"])
     state["think_seconds_monotonic"].append(monotonic_gap(env.config, state.get("last_call_monotonic_time"), entered["mono"]))
@@ -388,9 +434,10 @@ def generated_total(config, folder):
 
 
 def ledger_fields(state):
-    """The field of the transcript line of a stepped call that names the byte offset of the failure ledger its clock read, so
-    that a replay feeds the ledger up to that offset before the call and reads the same failed attempts at the same call."""
-    return {"failures_read": state["failures_cursor"]}
+    """The fields of the transcript line of a stepped call that name the byte offsets of the failure ledger and, once its clock
+    has read one, of the ledger of outside calls, so that a replay feeds each ledger up to its offset before the call and reads
+    the same records at the same call."""
+    return {"failures_read": state["failures_cursor"], **({"outside_read": state["outside_cursor"]} if "outside_cursor" in state else {})}
 
 
 def generated_fields(generated):

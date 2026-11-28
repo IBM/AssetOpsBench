@@ -5,7 +5,7 @@ import shutil
 import time
 from pathlib import Path
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import BOOKKEEPING_COLUMNS, COLUMNS, HIDDEN, RELEASED_FILE, SCORE_COLUMNS, STATE_FILE
-from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import RIG_SERVER, contract_tools, surface_of, tool_surface
+from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import RIG_SERVER, contract_tools, outside_servers, surface_of, tool_surface
 from CausalDiagnosis.experiments.episode_runners.episode_launchers import DEFAULT_RANKING_MODEL, write_launchers
 from CausalDiagnosis.utils.csv_rows import flat
 from CausalDiagnosis.utils.json_files import read_json, write_json
@@ -25,6 +25,7 @@ from CausalDiagnosis.utils.atomic_writes_and_locks import locked
 from CausalDiagnosis.utils.public_rules.visits import is_no_call
 from CausalDiagnosis.agents.utils import idle_hook as idle
 from CausalDiagnosis.utils import model_request_retry as retry
+from CausalDiagnosis.utils import outside_calls
 from CausalDiagnosis.utils import episode_trace
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode
 from CausalDiagnosis.utils import frameworks
@@ -172,7 +173,10 @@ class EpisodeRunner:
             write_server_baseline(ep_dir, launchers, self.server_threads)
             episode.hand_over(ep_dir / STATE_FILE)  # H, the origin of the thinking clock and of the wall limit, under the state lock
             wall = WallLimit(ep_dir / STATE_FILE)
-            with token_clock.episode(ep_dir), retry.episode_deadline(wall.deadline), idle.bound(self.no_call_entry(ep_dir)), episode_trace.bound(ep_dir):
+            # the servers whose calls the clock leaves out where it charges wall seconds (CausalDiagnosis.utils.outside_calls)
+            outside = outside_servers(self.servers) if charges_wall_seconds(episode_config) else ()
+            with token_clock.episode(ep_dir), outside_calls.episode(ep_dir, outside), retry.episode_deadline(wall.deadline), \
+                    idle.bound(self.no_call_entry(ep_dir)), episode_trace.bound(ep_dir):
                 result, error, extra, calls, tools = self.run_agent(launchers, with_task_block(question, self.task_block), name, ep_dir, seed,
                                                                     episode_config)
             ended = time.time()

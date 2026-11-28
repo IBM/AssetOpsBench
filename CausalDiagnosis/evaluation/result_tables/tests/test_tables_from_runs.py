@@ -104,8 +104,20 @@ def test_thinking_splits_the_charged_seconds_into_generation_clock_step_and_rest
     assert [(r["agent"], r["config"], r["clock_mode"]) for r in rows] == [("plan_execute_m", "real_time", "generation_time")]
     row = rows[0]
     assert (row["n"], row["unsplit"], row["seconds_charged_n"]) == ("2", "1", "1")
-    assert [float(row[m]) for m in aggregate.THINKING_SPLIT] == [25.0, 18.0, 15.0, 7.0]
+    assert [float(row[m]) for m in aggregate.THINKING_SPLIT] == [25.0, 18.0, 15.0, 7.0, 0.0]  # no ledger of outside calls
     assert aggregate.merged_spans([(3, 4), (1, 2), (1.5, 3)]) == [[1, 4]]
+
+
+def test_thinking_reads_the_seconds_left_out_for_outside_calls_from_the_state_file(tmp_path):
+    """The seconds that the clock left out for the waits inside calls to tools outside the environment are the outside_seconds
+    of the state file, no part of the seconds charged, and zero for an episode whose clock read no such ledger."""
+    ep = tmp_path / "ep"
+    ep.mkdir()
+    _timed(ep, 0.0, [5.0], [5.0], [5.0], [(1.0, 2.0)])
+    state = json.loads((ep / "episode.json").read_text())
+    (ep / "episode.json").write_text(json.dumps({**state, "outside_seconds": 3.25}), encoding="utf-8")
+    split = aggregate.thinking_split({"episode_dir": ep, "clock_mode": "generation_time"})
+    assert (split["seconds_charged"], split["outside_seconds"], split["rest_seconds"]) == (5.0, 3.25, 4.0)
 
 
 def test_thinking_leaves_generation_and_rest_empty_when_a_model_call_lacks_its_span(tmp_path):
@@ -115,7 +127,8 @@ def test_thinking_leaves_generation_and_rest_empty_when_a_model_call_lacks_its_s
     calls = json.loads((ep / "llm_calls.json").read_text())
     (ep / "llm_calls.json").write_text(json.dumps(calls + [{"prompt": "older"}]), encoding="utf-8")
     split = aggregate.thinking_split({"episode_dir": ep, "clock_mode": "generation_time"})
-    assert split == {"seconds_charged": 5.0, "generation_seconds": None, "wall_minus_monotonic_seconds": 0.0, "rest_seconds": None}
+    assert split == {"seconds_charged": 5.0, "generation_seconds": None, "wall_minus_monotonic_seconds": 0.0, "rest_seconds": None,
+                     "outside_seconds": 0.0}
     assert set(aggregate.thinking_split({"episode_dir": ep, "clock_mode": "declared"}).values()) == {None}
 
 

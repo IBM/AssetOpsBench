@@ -30,7 +30,7 @@ DETERIORATION_EVENTS = ("scheduled_drop", "hazard_drop")  # the deterioration tr
 def thinking_cycles(episode, log=None):
     """The cycles the episode charged for thinking: the sum of think_cycles over the entries of hidden/log.json. The
     environment writes the field on every accepted action and every refusal (env._entry and env._log_refusal) with the
-    value the action server measured from the wall time between calls, nonzero in the generation_time mode only, and the
+    value the action server measured from the wall time between calls less its credits, nonzero in the generation_time mode only, and the
     system events carry no field and count zero. None without a hidden log (a published run keeps none). The derived
     fields take the log read once by add_derived_fields, or read it themselves."""
     log = episode_files._hidden_log(episode) if log is None else log
@@ -39,8 +39,9 @@ def thinking_cycles(episode, log=None):
     return sum(int(e.get("think_cycles") or 0) for e in log)
 
 
-# the seconds charged for thinking and their split, the columns of THINKING beside the cycles charged
-THINKING_SPLIT = ("seconds_charged", "generation_seconds", "wall_minus_monotonic_seconds", "rest_seconds")
+# the seconds charged for thinking and their split, the columns of THINKING beside the cycles charged, and the seconds that the
+# clock left out for the waits inside calls to tools outside the environment
+THINKING_SPLIT = ("seconds_charged", "generation_seconds", "wall_minus_monotonic_seconds", "rest_seconds", "outside_seconds")
 GENERATION_TIME = "generation_time"
 
 
@@ -62,7 +63,10 @@ def thinking_split(episode):
     the span from the handover to its last call, less the failed model attempts with their waits (failed_model_seconds of the
     state file), which a call's span holds and the clock credits, and never below zero; wall_minus_monotonic_seconds, the wall gap between the entries of two calls
     minus their monotonic gap summed over the calls, which the monotonic clock leaves out when the machine sleeps or the wall
-    clock is set and which the charge therefore never holds; and rest_seconds, what remains, serving, tools and the harness.
+    clock is set and which the charge therefore never holds; and rest_seconds, what remains, serving, the harness and the part of a
+    service of the environment beyond its credit. Beside them outside_seconds, the seconds that the clock left out for the waits
+    inside calls to tools outside the environment in which no model request of the agent was open (outside_seconds of the state
+    file, zero for an episode whose clock read no ledger of outside calls), which the charge does not hold.
     A model call across a sleep counts its wall seconds as generation, so the rest of such an episode can fall below zero,
     which the table shows as it is. Every field is None outside the generation_time mode and for an episode whose files lack
     a field it needs (one played before the chess clock); generation_seconds and rest_seconds are None when a model call
@@ -77,6 +81,7 @@ def thinking_split(episode):
             or None in monotonic or None in wall:
         return split
     split["seconds_charged"] = _r(sum(float(c) for c in charged))
+    split["outside_seconds"] = _r(float(state.get("outside_seconds", 0.0)))
     split["wall_minus_monotonic_seconds"] = _r(sum(max(0.0, float(w) - float(m)) for w, m in zip(wall, monotonic)))
     calls = read_json(Path(folder) / "llm_calls.json", []) or []
     spans = [(c.get("started_at"), c.get("ended_at")) for c in calls]

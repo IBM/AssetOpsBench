@@ -23,6 +23,8 @@ import threading
 import time
 from contextlib import contextmanager
 
+from CausalDiagnosis.utils import outside_calls
+
 # The two constants of the policy, each stated with its source; registered_analysis.json states both under "model_request", and a
 # test fails when a registered value and its constant differ. No reader of the registered file sits in this layer.
 # the wait between attempts: watsonx's ModelInference(delay_time=2) of the paper's agents (AssetOpsBench)
@@ -128,8 +130,13 @@ def deadline_at(deadline):
 
 @contextmanager
 def _phase(kind):
-    """Count a model request ("request") or the wait after a failed attempt ("wait") as open while it runs."""
+    """Count a model request ("request") or the wait after a failed attempt ("wait") as open while it runs. A model request of
+    an episode whose run has a server outside the environment is also a span of the ledger of outside calls
+    (CausalDiagnosis.utils.outside_calls), its open line written before the request is sent, so that the clock charges the
+    instants of a wait for an outside call in which a model request is open. The lines are written outside the lock, which the
+    facts of a cut take (open_at)."""
     episode = _EPISODE
+    span = outside_calls.opened(outside_calls.REQUEST) if kind == "request" else None
     with _LOCK:
         episode["open"][kind] += 1
     try:
@@ -138,6 +145,7 @@ def _phase(kind):
         with _LOCK:
             episode["open"][kind] -= 1
             episode["closed"][kind] = time.monotonic()
+        outside_calls.closed(span)
 
 
 def open_at(instant):

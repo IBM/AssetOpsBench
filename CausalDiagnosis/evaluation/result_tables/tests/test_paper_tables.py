@@ -1266,7 +1266,7 @@ def test_the_thinking_table_reads_the_split_of_the_charged_seconds_on_the_rows_t
     rows = _table(page, "thinking")
     setting = LADDER_NAMES[LADDER.index(first)]
     line = next(row for row in rows if row[:2] == [NAMES[1], setting])
-    assert line[3:] == [_same(25.0, ".1f"), _same(18.0, ".1f"), _same(15.0, ".1f"), _same(7.0, ".1f")]
+    assert line[3:] == [_same(25.0, ".1f"), _same(18.0, ".1f"), _same(15.0, ".1f"), _same(7.0, ".1f"), _same(0.0, ".1f")]  # no ledger of outside calls
     assert all(set(row[2:]) == {"no run"} for row in rows if row[:2] != [NAMES[1], setting])
     assert not any(row[1] in LADDER_NAMES[:LADDER.index(first)] for row in rows)
     tex = _tex(_latex(results), "thinking")
@@ -1326,7 +1326,8 @@ def test_every_table_holds_the_rows_of_design_in_the_order_and_under_the_labels_
                "trainfolds": ["Agent", "Comparison", f"{DELTA}Top-1 fold 1", f"{DELTA}Top-1 fold 2", f"{DELTA}Pass fold 1", f"{DELTA}Pass fold 2"],
                "budget": ["Agent", "Fold", *(" ".join(head) for head in BUDGET_HEADS)],
                "hazard": ["Agent", "Fold", "GEPA", "GEPA on the score alone", "fine-tuning", "fine-tuning + GEPA", "fine-tuning on unfiltered trajectories"],
-               "thinking": ["Agent", "Setting", "Cycles charged", "Seconds charged", "Generation (s)", "Wall minus monotonic (s)", "Rest (s)"],
+               "thinking": ["Agent", "Setting", "Cycles charged", "Seconds charged", "Generation (s)", "Wall minus monotonic (s)", "Rest (s)",
+                            "Outside calls (s)"],
                "mcptop": ["", "Comparison", f"{DELTA}Pass", "Holm p", f"{DELTA}Reward", "Holm p"],
                "judgerows": ["Agent", f"{DELTA}Judge - verified", "Holm p", f"Judge {K}", "Discordance", "False pass", "False fail"],
                "judgecmp": ["", "Comparison", f"{DELTA}Judge - verified", "Holm p", f"{DELTA}Pass judge", f"{DELTA}Pass verified", "Reversed"],

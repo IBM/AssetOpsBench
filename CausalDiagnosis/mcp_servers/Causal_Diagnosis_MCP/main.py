@@ -59,8 +59,8 @@ def descriptions(words):
                          "predicted effect of a repair with calibrated intervals, and the check of a prediction against the "
                          "recordings after the repair. Reading sensors, waiting, diagnosing and work orders are actions of "
                          f"the action servers of the episode; these tools never change the {noun} and move no clock themselves. "
-                         "Where the clock of the episode counts the seconds between two calls of the action servers, the seconds of "
-                         "a call to these tools are counted with them."),
+                         "Where the clock of the episode counts the seconds between two calls of the action servers, it leaves out "
+                         "the seconds in which the agent waits for a call to these tools."),
         "get_episode_evidence": (f"The sensor readings released so far as evidence items, each with an evidence ID, the cycle it was read at, the value, its unit, "
                                  f"the public normal range of the channel mean and an anomaly score against the healthy recordings. sensor_group is all, {groups}, "
                                  f"a channel such as {words['channel']} or its field name such as {words['field']}. Reads released values only; it never reads the {noun}."

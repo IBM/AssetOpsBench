@@ -1,0 +1,70 @@
+"""The checks of the ledger of outside calls of an episode against the lines its servers wrote
+(replay_check.run_record_checks.outside_call_checks), one planted case each: (i) a process named outside that wrote a stepped call
+line and (iii) an outside process with more answered spans than call lines are refused by name; (ii) an outside process with more
+call lines than spans, (iv) a call line of an action server that took no step while the episode was open and (v) fewer request
+openings than model calls are named as warnings; a clean episode and an episode without the ledger give neither."""
+import json
+
+import pytest
+
+from CausalDiagnosis.experiments.run_verification.replay_check import run_record_checks as checks
+
+META = {"servers": ["iot", "fmsr", "wo", "task", "causal_diagnosis"]}
+ADVISOR = 4242  # the process of the diagnostics server
+LEDGER = "outside_calls.jsonl"
+
+
+def episode(tmp_path, calls, spans, requests=0, model_calls=0, ended=True):
+    """An episode folder with transcript call lines (server, pid, stepped), ledger spans (pid, outcome) of kind call, request
+    lines, an llm_calls.json of model_calls entries and a hidden log that ends when ended."""
+    folder = tmp_path / "ep"
+    (folder / "hidden").mkdir(parents=True)
+    lines = [{"n": 0, "kind": "start"}] + [{"n": n, "kind": "call", "server": server, "pid": pid, "stepped": stepped}
+                                          for n, (server, pid, stepped) in enumerate(calls, 1)]
+    (folder / "transcript.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    ledger = []
+    for number, (pid, outcome) in enumerate(spans, 1):
+        ledger += [{"kind": "call", "id": number, "pid": pid, "server": "causal_diagnosis", "tool": "rank_root_causes", "open": float(number)},
+                   {"kind": "call", "id": number, "outcome": outcome, "close": number + 0.5}]
+    ledger += [{"kind": "request", "id": 100 + k, "open": 50.0 + k} for k in range(requests)]
+    (folder / LEDGER).write_text("".join(json.dumps(line) + "\n" for line in ledger), encoding="utf-8")
+    (folder / "llm_calls.json").write_text(json.dumps([{"prompt": "p"}] * model_calls), encoding="utf-8")
+    (folder / "hidden" / "log.json").write_text(json.dumps([{"event": "reset"}, *([{"event": "end"}] if ended else [])]), encoding="utf-8")
+    return folder
+
+
+CLEAN = dict(calls=[("task", 7, True), ("causal_diagnosis", ADVISOR, False), ("task", 7, True)], spans=[(ADVISOR, "answered")],
+             requests=3, model_calls=3)
+
+
+def test_a_clean_episode_and_an_episode_without_the_ledger_give_nothing(tmp_path):
+    folder = episode(tmp_path, **CLEAN)
+    assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])
+    (folder / LEDGER).unlink()
+    assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])
+
+
+@pytest.mark.parametrize("case, planted, refused", [
+    ("i", {**CLEAN, "calls": [("task", 7, True), ("causal_diagnosis", ADVISOR, True)]}, True),
+    ("iii", {**CLEAN, "spans": [(ADVISOR, "answered"), (ADVISOR, "error_answer")]}, True),
+    ("ii", {**CLEAN, "calls": [*CLEAN["calls"], ("causal_diagnosis", ADVISOR, False)]}, False),
+    ("iv", {**CLEAN, "calls": [("task", 7, False), *CLEAN["calls"]]}, False),
+    ("v", {**CLEAN, "model_calls": 4}, False),
+])
+def test_each_planted_case_is_named_once(tmp_path, case, planted, refused):
+    problems, warnings = checks.outside_call_checks(episode(tmp_path, **planted), META, "run/ep")
+    named = problems if refused else warnings
+    assert len(named) == 1 and named[0].startswith("run/ep: "), (case, problems, warnings)
+    assert (warnings if refused else problems) == [], (case, problems, warnings)
+
+
+def test_a_row_without_request_lines_has_no_count_of_requests(tmp_path):
+    """The scripted wiring check records model calls of a backend that sends no request, so its row has no request line."""
+    assert checks.outside_call_checks(episode(tmp_path, **{**CLEAN, "requests": 0, "model_calls": 5}), META, "run/ep") == ([], [])
+
+
+def test_an_unstepped_call_after_the_end_is_no_warning_and_one_before_an_end_never_reached_is(tmp_path):
+    after_end = {**CLEAN, "calls": [*CLEAN["calls"], ("task", 7, False)]}
+    assert checks.outside_call_checks(episode(tmp_path / "a", **after_end), META, "run/ep") == ([], [])
+    _problems, warnings = checks.outside_call_checks(episode(tmp_path / "b", **after_end, ended=False), META, "run/ep")
+    assert len(warnings) == 1 and "took no step" in warnings[0]

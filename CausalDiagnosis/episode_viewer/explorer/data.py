@@ -303,9 +303,10 @@ def clock_of(folder):
     """The clock of the thinking time as episode.json holds it: the seconds charged in all (the sum of think_seconds, as
     episode.clock_report sums them), on the token clock the tokens charged in all (the sum of think_tokens, None on every other
     clock), the credited seconds of the starts and the counted calls, which the wall clock left out, the uncredited ones,
-    which it charged at the next call, and the failed model requests."""
+    which it charged at the next call, the failed model requests, and the seconds of waiting for tools outside the environment
+    that it left out, None for an episode whose clock read no ledger of outside calls."""
     state = load(folder / "episode.json", {}) or {}
-    clock = {k: state.get(k) for k in ("credited_seconds", "uncredited_seconds", "failed_model_seconds", "failed_model_attempts")}
+    clock = {k: state.get(k) for k in ("credited_seconds", "uncredited_seconds", "failed_model_seconds", "failed_model_attempts", "outside_seconds")}
     tokens = state.get("think_tokens")
     return clock | {"charged_seconds": sum(state.get("think_seconds") or []), "charged_tokens": None if tokens is None else sum(tokens)}
 

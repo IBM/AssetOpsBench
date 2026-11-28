@@ -6,6 +6,7 @@ import concurrent.futures
 from CausalDiagnosis.utils import model_request_retry as retry
 from CausalDiagnosis.utils.model_request_retry import DeadlineReached
 from CausalDiagnosis.agents.utils.mcp_sessions import SESSIONS
+from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import action_servers
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import text_completion_route as completion, agent_builders, react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import RunStopped
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
@@ -51,6 +52,7 @@ class Runtime:
         # on a run with the CausalDiagnosis MCP every ReAct step of a sub-agent or a step agent that makes no counted call takes a
         # no_call step (ReactStepCharge), and no agent has a step limit of its own (sub_agent_registry.step_cap)
         self.charges_steps = sub_agent_registry.with_mcp(tuple(definitions or ()))
+        self.action = action_servers()  # the servers whose calls step the episode, by the rule of the clock (servers_of_a_run)
         self.example_start = example_start  # {component: level} of the registered example start, which the diagnosis example shows
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
         self.example_ranked = example_ranked  # the development starts nearest the example start, which the ranking example ranks after it
@@ -71,8 +73,9 @@ class Runtime:
 
     def answered(self):
         """The counted calls of the run: the calls of a server of the environment that it answered, a refusal included. A call
-        of the CausalDiagnosis MCP is no counted call, as in the controller of the causal agent."""
-        return sum(1 for record in self.trajectory if record["response"] is not None and record["server"] != sub_agent_registry.CAUSAL_SERVER)
+        of a server outside the environment, such as the CausalDiagnosis MCP, is no counted call, as in the controller of the
+        causal agent and in the clock (servers_of_a_run.action_servers)."""
+        return sum(1 for record in self.trajectory if record["response"] is not None and record["server"] in self.action)
 
     def mark(self):
         """(counted calls, no_call steps) of the run so far, against which acted_since reads an iteration."""

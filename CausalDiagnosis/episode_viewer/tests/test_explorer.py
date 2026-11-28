@@ -61,6 +61,10 @@ PLAYS = [("bench_priced", ["--config", "static", "--asset", BENCH]),
 RIG = Path(default_facts_path()).exists()
 if RIG:
     PLAYS.append(("rig_priced", ["--config", "static"]))
+# two rows of the clock that charges the wall seconds between calls, with the CausalDiagnosis MCP, whose calls the scripted check
+# makes and the clock leaves out, and without it, whose clock reads no ledger of outside calls
+PLAYS += [("bench_real_time", ["--config", "real_time", "--asset", BENCH]),
+          ("bench_real_time_bare", ["--config", "real_time", "--asset", BENCH, "--no-diagnostics"])]
 # a row on the token clock, which charges the tokens the model generates: the scripted agent calls no model, so its backend
 # reports a made-up count while this row plays (made_up_usage)
 TOKEN_PLAY = ("bench_tokens", ["--config", "real_time_token_clock", "--asset", BENCH])
@@ -731,7 +735,9 @@ def test_the_new_fields_equal_the_files_they_come_from(played, played_no_call, t
         standing = json.loads((episode / "harness.json").read_text())["standing"]
         clock_keys = ("credited_seconds", "uncredited_seconds", "failed_model_seconds", "failed_model_attempts")
         tokens = state.get("think_tokens")
-        assert e["clock"] == {k: state[k] for k in clock_keys} | {"charged_seconds": sum(state["think_seconds"]),
+        # the seconds left out for the waits inside outside calls stand only where the clock read a ledger of them
+        assert e["clock"] == {k: state[k] for k in clock_keys} | {"outside_seconds": state.get("outside_seconds"),
+                                                                  "charged_seconds": sum(state["think_seconds"]),
                                                                   "charged_tokens": None if tokens is None else sum(tokens)}, name
         assert e["served"] == {"wall_limit": bool(standing["wall_limit"]), "cut_end": standing["cut_end"] or "",
                                "cut_probe": standing["cut_probe"], "cache_flush": standing["cache_flush"],
@@ -746,7 +752,7 @@ def test_the_new_fields_equal_the_files_they_come_from(played, played_no_call, t
         assert all((c["think_seconds"] is not None) == bool(c["stepped"]) for c in e["calls"]), name
         assert len(e["idle_steps"]) == sum(1 for line in stepped if line["tool"] == "no_call"), name
         assert e["cost_unit"] == ("calls" if name.endswith("_base") else "money"), name
-        if name != "demo_priced":  # the one fixture played without the CausalDiagnosis MCP asks for no ranking
+        if name not in ("demo_priced", "bench_real_time_bare"):  # the fixtures played without the CausalDiagnosis MCP ask for no ranking
             assert e["rankings"], name
         answers = {c["n"]: c["answer"] for c in e["calls"]}
         assert all(r["more_candidates"] == answers[r["n"]]["more_candidates"] for r in e["rankings"]), name
@@ -1057,7 +1063,8 @@ def test_plain_sentences_are_true_for_every_episode(played, serve, tmp_path):
             assert page["idlestory"] is None, (name, page["idlestory"])
         # the thinking label, its sentence and the row of a step on both clocks that charge thinking, the label after the other
         # labels: the label gives the seconds charged in all, and the sentence on the wall clock the credited seconds, which the
-        # clock left out, on the token clock the tokens charged and the wall-clock time it does not count; the row of a step
+        # clock left out, with the seconds of waiting for tools outside the environment on a row whose clock read a ledger of
+        # outside calls, on the token clock the tokens charged and the wall-clock time it does not count; the row of a step
         # gives its tokens on the token clock
         js = lambda v: (lambda r: str(int(r)) if r == int(r) else str(r))(math.floor((v or 0) * 10 + 0.5) / 10) + " s"
         if f["clock"] in ("generation_time", "generated_tokens"):
@@ -1068,7 +1075,9 @@ def test_plain_sentences_are_true_for_every_episode(played, serve, tmp_path):
             said = (f"The clock counted {js(total)} of thinking for the {plural(k.get('charged_tokens') or 0, 'token')} the model generated up to the last step. "
                     "It counts tokens, not wall-clock time, so the time the model took to generate them, server starts, tool service and failed model requests did not count, "
                     "and neither did tokens generated after the last step.") if on_tokens else \
-                f"The clock counted {js(total)} of thinking. {js((credited.get('starts') or 0) + (credited.get('calls') or 0))} of server starts and tool service did not count, and {js(k.get('failed_model_seconds'))} of failed model requests did not count."
+                (f"The clock counted {js(total)} of thinking. {js((credited.get('starts') or 0) + (credited.get('calls') or 0))} of server starts and tool service did not count, and {js(k.get('failed_model_seconds'))} of failed model requests did not count."
+                 if k.get("outside_seconds") is None else
+                 f"The clock counted {js(total)} of thinking. {js((credited.get('starts') or 0) + (credited.get('calls') or 0))} of server starts and tool service did not count, {js(k.get('failed_model_seconds'))} of failed model requests did not count, and {js(k.get('outside_seconds'))} waiting for tools outside the environment did not count.")
             assert page["think"] == [f"thinking {js(total)}", said] and page["thinklast"] is True, (name, page["think"], page["thinklast"])
             assert page["thinkrows"] == [None if c.get("think_seconds") is None else
                                          f"{js(c['think_seconds'])}{' for ' + plural(c.get('think_tokens') or 0, 'token') if on_tokens else ''}, {plural(c.get('think_cycles') or 0, 'cycle')}"
@@ -1591,3 +1600,15 @@ def test_the_page_of_a_renamed_run_folder_keeps_the_facts_of_its_run(played, ser
         assert page["title"] == run["label"] and page["links"] and all(h.startswith(f"#/ep/{folder}/") for h in page["links"]), (folder, page["title"], page["links"])
         assert page["here"] == {f: int(f == folder) for f in folders}, (folder, page["here"])
         assert sorted(page["rows"]) == sorted(f"#/run/{f}" for f in folders), (folder, page["rows"])
+
+
+
+def test_the_wall_clock_rows_hold_one_with_the_seconds_left_out_for_outside_calls_and_one_without(played):
+    """The thinking sentence of the explorer is read on a row of the wall clock whose clock left out the waits for calls of the
+    CausalDiagnosis MCP, which the scripted check makes, and on one without the MCP, whose clock read no ledger of outside calls."""
+    _runs, episodes, _md5 = played
+    with_mcp = json.loads((episodes["bench_real_time"] / "episode.json").read_text(encoding="utf-8"))
+    bare = json.loads((episodes["bench_real_time_bare"] / "episode.json").read_text(encoding="utf-8"))
+    assert with_mcp["outside_seconds"] > 0 and "outside_seconds" not in bare
+    assert data.clock_of(episodes["bench_real_time"])["outside_seconds"] == with_mcp["outside_seconds"]
+    assert data.clock_of(episodes["bench_real_time_bare"])["outside_seconds"] is None

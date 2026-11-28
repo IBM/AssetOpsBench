@@ -1793,7 +1793,8 @@ const secs = (x) => `${Math.round((+x || 0) * 10) / 10} s`;
 // the clock modes that charge the agent's thinking before each step (THINKING_MODES of layers/layer_2_real_time.py)
 const THINKING_MODES = ["generation_time", "generated_tokens"];
 // the thinking the clock charged in all (episode.json), and what it left out, in the terms of each clock. The wall clock leaves
-// out the credited starts of the servers and service of the counted calls, and the failed model requests. The token clock
+// out the credited starts of the servers and service of the counted calls, the failed model requests and, on a row whose clock
+// read a ledger of outside calls, the waits for tools outside the environment. The token clock
 // charges the tokens the model generated before each counted call (clock/token_clock.py) and no wall-clock seconds,
 // so the time of generation, the starts, the service and the failed requests take no part, and no call charges the tokens
 // generated after the last counted call
@@ -1803,7 +1804,9 @@ function thinkChip(e) {
   const k = e.clock || {}, credited = k.credited_seconds || {};
   const said = mode === "generated_tokens"
     ? `The clock counted ${secs(k.charged_seconds)} of thinking for the ${plural(k.charged_tokens || 0, "token")} the model generated up to the last step. It counts tokens, not wall-clock time, so the time the model took to generate them, server starts, tool service and failed model requests did not count, and neither did tokens generated after the last step.`
-    : `The clock counted ${secs(k.charged_seconds)} of thinking. ${secs((credited.starts || 0) + (credited.calls || 0))} of server starts and tool service did not count, and ${secs(k.failed_model_seconds)} of failed model requests did not count.`;
+    : k.outside_seconds == null
+      ? `The clock counted ${secs(k.charged_seconds)} of thinking. ${secs((credited.starts || 0) + (credited.calls || 0))} of server starts and tool service did not count, and ${secs(k.failed_model_seconds)} of failed model requests did not count.`
+      : `The clock counted ${secs(k.charged_seconds)} of thinking. ${secs((credited.starts || 0) + (credited.calls || 0))} of server starts and tool service did not count, ${secs(k.failed_model_seconds)} of failed model requests did not count, and ${secs(k.outside_seconds)} waiting for tools outside the environment did not count.`;
   return h("details", { class: "fact f-think" }, h("summary", {}, `thinking ${secs(k.charged_seconds)}`),
     h("span", { class: "think-open" }, said));
 }

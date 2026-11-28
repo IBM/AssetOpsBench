@@ -4,12 +4,14 @@ The clock of an episode runs only while the environment waits for the agent. Its
 stamps just before it hands the task to the agent, and its cursor u starts there. A counted call k, a call that reaches
 env.step, enters its service at e_k and ends it at f_k, both read on the monotonic clock of the host by the thread that serves
 the call. The call is charged |[u, e_k] \\ B| when e_k > u, and nothing otherwise, where B is the union of the credited
-segments of the first start of every tool server and of every failed attempt of a model request. The cursor then moves on by
-the credit of the service alone, u = max(u, min(f_k, max(e_k, u) + g_k)), where g_k is the thread time of the serving thread
-between e_k and f_k and never more than f_k - e_k, so the part of a service beyond its credit is charged at the next call. A
-start [s, r] of a server is credited from s for the main thread's thread time between s and r and never more than r - s, and a
-failed attempt from its start to the start of the next attempt. The module holds the arithmetic alone; the episode module
-keeps the cursor in the state file and reads the transcript and the ledger of failed attempts."""
+segments of the first start of every tool server, of every failed attempt of a model request and, in the generation_time mode
+on a run with a server outside the environment, of the instants inside a call to such a server or its opening at which no model
+request of the agent is open (O \\ M, the spans of those calls less the agent's model requests, a span or a request still open
+counted up to e_k). The cursor then moves on by the credit of the service alone, u = max(u, min(f_k, max(e_k, u) + g_k)),
+where g_k is the thread time of the serving thread between e_k and f_k and never more than f_k - e_k, so the part of a service
+beyond its credit is charged at the next call. A start [s, r] of a server is credited from s for the main thread's thread time
+between s and r and never more than r - s, and a failed attempt from its start to the start of the next attempt. The module holds the arithmetic alone; the episode module
+keeps the cursor in the state file and reads the transcript, the ledger of failed attempts and the ledger of outside calls."""
 
 
 def credit(length, thread_seconds):
@@ -33,6 +35,22 @@ def merged(segments):
         if out and a <= out[-1][1]:
             out[-1] = (out[-1][0], max(out[-1][1], b))
         else:
+            out.append((a, b))
+    return out
+
+
+def minus(segments, removed):
+    """The union of segments less the union of removed, as disjoint segments in rising order."""
+    out = []
+    holes = merged(removed)
+    for a, b in merged(segments):
+        for x, y in holes:
+            if y <= a or x >= b:
+                continue
+            if x > a:
+                out.append((a, x))
+            a = max(a, y)
+        if a < b:
             out.append((a, b))
     return out
 

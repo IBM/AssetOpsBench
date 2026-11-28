@@ -69,6 +69,19 @@ def load_contract(asset_id=None):
     return {**contract, "clock": reword(contract["clock"], old, new), "token_clock": reword(contract["token_clock"], old, new), "tools": tools}
 
 
+def outside_servers_of(config):
+    """The servers of the contract outside the environment that a configuration lists, beyond the action server: the diagnostics
+    server where the configuration lists it (diagnostics_server), the one field through which the driver adds a server to a run
+    (CausalDiagnosis.experiments.episode_runners.servers_of_a_run.registered_servers), whose calls the clock of the generation_time
+    mode leaves out."""
+    return (DIAGNOSTICS_SERVER,) if config.diagnostics_server else ()
+
+
+def server_noun(server, asset_id=None):
+    """The noun by which the contract names a server, the words of its entry before the colon."""
+    return load_contract(asset_id)["servers"][server].split(":")[0]
+
+
 def tools_of(server, asset_id=None):
     """{tool name: contract entry} of one server in the contract of an asset, in the order of the file."""
     return {name: entry for name, entry in load_contract(asset_id)["tools"].items() if entry["server"] == server}

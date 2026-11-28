@@ -3,10 +3,12 @@ with a fixed plan over the servers of the run and no model (ScriptedBackend), it
 the entry of the declaration (frameworks/AssetOpsBench/__init__.py, AGENTS["scripted"]) that
 experiments/episode_runners/run_episodes/ resolves through utils/frameworks.py when a run names the agent.
 """
+import asyncio
 import json
 import os
 
 from CausalDiagnosis.frameworks.AssetOpsBench.agents import upstream_agent_package  # noqa: F401  registers upstream's agent package first
+from agent.plan_execute import executor as released_executor
 from agent.plan_execute.executor import _ARG_RESOLUTION_PROMPT
 from agent.plan_execute.runner import PlanExecuteRunner
 from llm import LLMBackend
@@ -15,6 +17,8 @@ from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
 from CausalDiagnosis.experiments.episode_runners.run_episodes import diagnostics_calls, full_group_of, run_limited
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, FMSR_SERVER, IOT_SERVER, RIG_SERVER, TASK_SERVER, WO_SERVER
+from CausalDiagnosis.agents.utils import mcp_sessions
+from CausalDiagnosis.utils import outside_calls
 from CausalDiagnosis.utils.json_files import write_json
 
 
@@ -126,10 +130,43 @@ class ScriptedBackend(LLMBackend):
         return self._model_id
 
 
+def span_outside_calls():
+    """Wrap the one call point of the released executor (agent.plan_execute.executor._call_tool, which it looks up when a step
+    runs) once at run time, so that a call of a server outside the environment is a span of the ledger of outside calls
+    (CausalDiagnosis.utils.outside_calls) from before the start of the server process that the executor opens for the call to the
+    end of the call, the process id taken through the process hook of the session module, as every other design's calls are. The
+    bytes of the released executor stay as they are, and without the binding of the driver the wrapper writes nothing."""
+    original = released_executor._call_tool
+    if getattr(original, "_spans_outside_calls", False):
+        return
+
+    async def call_tool(server_path, tool_name, args, server_name=None):
+        if not outside_calls.is_outside(server_name):
+            return await original(server_path, tool_name, args, server_name)
+        mcp_sessions._record_processes()
+        started = mcp_sessions._STARTED.set([])
+        span = outside_calls.opened(outside_calls.CALL, server=server_name, tool=tool_name)
+        outcome = outside_calls.TRANSPORT_ERROR
+        try:
+            text = await original(server_path, tool_name, args, server_name)
+            outcome = outside_calls.ANSWERED
+            return text
+        except asyncio.CancelledError:
+            outcome = outside_calls.CANCELLED
+            raise
+        finally:
+            processes = mcp_sessions._STARTED.get()
+            mcp_sessions._STARTED.reset(started)
+            outside_calls.closed(span, outcome, pid=processes[-1].pid if processes else None)
+    call_tool._spans_outside_calls = True
+    released_executor._call_tool = call_tool
+
+
 def run_plan_execute(backend, launchers, question, run_id, ep_dir):
     """One run of AssetOpsBench's released runner, which only the scripted agent plays.
     A plan with a malformed dependency raises out of run(), and so does an API error
     that outlasts the client's retries; either is recorded as the episode's error."""
+    span_outside_calls()
     set_run_context(run_id=run_id, scenario_id=ep_dir.name)
     os.environ["AGENT_TRAJECTORY_DIR"] = str(ep_dir)
     runner = PlanExecuteRunner(llm=backend, server_paths=dict(launchers))

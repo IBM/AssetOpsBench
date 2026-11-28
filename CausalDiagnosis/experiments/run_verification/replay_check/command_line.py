@@ -12,7 +12,8 @@ def main(argv=None):
     certify_parser.add_argument("run", type=Path)
     a = ap.parse_args(argv)
     status, result, path = certificate.certify(a.run)
-    for line in result["problems"] + [f"advisory: {reason}" for reason in result["advisory"]]:
+    for line in (result["problems"] + [f"advisory: {reason}" for reason in result["advisory"]]
+                 + [f"warning: {warning}" for warning in result.get("warnings", [])]):
         print(line)
     print(f"{a.run.name}: {result['state']}, {result['episodes']} episodes, {result['lines']} transcript lines compared, "
           + (f"certificate {path.name}" if path else "no certificate"))

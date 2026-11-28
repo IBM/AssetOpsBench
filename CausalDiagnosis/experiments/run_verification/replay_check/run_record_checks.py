@@ -141,3 +141,65 @@ def config_problem(run_dir, meta, blocks):
     if differing:
         return f"{name}: the configuration that the command of the run composes in this tree differs from run.json in {', '.join(differing)}"
     return None
+
+
+
+# ----- the calls outside the environment of an episode (CausalDiagnosis.utils.outside_calls) -----
+ANSWERED_OUTCOMES = ("answered", "error_answer")  # the outcomes of a span whose call the server answered
+
+
+def outside_call_checks(ep_dir, meta, label):
+    """(problems, warnings) of the ledger of outside calls of an episode folder against the lines that its servers wrote, nothing
+    for an episode without the ledger. Refused by name: a process that the ledger names outside and that wrote a stepped call line
+    (i), and an outside process with more answered spans than call lines, since every answered call of a server process gets one
+    line of its own (iii). Named as a warning: an outside process with more call lines than spans, the mark of a design with a
+    transport of its own, whose outside time stays charged (ii); a call line of an action server that did not step while the
+    episode was open, a wait that the clock charges although the rule takes every call of an action server for a step (iv); and,
+    on a row with request lines, fewer request openings than model calls in llm_calls.json, a model request that the benchmark's
+    client did not send, whose time inside an outside call would leave the charge (v); a row without request lines, such as
+    that of the scripted wiring check, whose backend sends no request, has no such count. The lines of the ledger bound the number
+    of spans of each outside process, not their length."""
+    from CausalDiagnosis.experiments.episode_runners.run_folder_layout import HIDDEN
+    from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import outside_servers
+    from CausalDiagnosis.mcp_servers.utils import transcript
+    from CausalDiagnosis.utils import outside_calls
+    from CausalDiagnosis.utils.json_files import read_json
+
+    ep_dir = Path(ep_dir)
+    if not (ep_dir / outside_calls.NAME).is_file():
+        return [], []
+    recorded, _cursor = outside_calls.lines_since(ep_dir, 0)
+    opens = [line for line in recorded if "open" in line]
+    closes = {line["id"]: line for line in recorded if "close" in line}
+    spans = [line for line in opens if line["kind"] == outside_calls.CALL]
+    def pid_of(line):  # on the open line of a call of the transport, on the close line of an opening and of a call whose process the call starts
+        return line.get("pid") if line.get("pid") is not None else closes.get(line["id"], {}).get("pid")
+    pids = {pid_of(line) for line in opens if line["kind"] in (outside_calls.CALL, outside_calls.OPENING)}
+    calls = [line for line in transcript.read(ep_dir) if line.get("kind") == "call"]
+    problems, warnings = [], []
+    for pid in sorted(pid for pid in pids if pid is not None):
+        written = [line for line in calls if line.get("pid") == pid]
+        stepped = sum(1 for line in written if line.get("stepped"))
+        if stepped:
+            problems.append(f"{label}: the process {pid}, which the ledger of outside calls names outside, wrote {stepped} stepped call lines")
+        own = [line for line in spans if pid_of(line) == pid]
+        answered = sum(1 for line in own if closes.get(line["id"], {}).get("outcome") in ANSWERED_OUTCOMES)
+        if answered > len(written):
+            problems.append(f"{label}: the outside process {pid} has {answered} answered spans and {len(written)} call lines")
+        if len(written) > len(own):
+            warnings.append(f"{label}: the outside process {pid} wrote {len(written)} call lines and has {len(own)} spans, so the time "
+                            "of the calls without a span stays charged")
+    servers = meta.get("servers") or ()
+    action = set(servers) - set(outside_servers(servers))
+    ended = any(entry.get("event") == "end" for entry in read_json(ep_dir / HIDDEN / "log.json", []) or [])
+    steps = [k for k, line in enumerate(calls) if line.get("server") in action and line.get("stepped")]
+    open_until = steps[-1] if ended and steps else len(calls)  # an ended episode was open up to its last step
+    unstepped = sum(1 for line in calls[:open_until] if line.get("server") in action and not line.get("stepped"))
+    if unstepped:
+        warnings.append(f"{label}: {unstepped} call lines of an action server took no step while the episode was open, and the clock "
+                        "charges their wait")
+    requests = sum(1 for line in opens if line["kind"] == outside_calls.REQUEST)
+    model_calls = len(read_json(ep_dir / "llm_calls.json", []) or [])
+    if 0 < requests < model_calls:
+        warnings.append(f"{label}: {requests} model request openings against {model_calls} model calls in llm_calls.json")
+    return problems, warnings

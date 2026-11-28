@@ -334,8 +334,8 @@ def test_the_page_names_every_prediction_of_the_mcp_as_a_prediction():
 
 
 def test_part_3_names_the_seconds_behind_the_thinking_cycles_of_a_generation_time_episode(tmp_path):
-    """On a row of the generation_time mode the page says how many seconds between the calls the thinking cycles came from, at
-    the episode's seconds of thinking per cycle, and how many seconds the state file carried past the last call."""
+    """On a row of the generation_time mode the page says how many seconds charged between the calls the thinking cycles came
+    from, at the episode's seconds of thinking per cycle, and how many seconds the state file carried past the last call."""
     run_dir, rows, _meta = _run(["--config", "real_time", "--agent", "oracle", "--seeds", "1"], tmp_path / "oracle")
     assert rows[0]["error"] == "", rows[0]["error"]
     ep_dir = run_dir / "seed000000"
@@ -343,6 +343,7 @@ def test_part_3_names_the_seconds_behind_the_thinking_cycles_of_a_generation_tim
     line = next(line for line in parts_of(walkthrough.render(ep_dir))[HIDDEN_EVENTS].splitlines() if line.startswith("The log charges"))
     for value in (sum(state["think_seconds"]), state["config"]["think_seconds_per_cycle"], state["think_seconds_carried"]):
         assert f" {walkthrough.num(value)} seconds" in line, (value, line)
+    assert f"{walkthrough.num(sum(state['think_seconds']))} seconds charged between the calls" in line, line
 
 
 def test_the_run_columns_of_a_gepa_candidate_are_those_of_its_own_row(tmp_path):

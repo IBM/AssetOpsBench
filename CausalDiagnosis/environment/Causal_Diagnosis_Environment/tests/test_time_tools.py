@@ -352,3 +352,58 @@ def test_a_group_paid_late_raises_the_alarms_of_the_cycles_before_it(world):
             break
     else:
         pytest.fail(f"no seed below {ALARM_SEEDS} shows a channel of the wide group outside its normal range before the group was read")
+
+
+# ----- the texts of the clock on a configuration whose clock leaves out the waits for calls outside the environment -----
+OUTSIDE_CLAUSE = (", and on this row also of the time in which the agent waits for a call of the diagnostics server with no model request "
+                  "of its own open")
+REWORDED_TIME = ("In the generation_time clock mode the seconds between your calls, not counting the time you wait for a call of the "
+                 "diagnostics server, and in the generated_tokens clock mode")
+EVERY_CONFIGURATION = [(mode, diagnostics) for mode in CLOCK_MODES for diagnostics in (True, False)]
+
+
+@pytest.mark.parametrize("mode, diagnostics", EVERY_CONFIGURATION)
+def test_the_clock_text_names_the_waits_for_outside_calls_only_where_the_clock_leaves_them_out(world, mode, diagnostics):
+    """On a generation_time configuration that lists the diagnostics server the generation_time mode of the clock text of the
+    profile, on the rig's engine and on the engine of the AssetOpsBench rows alike, names the waits for its calls among the
+    credits after the failed attempts of a model request; on every other configuration, the token mode included, the modes are
+    the contract's, with the token text in the token mode."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
+
+    config = EpisodeConfig(clock_mode=mode, diagnostics_server=diagnostics)
+    expected = copy.deepcopy(contract.clock()["modes"])
+    if mode == TOKEN_MODE:
+        expected[TOKEN_MODE] = contract.token_clock()["mode"]
+    if mode == "generation_time" and diagnostics:
+        failed = "of every failed attempt of a model request"
+        expected["generation_time"] = expected["generation_time"].replace(failed, failed + OUTSIDE_CLAUSE, 1)
+        assert expected["generation_time"] != contract.clock()["modes"]["generation_time"]
+    for engine in (HydraulicRigEnv, RecordedRigEnv):
+        env = engine(*world, config)
+        env.reset(0)
+        modes = env.public_profile()["clock"]["modes"]
+        assert modes == expected, (engine.__name__, modes["generation_time"])
+        assert "wall clock seconds since the previous call" not in modes["generation_time"]
+
+
+@pytest.mark.parametrize("mode, diagnostics", EVERY_CONFIGURATION)
+def test_the_description_of_get_current_time_leaves_out_the_waits_for_outside_calls_where_the_clock_does(tmp_path, mode, diagnostics):
+    """The action server lists get_current_time with the description of its configuration: on a generation_time configuration
+    that lists the diagnostics server the seconds between the calls are named without the waits for its calls, on every other
+    configuration, the token mode included, and without a configuration the description is today's; every form says that the
+    seconds add up, names think_seconds_per_cycle and both thinking modes."""
+    import asyncio
+
+    from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_server
+
+    config = EpisodeConfig(clock_mode=mode, diagnostics_server=diagnostics)
+    listed = {tool.name: tool.description for tool in asyncio.run(build_server(tmp_path / "episode.json", record=False, config=config).list_tools())}
+    described = listed["get_current_time"]
+    if mode == "generation_time" and diagnostics:
+        assert REWORDED_TIME in described and described != time_tools.GET_CURRENT_TIME
+    else:
+        assert described == time_tools.GET_CURRENT_TIME
+    assert "add up" in described and "think_seconds_per_cycle" in described
+    assert all(f"the {thinking} clock mode" in described for thinking in layers.real_time.THINKING_MODES)
+    unconfigured = {tool.name: tool.description for tool in asyncio.run(build_server(tmp_path / "none" / "episode.json", record=False).list_tools())}
+    assert unconfigured["get_current_time"] == time_tools.GET_CURRENT_TIME  # a folder without a state file has no configuration

@@ -10,9 +10,11 @@ from . import table_cells, appendix_layer_tables
 # columns as (head, field of the file), the count of exact wrong episodes among them.
 # The file name, the readings counts and the five recordings, the segment of CausalDiagnosis.datasets.dataset_loader.evidence_source, copy those of the writer,
 # CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.offline_table, so that this module stays clear of the server package, and a test holds them equal
-# the columns of tab:thinking as (head lines, column of THINKING): the cycles charged and the seconds behind them with their split
+# the columns of tab:thinking as (head lines, column of THINKING): the cycles charged and the seconds behind them with their split,
+# then the seconds that the clock left out for the waits inside calls to tools outside the environment
 THINKING_CELLS = ((("Cycles", "charged"), "thinking_cycles"), (("Seconds", "charged"), "seconds_charged"), (("Generation", "(s)"), "generation_seconds"),
-                  (("Wall minus", "monotonic (s)"), "wall_minus_monotonic_seconds"), (("Rest", "(s)"), "rest_seconds"))
+                  (("Wall minus", "monotonic (s)"), "wall_minus_monotonic_seconds"), (("Rest", "(s)"), "rest_seconds"),
+                  (("Outside", "calls (s)"), "outside_seconds"))
 
 
 def plays_generation_time(preset):
@@ -80,7 +82,9 @@ def thinking_table(sheet):
                      "Every row played in the mode that charges the wall seconds between tool calls as thinking time, one line per agent and setting: "
                      "the cycles charged per episode, the seconds charged behind them, and of these the seconds of the model's generation, the sleep of "
                      "the machine or a step of the wall clock, measured as the wall gap minus the monotonic gap, which cannot see a stopped process since "
-                     "both clocks run while a process is stopped, and the rest, serving, tools and the harness, each a mean over the episodes. A dagger "
+                     "both clocks run while a process is stopped, and the rest, serving, the harness and the part of a service of the environment beyond its "
+                     "credit, and beside them the seconds that the clock left out for the waits inside calls to tools outside the environment, each a mean "
+                     "over the episodes. A dagger "
                      "marks a line of a trained variant whose fold trained no adapter and reads the runs of no training there. The setting of a line with the CausalDiagnosis MCP is its training variant on the preset of training, and "
                      "a line of the last group plays an arm of the layer that charges thinking time.",
                      ["Agent", "Setting", *(" ".join(head) for head, _ in THINKING_CELLS)], "ll" + "c" * len(THINKING_CELLS),

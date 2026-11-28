@@ -91,8 +91,8 @@ def latest_job(run):
 
 
 def suspect(root):
-    """The clock charges the monotonic seconds between two counted calls that no start or failed model attempt credits as
-    thinking time, and a held process advances that clock too, so a run that was held is suspect until the seconds of its
+    """The clock charges the monotonic seconds between two counted calls that no start, failed model attempt or wait for a
+    call outside the environment credits as thinking time, and a held process advances that clock too, so a run that was held is suspect until the seconds of its
     calls are read. A run is named when its job was requeued (the restart count
     of its ledger), when its job was suspended (the job record, since a stopped process sees its wall clock and its monotonic
     clock advance alike), or when its wall seconds before the tool calls exceed the monotonic seconds, which a sleep of the

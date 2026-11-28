@@ -42,6 +42,18 @@ def registered_servers(server_set, diagnostics):
     return (*servers, CAUSAL_SERVER) if diagnostics else servers
 
 
+def action_servers():
+    """The action servers of every server set, those that registered_servers returns for a set with nothing added, which step
+    the episode's engine through its state file. The rule reads the composition of the sets, so it names no server."""
+    return frozenset(server for server_set in ("rig", *SURFACES) for server in registered_servers(server_set, False))
+
+
+def outside_servers(servers):
+    """The servers of a run that stand outside the environment: those beyond the action servers of every server set."""
+    action = action_servers()
+    return tuple(server for server in servers if server not in action)
+
+
 def surface_of(server):
     """The declared tool surface whose servers hold a server name."""
     return next(name for name, surface in SURFACES.items() if server in surface["servers"])

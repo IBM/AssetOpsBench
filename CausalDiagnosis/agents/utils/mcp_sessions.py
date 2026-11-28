@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 from CausalDiagnosis.utils import model_request_retry as retry
+from CausalDiagnosis.utils import outside_calls
 
 SESSIONS = "one per server and episode"  # what a run folder records for a runner that plays on a block
 
@@ -76,17 +77,21 @@ class ToolTransportError(RuntimeError):
 
 
 class EpisodeSessions:
-    """The sessions of an open block. ``tools`` holds what each server listed: {server name: its tools}."""
+    """The sessions of an open block. ``tools`` holds what each server listed: {server name: its tools}, and ``pids`` the
+    process id of each server."""
 
-    def __init__(self, sessions, tools):
-        self._sessions, self.tools = sessions, tools
+    def __init__(self, sessions, tools, pids=None):
+        self._sessions, self.tools, self.pids = sessions, tools, pids or {}
         self.returncodes = {}  # {server: the return code of its process}, filled when the block has ended the processes
         self._open = True
         self._in_flight = set()  # the tasks that wait for an answer, which the end of the block gives up
 
     async def call(self, server, tool, arguments):
         """One tool call: (text, is_error), the answer of the tool and whether the server marked it as an error. A call has no
-        time limit of its own: the deadline of the episode bounds it, and outside an episode it waits for its answer."""
+        time limit of its own: the deadline of the episode bounds it, and outside an episode it waits for its answer. A call that
+        is sent to a server outside the environment is a span of the ledger of outside calls (CausalDiagnosis.utils.outside_calls),
+        from just before the sending to its end with its outcome, the close line written before the wait for a cancelled answer,
+        so that a second cancellation cannot keep it out."""
         session = self._sessions.get(server)
         if session is None:
             raise ToolTransportError(f"{tool} of {server} got no answer: the block opened no server of that name")
@@ -95,6 +100,9 @@ class EpisodeSessions:
         at = retry.deadline_at(retry.current_deadline())  # the deadline of the episode bounds every call, whatever its own limit
         if at is not None and at - time.monotonic() <= 0:
             raise ToolTransportError(f"{tool} of {server} was not sent: the deadline of the episode has passed")
+        span = (outside_calls.opened(outside_calls.CALL, pid=self.pids.get(server), server=server, tool=tool)
+                if outside_calls.is_outside(server) else None)
+        outcome = outside_calls.TRANSPORT_ERROR
         task = asyncio.current_task()
         self._in_flight.add(task)
         answer = asyncio.ensure_future(session.call_tool(tool, arguments))
@@ -105,11 +113,15 @@ class EpisodeSessions:
                 if done:
                     break
             else:
+                outcome = outside_calls.DEADLINE
                 raise ToolTransportError(f"{tool} of {server} gave no answer before the deadline of the episode")
             if answer.cancelled():
+                outcome = outside_calls.CANCELLED
                 raise ToolTransportError(f"{tool} of {server} got no answer: the call was cancelled")
             result = answer.result()
+            outcome = outside_calls.ERROR_ANSWER if result.isError else outside_calls.ANSWERED
         except asyncio.CancelledError:
+            outcome = outside_calls.CANCELLED
             if self._open:
                 raise
             task.uncancel()  # the cancellation was the block's own, sent by _close, and ends here
@@ -119,6 +131,7 @@ class EpisodeSessions:
         except Exception as exc:  # whatever kept the answer away is a failure of the transport
             raise ToolTransportError(f"{tool} of {server} got no answer: {_named(exc)}") from exc
         finally:
+            outside_calls.closed(span, outcome)
             self._in_flight.discard(task)
             if not answer.done():
                 answer.cancel()  # a call given up at the deadline or with the block, as the client cannot recall it
@@ -219,22 +232,30 @@ async def open_sessions(server_paths):
             sessions, tools = {}, {}
             for name, path in server_paths.items():
                 opening = name
+                # the opening of a server outside the environment is a span of the ledger of outside calls, from the start of
+                # its process to the end of its listing
+                span = outside_calls.opened(outside_calls.OPENING, server=name) if outside_calls.is_outside(name) else None
+                outcome, pid = outside_calls.NOT_STARTED, None
                 try:
                     log_path = error_log(path, name)
                     log = stack.enter_context(open(log_path, "w", encoding="utf-8"))
                     read, write = await stack.enter_async_context(stdio_client(StdioServerParameters(command="python", args=["-I", str(path)]),
                                                                                errlog=log))
                     processes.append((name, _STARTED.get()[-1], log_path))
+                    pid = processes[-1][1].pid
                     session = await stack.enter_async_context(ClientSession(read, write))
                     await session.initialize()
                     # listed for every agent at the opening: the client asks for the list at the first call of a tool it does
                     # not know, so without this the first calls of one agent would carry a request that another's do not
                     sessions[name], tools[name] = session, (await session.list_tools()).tools
+                    outcome = outside_calls.LISTED
                 except Exception as exc:  # whatever the client raised for a server that did not start
                     report = ToolTransportError(f"the server {name} did not start: {_named(exc)}")
                     raise report from exc
+                finally:
+                    outside_calls.closed(span, outcome, pid=pid)
             opening = None
-            opened = EpisodeSessions(sessions, tools)
+            opened = EpisodeSessions(sessions, tools, {name: process.pid for name, process, _log in processes})
             try:
                 yield opened
                 finished = True

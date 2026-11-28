@@ -40,7 +40,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import laye
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_5_deterioration_and_failure import draw_hazard, draw_schedule
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_4_repair_rules import draw_fix_history
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.notifications import Message, MessageType, timeout_message
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.time_tools import WaitForNotificationTimeout, wait_for_next_notification
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.time_tools import WaitForNotificationTimeout, outside_nouns, wait_for_next_notification
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET, ORDER_MODES, EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.oracle import oracle
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import MISDIAGNOSIS_EVENT, misdiagnosis_charge
@@ -70,13 +70,23 @@ END_LEDGER_FIELDS = ("cost", "ledger", "downtime_total", "downtime_by_cycle")
 _INDEXED = {}  # {recording index: record} of a records object, for the worlds that evidence.world_table keeps
 
 
+# the words of the generation_time mode of the contract's clock text after which a configuration that leaves out the waits for
+# outside calls names them
+FAILED_ATTEMPTS = "of every failed attempt of a model request"
+
+
 def clock_block(config):
     """The clock as the manifest states it: the contract's modes, order of one cycle and notifying events,
     with the episode's mode, seconds_per_cycle, think_seconds_per_cycle and the declared duration of every action tool in
-    cycles per unit."""
+    cycles per unit. On a generation_time configuration that lists a server outside the environment the generation_time mode
+    names the waits for its calls among the credits, by the noun of its contract entry (time_tools.outside_nouns)."""
     block = copy.deepcopy(contract.clock(config.asset_id))
     block.update(mode=config.clock_mode, seconds_per_cycle=config.seconds_per_cycle, think_seconds_per_cycle=config.think_seconds_per_cycle,
                  durations={name: config.tool_duration(name) for name in contract.tools_of(contract.ACTION_SERVER)})
+    nouns = outside_nouns(config)
+    if nouns:
+        clause = f", and on this row also of the time in which the agent waits for a call of {' or '.join(nouns)} with no model request of its own open"
+        block["modes"][config.clock_mode] = block["modes"][config.clock_mode].replace(FAILED_ATTEMPTS, FAILED_ATTEMPTS + clause, 1)
     if config.clock_mode == real_time.TOKEN_MODE:
         block["modes"][real_time.TOKEN_MODE] = contract.token_clock(config.asset_id)["mode"]
         block["seconds_per_token"] = config.seconds_per_token
