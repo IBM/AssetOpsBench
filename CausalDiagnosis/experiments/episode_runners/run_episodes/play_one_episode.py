@@ -173,9 +173,10 @@ class EpisodeRunner:
             write_server_baseline(ep_dir, launchers, self.server_threads)
             episode.hand_over(ep_dir / STATE_FILE)  # H, the origin of the thinking clock and of the wall limit, under the state lock
             wall = WallLimit(ep_dir / STATE_FILE)
-            # the servers whose calls the clock leaves out where it charges wall seconds (CausalDiagnosis.utils.outside_calls)
-            outside = outside_servers(self.servers) if charges_wall_seconds(episode_config) else ()
-            with token_clock.episode(ep_dir), outside_calls.episode(ep_dir, outside), retry.episode_deadline(wall.deadline), \
+            # where the clock charges wall seconds, the ledger it reads for the writes of the trace and the calls of the servers that
+            # it leaves out (CausalDiagnosis.utils.outside_calls)
+            ledger = ep_dir if charges_wall_seconds(episode_config) else None
+            with token_clock.episode(ep_dir), outside_calls.episode(ledger, outside_servers(self.servers)), retry.episode_deadline(wall.deadline), \
                     idle.bound(self.no_call_entry(ep_dir)), episode_trace.bound(ep_dir):
                 result, error, extra, calls, tools = self.run_agent(launchers, with_task_block(question, self.task_block), name, ep_dir, seed,
                                                                     episode_config)

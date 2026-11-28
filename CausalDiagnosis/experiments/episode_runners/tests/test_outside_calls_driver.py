@@ -4,8 +4,9 @@ MCP follower and the scripted wiring check each leave a ledger of outside calls,
 recomputation from transcript.jsonl, model_failures.jsonl and outside_calls.jsonl, each credited outside call lies inside the
 time its design waited for it, the run checks pass, the texts that agents read name the waits on that row alone, the replay
 repeats every charge and names the charge it cannot repeat without the ledger, and the harness finish at a cut and after the
-last model call charges what the recomputation gives. A row without the MCP keeps no ledger and its charges follow the clock
-of the starts, the services and the failed attempts alone."""
+last model call charges what the recomputation gives. A row without the MCP keeps no line of an outside call, its ledger
+holding the writes of its trace alone, and its charges follow the clock of the starts, the services, the failed attempts and
+those writes."""
 import asyncio
 import importlib.util
 import json
@@ -67,10 +68,14 @@ def _uncovered(a, b, intervals):
 
 
 def _ledger(data, handover, e):
-    """(spans, requests) of the outside calls on record in the bytes data of a ledger, a span or a request still open taken up to
-    e, the lines opened before the handover left out."""
-    kept = {}
+    """(spans, requests, traces) of the outside calls and the writes of the trace on record in the bytes data of a ledger, a span
+    or a request still open taken up to e, the lines opened before the handover left out."""
+    kept, traces = {}, []
     for line in map(json.loads, data.decode("utf-8").splitlines()):
+        if line["kind"] == outside_calls.TRACE:  # one closed line per write
+            if line["open"] >= handover:
+                traces.append((line["open"], line["close"]))
+            continue
         key = (line["kind"] == outside_calls.REQUEST, line["id"])
         if "open" in line and line["open"] >= handover:
             kept[key] = [line["open"], None]
@@ -78,19 +83,19 @@ def _ledger(data, handover, e):
             kept[key][1] = line["close"]
     def up_to_e(requests):
         return [(a, e if b is None else b) for (is_request, _id), (a, b) in kept.items() if is_request == requests]
-    return up_to_e(False), up_to_e(True)
+    return up_to_e(False), up_to_e(True), traces
 
 
 def recomputed(ep_dir):
-    """(charges, outside seconds) of every counted call of an episode folder from its transcript and its two ledgers alone, read up
-    to the offsets that each stepped line names: |[u, e] less the first starts, the failed attempts and O minus M|, the cursor
-    moved by the thread time of each service, never past its end."""
+    """(charges, outside seconds, trace seconds) of every counted call of an episode folder from its transcript and its two
+    ledgers alone, read up to the offsets that each stepped line names: |[u, e] less the first starts, the failed attempts, O minus
+    M and the writes of the trace|, the cursor moved by the thread time of each service, never past its end."""
     lines = transcript.read(ep_dir)
     handover = next(line["mono"] for line in lines if line["kind"] == "handover")
     failures = (ep_dir / "model_failures.jsonl").read_bytes() if (ep_dir / "model_failures.jsonl").exists() else b""
     outside = (ep_dir / outside_calls.NAME).read_bytes() if (ep_dir / outside_calls.NAME).exists() else b""
     entries = {line["n"]: line for line in lines if line["kind"] == "enter"}
-    u, started, starts, charges, left_out, served = handover, set(), [], [], 0.0, None
+    u, started, starts, charges, left_out, traced, served = handover, set(), [], [], 0.0, 0.0, None
     for line in lines:
         if line["kind"] == "ready" and line.get("server") not in started:
             started.add(line.get("server"))
@@ -106,21 +111,24 @@ def recomputed(ep_dir):
         entry = entries[line["enter_n"]]
         e = entry["mono"]
         failed = [(x["start"], x["next_start"]) for x in map(json.loads, failures[:line.get("failures_read", 0)].decode("utf-8").splitlines())]
-        spans, requests = _ledger(outside[:line["outside_read"]], handover, e) if "outside_read" in line else ([], [])
+        spans, requests, traces = _ledger(outside[:line["outside_read"]], handover, e) if "outside_read" in line else ([], [], [])
         plain = _uncovered(u, e, starts + failed)
-        charge = _uncovered(u, e, starts + failed + minus(spans, requests))
+        without_traces = _uncovered(u, e, starts + failed + minus(spans, requests))
+        charge = _uncovered(u, e, starts + failed + minus(spans, requests) + traces)
         charges.append(charge)
-        left_out += plain - charge
+        left_out += plain - without_traces
+        traced += without_traces - charge
         u = max(u, e)
         served = (e, line["end_mono"], entry["thread_cpu"], line["end_thread_cpu"])
-    return charges, left_out
+    return charges, left_out, traced
 
 
 def assert_recomputed(ep_dir):
     state = episode.load_state(ep_dir / STATE_FILE)
-    charges, left_out = recomputed(ep_dir)
+    charges, left_out, traced = recomputed(ep_dir)
     assert state["think_seconds"] == pytest.approx(charges, abs=1e-6), ep_dir
     assert state.get("outside_seconds", 0.0) == pytest.approx(left_out, abs=1e-6)
+    assert state.get("trace_seconds", 0.0) == pytest.approx(traced, abs=1e-6)
     return state
 
 
@@ -247,17 +255,22 @@ def test_each_outside_call_is_credited_within_the_wait_its_design_recorded(plays
 
 
 @pytest.mark.parametrize("design", UNBOUND)
-def test_a_run_whose_clock_leaves_no_wait_out_keeps_no_ledger_and_the_clock_of_the_other_credits(plays, design):
+def test_a_run_whose_clock_leaves_no_wait_out_keeps_no_outside_call_and_the_clock_of_the_other_credits(plays, design):
     """The row without the MCP on the generation_time preset, a reference policy on the rig set of a run that lists the
-    diagnostics server, a port on a declared preset of the AssetOpsBench rows and the causal agent on the token clock: no ledger,
-    no new key of the state file and no new field of a transcript line, and on the wall clock the charges of the other credits."""
+    diagnostics server, a port on a declared preset of the AssetOpsBench rows and the causal agent on the token clock: no line of
+    an outside call and no key of the outside calls in the state file, a ledger of the writes of the trace alone on the
+    generation_time row whose agent writes a trace, and else no ledger and no new field of a transcript line, and on the wall
+    clock the charges of the other credits and of the writes of the trace."""
     run_dir, _endpoint = plays[design]
     ep_dir = run_dir / "seed000000"
     assert read_rows(run_dir)[0]["error"] == ""
-    assert not (ep_dir / outside_calls.NAME).exists()
+    kinds = {line["kind"] for line in outside_calls.lines_since(ep_dir, 0)[0]}
+    assert kinds == ({outside_calls.TRACE} if design == "no_mcp" else set()), kinds  # the scripted check records its model calls
     state = assert_recomputed(ep_dir) if design in ("no_mcp", "oracle") else episode.load_state(ep_dir / STATE_FILE)
-    assert not [key for key in ("outside_cursor", "outside_spans", "model_requests", "outside_seconds") if key in state]
-    assert not [line for line in transcript.read(ep_dir) if "outside_read" in line]
+    assert not [key for key in ("outside_spans", "model_requests", "outside_seconds") if key in state]
+    if not kinds:
+        assert not (ep_dir / outside_calls.NAME).exists() and "outside_cursor" not in state
+        assert not [line for line in transcript.read(ep_dir) if "outside_read" in line]
 
 
 @pytest.mark.parametrize("design", (*WITH_MCP, *UNBOUND))

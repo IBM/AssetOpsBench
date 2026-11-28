@@ -7,12 +7,15 @@ list from 0, "part": "start" or "end", "fields": ...}; an end line holds the fie
 start line, so a prompt is written once, and records() merges the two, which gives the record of the end file, and gives a record
 that a kill cut off its start line alone. The driver binds the episode folder around the runner (bound); outside an episode
 nothing is written. The binding is module-wide, so that a port that plays its steps in a thread reaches it, as the idle hook
-(CausalDiagnosis.agents.utils.idle_hook) does."""
+(CausalDiagnosis.agents.utils.idle_hook) does. Each write of a line, its copy, its comparison and its append, is one span of the
+ledger of the episode (CausalDiagnosis.utils.outside_calls.spanned), which the thinking clock does not charge where it charges
+wall seconds, so that the trace is not charged as the agent's thinking."""
 import copy
 import json
 from contextlib import contextmanager
 from pathlib import Path
 
+from CausalDiagnosis.utils import outside_calls
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked
 
 NAME = "trace.jsonl"
@@ -45,16 +48,18 @@ def _append(kind, index, part, fields):
 def started(kind, index, fields):
     """The start line of a record: its fields as they stand."""
     if _FOLDER is not None:
-        # a deep copy, so that a list or a dict that the record changes in place differs from its start value in ended
-        _STARTS[(kind, index)] = copy.deepcopy(fields)
-        _append(kind, index, "start", fields)
+        with outside_calls.spanned(outside_calls.TRACE):
+            # a deep copy, so that a list or a dict that the record changes in place differs from its start value in ended
+            _STARTS[(kind, index)] = copy.deepcopy(fields)
+            _append(kind, index, "start", fields)
 
 
 def ended(kind, index, fields):
     """The end line of a record: the fields that it gained or changed since its start line, every field without one."""
     if _FOLDER is not None:
-        start = _STARTS.pop((kind, index), {})
-        _append(kind, index, "end", {key: value for key, value in fields.items() if key not in start or start[key] != value})
+        with outside_calls.spanned(outside_calls.TRACE):
+            start = _STARTS.pop((kind, index), {})
+            _append(kind, index, "end", {key: value for key, value in fields.items() if key not in start or start[key] != value})
 
 
 @contextmanager

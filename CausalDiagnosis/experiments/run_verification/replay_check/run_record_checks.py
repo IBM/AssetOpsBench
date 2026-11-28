@@ -158,7 +158,8 @@ def outside_call_checks(ep_dir, meta, label):
     on a row with request lines, fewer request openings than model calls in llm_calls.json, a model request that the benchmark's
     client did not send, whose time inside an outside call would leave the charge (v); a row without request lines, such as
     that of the scripted wiring check, whose backend sends no request, has no such count. The lines of the ledger bound the number
-    of spans of each outside process, not their length."""
+    of spans of each outside process, not their length. The spans of the writes of the trace are no call of a server, so a ledger
+    that holds them alone is checked as an episode without the ledger."""
     from CausalDiagnosis.experiments.episode_runners.run_folder_layout import HIDDEN
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import outside_servers
     from CausalDiagnosis.mcp_servers.utils import transcript
@@ -169,6 +170,9 @@ def outside_call_checks(ep_dir, meta, label):
     if not (ep_dir / outside_calls.NAME).is_file():
         return [], []
     recorded, _cursor = outside_calls.lines_since(ep_dir, 0)
+    recorded = [line for line in recorded if line["kind"] != outside_calls.TRACE]
+    if not recorded:
+        return [], []
     opens = [line for line in recorded if "open" in line]
     closes = {line["id"]: line for line in recorded if "close" in line}
     spans = [line for line in opens if line["kind"] == outside_calls.CALL]

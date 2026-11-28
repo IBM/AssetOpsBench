@@ -284,8 +284,8 @@ def catch_up(state, folder):
     read_outside_calls(state, folder)
     u = state["charged_until_mono"]
     state["credited_segments"] = thinking_clock.after(segments, u) if u is not None else [list(s) for s in thinking_clock.merged(segments)]
-    if u is not None and "outside_spans" in state:
-        for kept in (state["outside_spans"], state["model_requests"]):
+    if u is not None:
+        for kept in (state[name] for name in ("outside_spans", "model_requests", "trace_spans") if name in state):
             for key in [key for key, (_open, close) in kept.items() if close is not None and close <= u]:
                 del kept[key]
 
@@ -294,17 +294,25 @@ def read_outside_calls(state, folder):
     """The lines of the ledger of outside calls (CausalDiagnosis.utils.outside_calls) since the last read, in the generation_time
     mode alone: the spans of the calls and the openings of outside servers and the model requests of the agent, each kept as it
     was recorded, [open, close] with None while it is open, so that every counted call forms O minus M from what is on record at
-    its entry (outside_segments) and a reading later than the entry stays out of that call. No derived segment is kept, so a
-    request that a later read closes still leaves the instants of a span that it overlaps. A line opened before the handover
-    belongs to an earlier play of the folder and is not taken, nor is the close of a span that was not taken. The keys come in
-    with the first read of a ledger, so the state of an episode without one keeps its keys."""
+    its entry (outside_segments) and a reading later than the entry stays out of that call, and the spans of the writes of the
+    episode's trace, each one closed line (trace_segments). No derived segment is kept, so a request that a later read closes
+    still leaves the instants of a span that it overlaps. A line opened before the handover belongs to an earlier play of the
+    folder and is not taken, nor is the close of a span that was not taken. The cursor comes in with the first read of a ledger,
+    the keys of the outside calls with their first line and those of the trace with its first line, so the state of an episode
+    without a ledger keeps its keys, and that of an episode whose ledger holds the trace alone gains no key of the outside calls."""
     if not (Path(folder) / outside_calls.NAME).is_file() or not charges_wall_seconds(EpisodeConfig.from_json(state["config"])):
         return
-    for key, empty in (("outside_cursor", 0), ("outside_spans", {}), ("model_requests", {}), ("outside_seconds", 0.0)):
-        state.setdefault(key, empty)
+    state.setdefault("outside_cursor", 0)
     lines, state["outside_cursor"] = outside_calls.lines_since(folder, state["outside_cursor"])
     handover = state.get("handover_mono")
     for line in lines:
+        if line["kind"] == outside_calls.TRACE:
+            state.setdefault("trace_seconds", 0.0)
+            if handover is not None and line["open"] >= handover:
+                state.setdefault("trace_spans", {})[str(line["id"])] = [line["open"], line["close"]]
+            continue
+        for key, empty in (("outside_spans", {}), ("model_requests", {}), ("outside_seconds", 0.0)):
+            state.setdefault(key, empty)
         kept = state["model_requests"] if line["kind"] == outside_calls.REQUEST else state["outside_spans"]
         key = str(line["id"])
         if "open" in line:
@@ -326,6 +334,13 @@ def outside_segments(state, e):
     return thinking_clock.minus(up_to_e(state["outside_spans"]), up_to_e(state["model_requests"]))
 
 
+def trace_segments(state):
+    """T, the spans in which the agent's process wrote the trace of its episode, credited whole: the harness writes them around
+    a model call and around a plan, never inside a model request, so the instants of the requests are not taken out of them and
+    the credit reads the same on a run with request lines and on one without. Nothing for a state without them."""
+    return [tuple(span) for span in state.get("trace_spans", {}).values()]
+
+
 def accrued_thinking(state_path, now_mono=None):
     """(seconds, cycles) that a counted call entering at now_mono would be charged, |[u, now] \\ B| through the cycle rule with
     the carried rest, the monotonic clock read now when None. It moves neither the cursor nor the rest: the state file is read
@@ -340,7 +355,8 @@ def accrued_thinking(state_path, now_mono=None):
         seconds = token_seconds(config, generated_total(config, folder) - state.get("generated_tokens_read", 0))
     else:
         now_mono = MONOTONIC_CLOCK() if now_mono is None else now_mono
-        seconds = thinking_clock.charge(state["charged_until_mono"], now_mono, state["credited_segments"] + outside_segments(state, now_mono))
+        seconds = thinking_clock.charge(state["charged_until_mono"], now_mono,
+                                        state["credited_segments"] + outside_segments(state, now_mono) + trace_segments(state))
     cycles, _seconds, _carried = think_cycles(config, state["think_seconds_carried"], seconds)
     return seconds, cycles
 
@@ -403,9 +419,12 @@ def step(state, env, action, entered, folder, generated=None):
         spent = token_clock.seconds_since_last_call(state, env.config, generated)
     else:
         u, e = state["charged_until_mono"], entered["mono"]
-        spent = thinking_clock.charge(u, e, state["credited_segments"] + outside_segments(state, e))
+        credited, outside = state["credited_segments"], outside_segments(state, e)
+        spent = thinking_clock.charge(u, e, credited + outside + trace_segments(state))
         if "outside_seconds" in state:  # what O minus M took off this charge beyond the other credits
-            state["outside_seconds"] += thinking_clock.charge(u, e, state["credited_segments"]) - spent
+            state["outside_seconds"] += thinking_clock.charge(u, e, credited) - thinking_clock.charge(u, e, credited + outside)
+        if "trace_seconds" in state:  # what the writes of the trace took off it beyond those
+            state["trace_seconds"] += thinking_clock.charge(u, e, credited + outside) - spent
         # the cursor passes the entry with the charge, so a call whose line is never written is not charged again by the next
         # call; its service line, when it comes, advances from max(u, e) as from u
         state["charged_until_mono"] = max(u, e)
