@@ -36,7 +36,8 @@ failure modes that fmsr files under the asset's own class, or, where it files no
 those of that component and the other components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its
 components, its served fields, its start's and healthy levels, the development starts nearest the start, which the ranking ranks
 after it, and the MCP's price and duration of the replacement, with illustrative readings, normal range, probabilities and
-predicted effects (ROW_EXAMPLES). Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
+predicted effects, and the fault probability of each component that the listed candidates give as the MCP sums its belief
+(ROW_EXAMPLES). Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
 identifier copied from them is never released evidence. The examples of
 AssetOpsBench and those adapted from them stay as they are on every row, and every example stays as it is on the rows without the
 MCP.
@@ -56,6 +57,7 @@ sub-agent on to another. An example written for this port cites evidence in the 
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
 # ----- the paper's, byte for byte -----
 
@@ -787,14 +789,13 @@ def diagnosis_named(row):
 
 # The examples of the CausalDiagnosis MCP, the TaskAgent's lookup_fix and the FMSR agent's, written for the asset of a run with the
 # CausalDiagnosis MCP. Names, fields, levels, the repair manual and the failure modes are the asset's; the readings and their normal
-# range, the probabilities, the predicted addressing and recovery and the recovery posterior are illustrative values, the made-up
-# examples' own, since no example can show what the model of an episode will answer.
+# range, the probabilities of the candidates, the predicted addressing and recovery and the recovery posterior are illustrative
+# values, the made-up examples' own, since no example can show what the model of an episode will answer; the current fault
+# probabilities follow from the listed candidates (ranking_example).
 ILLUSTRATIVE_READING = ("7.9", 5.5, 7.5)  # the value of the reading and the normal range of its field
 ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates of the ranking
 RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the ranking ranks after the example start (McpRow.ranked)
 ILLUSTRATIVE_RERANKING = (0.91, 0.06)  # the probabilities of the two candidates of the ranking after the last reading
-ILLUSTRATIVE_FAULT = (0.93, 0.71, 0.52, 0.34)  # the current fault probability of the faulty components of the start, in order
-ILLUSTRATIVE_HEALTHY_FAULT = 0.02  # the current fault probability of a component at its healthy level in the start
 ILLUSTRATIVE_EFFECT = (0.95, 0.81, 0.97)  # addresses_fault and recovery of the prediction, and the recovery posterior of its verification
 
 
@@ -870,9 +871,10 @@ Action Input 2: {evidence_summary(row)}"""
 
 def ranking_example(row):
     _group, first, second = _readings(row)
-    candidates, start, healthy = _candidates(row), dict(row.levels), dict(row.healthy)
-    faulty = iter(ILLUSTRATIVE_FAULT)
-    current = {c: next(faulty, ILLUSTRATIVE_FAULT[-1]) if start[c] != healthy[c] else ILLUSTRATIVE_HEALTHY_FAULT for c in row.components}
+    candidates, healthy = _candidates(row), dict(row.healthy)
+    # E5 of the MCP (belief_at_one_cycle.current_marginals) over the listed candidates: a component's fault probability is the summed
+    # probability of the candidates that hold it off its healthy level, in decimals, so the sum keeps the places of its terms
+    current = {c: float(sum(Decimal(str(p)) for k, p in zip(candidates, ILLUSTRATIVE_RANKING) if k[c] != healthy[c])) for c in row.components}
     answer = {"evidence_ids": [f"obs/1/{first}", f"obs/1/{second}"],
               "candidates": [{"rank": i + 1, "combination": c, "probability": p} for i, (c, p) in enumerate(zip(candidates, ILLUSTRATIVE_RANKING))],
               "current_fault_probability": current, "read_first": False}

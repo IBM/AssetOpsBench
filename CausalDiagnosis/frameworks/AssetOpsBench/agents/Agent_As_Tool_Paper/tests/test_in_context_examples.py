@@ -723,6 +723,21 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
         assert not any(word in text for word in (examples.MADE_UP_ASSET, "compressor", "condenser", "evaporator", "chiller", "Supply Temperature"))
 
 
+def test_the_fault_probability_of_each_component_in_the_ranking_example_is_the_mass_of_the_listed_candidates_that_hold_it_faulty(rig_start, rig_ranked):
+    """On a run with the CausalDiagnosis MCP the ranking example states for each component the summed probability of the listed
+    candidates that hold it off its healthy level, as the MCP sums its belief (E5, belief_at_one_cycle.current_marginals), so no
+    component reads less likely faulty than the candidates above it show it. The control: a component that some listed candidate
+    holds faulty is stated with a positive probability."""
+    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
+    [(tool, ranked)] = tool_observations(examples.ranking_example(row))
+    healthy, current = dict(row.healthy), ranked["current_fault_probability"]
+    assert tool == "rank_root_causes" and set(current) == set(row.components)
+    for c in row.components:
+        held = sum(k["probability"] for k in ranked["candidates"] if k["combination"][c] != healthy[c])
+        assert abs(current[c] - held) < 1e-9, (c, current[c], held)
+    assert any(current[c] > 0 for c in row.components if any(k["combination"][c] != healthy[c] for k in ranked["candidates"]))
+
+
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
 def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_on_a_run_with_the_mcp(world, rig_start, rig_ranked, servers):
     """Every site_id that an Action Input of the WO agent's examples names, split as the engine splits it, against the site of the
