@@ -50,15 +50,19 @@ def one_line(text):
 
 
 # ----- the engine's forms of an argument -----
-def _object_from_text(value):
-    """An object argument that the engine's key=value form passes as text: a text that is a JSON object is read as that
-    object, so that the model checks the object. Any other value passes unchanged and the model refuses it as before."""
-    if isinstance(value, str) and value.strip().startswith("{"):
+def _as_the_server_reads(value):
+    """An argument whose listed type is not text, read as IBM's servers read it before they check it: FastMCP replaces a text
+    that is JSON by the value it holds, unless that value is a text or a number (pre_parse_json of mcp's func_metadata, for every
+    argument whose type is not text), so that a list, an object or no value that the engine's key=value form passes as text, as
+    in options={"k": 1} or limit=null, reaches the model as the server reads it. Any other value passes unchanged, and the
+    model refuses it as the server would."""
+    if isinstance(value, str):
         try:
             parsed = json.loads(value)
-        except ValueError:
+        except json.JSONDecodeError:
             return value
-        return parsed if isinstance(parsed, dict) else value
+        if not isinstance(parsed, (str, int, float)):
+            return parsed
     return value
 
 
@@ -137,15 +141,19 @@ def _kind(prop):
 def _field(prop, required):
     kind = _kind(prop)
     description = prop.get("description", "")
-    # the reading of the engine's forms follows the type of the listed schema, for any tool of any server
-    if kind is dict:
-        kind = Annotated[dict, BeforeValidator(_object_from_text)]
+    # the reading of the engine's forms follows the type of the listed schema, for any tool of any server: a text reads the
+    # engine's forms of a text, and a field of any other one listed type reads a JSON text as the server does (an open field,
+    # Any, refuses no value and goes as written)
     if required:
         if kind is str:
             kind = Annotated[str, BeforeValidator(_text_from_engine)]
+        elif kind is not Any:
+            kind = Annotated[kind, BeforeValidator(_as_the_server_reads)]
         return kind, Field(..., description=description)
     if kind is str:
         return Annotated[Optional[str], BeforeValidator(_optional_text_from_engine)], Field(default=prop.get("default"), description=description)
+    if kind is not Any:
+        return Annotated[Optional[kind], BeforeValidator(_as_the_server_reads)], Field(default=prop.get("default"), description=description)
     return Optional[kind], Field(default=prop.get("default"), description=description)
 
 
