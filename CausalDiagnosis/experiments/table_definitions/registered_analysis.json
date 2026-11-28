@@ -73,7 +73,8 @@
     "h2_prime": {
       "preset": "deterioration", "start_set": "test", "measures": ["pass", "reward"], "direction": "above", "size": 6,
       "tests": [["H2'a", "plan_execute+mcp", "plan_execute"], ["H2'b", "agent_as_tool+mcp", "agent_as_tool"], ["H2'c", "causal+mcp", "causal"]],
-      "holds": "both paired differences lie above zero and both Holm decisions reject", "floor": "none"
+      "holds": "both paired differences lie above zero and both Holm decisions reject", "floor": "none",
+      "sensitivity": "the reward and the success of every row read again with the credit of a declaration at zero, as the columns reward_zero_credit and success_zero_credit of the tables AGENTS and STRATA print them, beside the coverage and the Top-1 of a predictor that abstains by declaring, descriptive, with no test, no Holm family and no decision"
     },
     "h0": {
       "preset": "base", "start_set": "test", "measures": ["judge_pass", "pass"], "direction": "two-sided", "size": 13,

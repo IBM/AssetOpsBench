@@ -16,6 +16,7 @@ PAPER_PROTOCOL = "paper"  # five judge calls at temperature 0.3, the only protoc
 PROPORTIONS = frozenset({"pass", "success", "separable", "commitment_on_inseparable", "diagnosis_all_correct", "recovered", "abstained",
                          "abstention_correct", "abstention_cites_reading", "judge_pass", "faulty_set_right", "restored_clean", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok", "static_faulty_set_correct", "static_repairs_match_oracle",
                          "test_first", "level_accuracy", "scope_pass", "diagnosis_wrong", "unmatched_evidence", "judge_record_cut", "judge_passed_unrecovered",
+                         "success_zero_credit", "selective_coverage", "diagnosed",
                          *(f"{criterion}_majority" for criterion in JUDGE_CRITERIA)})
 FACTORS = ("config", "agent", "model", "clock_mode", "surface", "guidance_level", "diagnostics_server", "prices", "verifier_scope", "ranking_model")
 IDENTITY = ("seed", "scenario_id")
@@ -26,12 +27,13 @@ IDENTITY = ("seed", "scenario_id")
 # incomplete and its tests are not run. A test holds every share, graded outcome and the reward to one entry.
 OUTCOME_COUNTING = {
     **dict.fromkeys(("pass", "scope_pass", "success", "diagnosis_all_correct", "faulty_set_right", "recovered", "restored_clean", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok",
-                     "abstention_correct", "abstention_cites_reading"), "failure"),
-    **dict.fromkeys(("graded_pass", "graded_top1", "reward"), "zero"),
-    **dict.fromkeys(("diagnosis_wrong", "unmatched_evidence", "commitment_on_inseparable", "abstained", "separable"), "left out"),
-    **dict.fromkeys(("level_accuracy", "test_first", "judge_passed_unrecovered", "judge_record_cut"), "derived"),
+                     "abstention_correct", "abstention_cites_reading", "success_zero_credit"), "failure"),
+    **dict.fromkeys(("graded_pass", "graded_top1", "reward", "reward_zero_credit"), "zero"),
+    **dict.fromkeys(("diagnosis_wrong", "unmatched_evidence", "commitment_on_inseparable", "abstained", "separable", "selective_coverage"), "left out"),
+    **dict.fromkeys(("level_accuracy", "test_first", "judge_passed_unrecovered", "judge_record_cut", "diagnosed"), "derived"),
     **dict.fromkeys(("static_faulty_set_correct", "static_repairs_match_oracle"), "failure"),
 }
+REWARD_OUTCOMES = frozenset({"reward", "reward_zero_credit"})  # the outcomes that read the reward, undefined where the cost of the oracle is unknown
 STATIC_OUTCOMES = frozenset({"static_faulty_set_correct", "static_repairs_match_oracle"})  # counted on a played static answer
 # the outcomes that an unscored played gym episode reads as 0
 VERIFIED_OUTCOMES = frozenset(m for m, rule in OUTCOME_COUNTING.items() if rule in ("failure", "zero") and m not in STATIC_OUTCOMES)
@@ -67,7 +69,7 @@ def counts_as_failure(episode, metric):
         return mode == "static"
     # the reward of an episode that the verifier scored but whose oracle cost is unknown is undefined and stays out; every other
     # empty cell of these outcomes on a played gym episode counts
-    return mode == "gym" and metric in VERIFIED_OUTCOMES and (metric != "reward" or as_bool(episode.get("pass")) is None)
+    return mode == "gym" and metric in VERIFIED_OUTCOMES and (metric not in REWARD_OUTCOMES or as_bool(episode.get("pass")) is None)
 
 
 def cluster_of(episode):

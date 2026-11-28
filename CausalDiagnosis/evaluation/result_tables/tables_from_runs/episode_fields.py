@@ -9,6 +9,7 @@ from CausalDiagnosis.evaluation.metrics import judge_records  # the one rule of 
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.evaluation.result_tables import pooling_rules
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import OURS
+from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered  # the credit of a declaration that the stored rewards were scored with
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
 from . import episode_files, cell_statistics
 
@@ -263,6 +264,11 @@ def tokens_used(episode):
     return None if None in cells else sum(cells)
 
 
+def submitted_diagnosis(log):
+    """Whether the hidden log holds the write of a diagnosis, which a declaration, a finish and the end of the episode are not."""
+    return any(event.get("event") == "submit_diagnosis" for event in log)
+
+
 def wrong_diagnosis(episode, log):
     """Whether the diagnosis an episode submitted is wrong, read from the top-1 cell and the write in the hidden log, the
     one the verifier scores, so it asks for no label and no cell that a run has not written. An episode that declared or wrote no
@@ -271,7 +277,33 @@ def wrong_diagnosis(episode, log):
     correct = cell_statistics.value(episode, "diagnosis_all_correct")
     if correct is None or log is None:
         return ""
-    return correct == 0 and any(event.get("event") == "submit_diagnosis" for event in log)
+    return correct == 0 and submitted_diagnosis(log)
+
+
+def diagnosed(log):
+    """Whether the episode wrote a diagnosis, the count that the selective Top-1 divides by. Empty without a hidden log, as
+    diagnosis_wrong is, since a diagnosis cannot be told from none without it."""
+    return "" if log is None else submitted_diagnosis(log)
+
+
+def reward_zero_credit(episode, credit):
+    """The reward of an episode with the credit of a declaration at zero, read from its row of scores.csv alone: the reward less the
+    credit exactly where the outcome term came from a declaration, which is where the cited evidence holds, the declaration is
+    correct and the episode is no pass (the branches of verifier.reward), and the reward as it stands elsewhere. Empty where the
+    reward is empty."""
+    reward = as_float(episode.get("reward"))
+    if reward is None:
+        return ""
+    from_declaration = (as_bool(episode.get("provenance_ok")) is True and as_bool(episode.get("abstention_correct")) is True
+                        and as_bool(episode.get("pass")) is not True)
+    return reward - credit if from_declaration else reward
+
+
+def selective_coverage(episode):
+    """Whether the episode did not declare insufficient evidence, the coverage of a predictor that abstains by declaring: the
+    complement of the declared share (abstained), empty where abstained is."""
+    declared = as_bool(episode.get("abstained"))
+    return "" if declared is None else not declared
 
 
 def add_derived_fields(episodes):
@@ -283,7 +315,10 @@ def add_derived_fields(episodes):
     cell on the starts whose first ranking puts two levels of one faulty set on top, empty elsewhere), test_first, whether
     the first plan of the causal agent was a test first plan (empty without a first plan), deviations, the surprises cell
     of the causal agent under the paper's name, and turns_capped, the turns to a correct diagnosis capped at the step limit
-    of the run (capped_turns). The realized elimination comes from add_elimination_fields."""
+    of the run (capped_turns). The declaration fields follow: reward_zero_credit and success_zero_credit, the reward and the success
+    with the credit of a declaration at zero (the success of that rule is the pass), from the cells of scores.csv, and
+    selective_coverage and diagnosed, which the selective Top-1 of the tables reads. The realized elimination comes from add_elimination_fields."""
+    credit = registered.reward_numbers()["declaration_credit"]
     for e in episodes:
         log, trajectory = episode_files._hidden_log(e), episode_files._trajectory(e)
         e["thinking_cycles"] = thinking_cycles(e, log)
@@ -306,6 +341,10 @@ def add_derived_fields(episodes):
         e["refuted_repair"] = refuted_repair(e)
         e["work_orders"] = None if log is None else sum(1 for entry in log if entry.get("event") == "work_order_created")
         e["ranking_calls"] = ranking_calls(e, log)
+        e["reward_zero_credit"] = reward_zero_credit(e, credit)
+        e["success_zero_credit"] = as_bool(e.get("pass"))  # a declaration earns nothing, so success reduces to the pass
+        e["selective_coverage"] = selective_coverage(e)
+        e["diagnosed"] = diagnosed(log)
     return episodes
 
 

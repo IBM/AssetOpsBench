@@ -6,7 +6,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier  #
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import AS_RELEASED, HEALTHY_CONTROL_PRESET, HEALTHY_CONTROL_ROWS, HYPOTHESIS_MEASURES, TRAINING_PRESET, row_label
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
-from . import episode_files, cell_statistics, family_correction, episode_selection, episode_fields, training_tables
+from . import episode_files, cell_statistics, declaration_cells, family_correction, episode_selection, episode_fields, training_tables
 
 
 # the strata of STRATA.csv: the separable starts under the reference policy's separability and under E18 beside the inseparable
@@ -280,8 +280,9 @@ def in_stratum(episode, stratum):
 
 def table_strata(episodes, ctx):
     """One row per CONDITION and stratum of the six rows, every clock mode of a preset in rows of its own, with the intervals of
-    pass, success and the share of episodes that declared insufficient evidence (abstained) and the number of episodes in the
-    stratum. A stratum without episodes keeps its row with empty cells, so the strata of an agent read side by side."""
+    pass, success and the share of episodes that declared insufficient evidence (abstained), the declaration cells of
+    declaration_cells.py and the number of episodes in the stratum. A stratum without episodes keeps its row with empty cells, so the
+    strata of an agent read side by side."""
     rows = []
     for condition, eps in cell_statistics.groups(episode_selection.agent_episodes(episodes, every_clock_mode=True), *episode_selection.CONDITION).items():
         for stratum in STRATA:
@@ -289,6 +290,7 @@ def table_strata(episodes, ctx):
             row = {**dict(zip(episode_selection.CONDITION, condition)), "stratum": stratum, "n": len(inside)}
             for m in ("pass", "success", "abstained"):
                 row.update(cell_statistics.summary(inside, m, ctx))
+            row.update(declaration_cells.declaration_cells(inside, ctx))
             rows.append(cell_statistics.trace(ctx, row, inside))
     return rows
 

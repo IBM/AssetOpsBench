@@ -417,7 +417,8 @@ def test_the_agent_tables_hold_every_clock_mode_while_the_pairs_keep_the_clock_m
     # the graded measures and the normalized score are descriptive columns after the verified outcome, and the replays close the row;
     # pass^k for every k up to the start states of a combination follows Pass, and the production loss follows the cost
     graded = ["pass", *(f"pass_k{k}" for k in aggregate.PASS_KS), "diagnosis_all_correct", "faulty_set_right", "restored_clean", "graded_top1", "graded_pass"]
-    measured = ["success", "reward", "diagnosis_wrong", "abstained", "unmatched_evidence", "llm_calls", "cost", "cost_normalized", "downtime_total",
+    measured = ["success", "reward", "diagnosis_wrong", "abstained", "unmatched_evidence", "reward_zero_credit", "success_zero_credit", "selective_coverage", "selective_top1",
+                "llm_calls", "cost", "cost_normalized", "downtime_total",
                 "turns_rmst", "detection_delay", "repair_delay", "judge_kappa"]
     assert columns["AGENTS"] == [*condition, "n", "played", "planned", "unscored", "unjudged", "incomplete", "refused", "replicates", "read",
                                  *[f"{m}{part}" for m in graded for part in ("", "_low", "_high", "_se", "_n")], "normalized_score", "normalized_score_n",
@@ -440,7 +441,9 @@ def test_the_agent_tables_hold_every_clock_mode_while_the_pairs_keep_the_clock_m
                                 "thinking_cycles_p", "status", "pairs", "clusters", "holm_p", "reject", "vs_bare_llm_calls_diff", "vs_bare_llm_calls_diff_low",
                                 "vs_bare_llm_calls_diff_high", "vs_bare_llm_calls_p", "vs_bare_thinking_cycles_diff", "vs_bare_thinking_cycles_diff_low",
                                 "vs_bare_thinking_cycles_diff_high", "vs_bare_thinking_cycles_p", "vs_bare_pairs", "vs_bare_clusters"])
-    assert columns["STRATA"] == aggregate.with_standard_errors([*condition, "stratum", "n", "pass", "pass_low", "pass_high", "pass_n", "success", "success_low", "success_high", "success_n", "abstained", "abstained_low", "abstained_high", "abstained_n"])
+    assert columns["STRATA"] == aggregate.with_standard_errors([*condition, "stratum", "n", "pass", "pass_low", "pass_high", "pass_n", "success", "success_low", "success_high", "success_n", "abstained", "abstained_low", "abstained_high", "abstained_n",
+                                                                         *[f"{m}{part}" for m in ("reward_zero_credit", "success_zero_credit", "selective_coverage", "selective_top1")
+                                                                           for part in ("", "_low", "_high", "_n")]])
     for table in ("AGENTS", "AGENTS_pairs", "A13_A17", "CALLS", "STRATA"):
         assert list(_csv(out / f"{table}.csv")[0]) == columns[table] and len(_csv(out / f"{table}.csv")) == len(tables[table])
 

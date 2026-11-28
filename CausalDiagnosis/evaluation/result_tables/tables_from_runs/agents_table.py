@@ -7,7 +7,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier  #
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES
 from CausalDiagnosis.evaluation.metrics.table_statistics import cluster_bootstrap, majority_share, ratio
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
-from . import cell_statistics, family_correction, episode_selection, episode_fields, judge_tables
+from . import cell_statistics, declaration_cells, family_correction, episode_selection, episode_fields, judge_tables
 
 
 def turns_summary(episodes, ctx):
@@ -97,8 +97,9 @@ def table_agents(episodes, ctx):
     evidence, the verifier's reward, the share of episodes whose submitted diagnosis is wrong (diagnosis_wrong), the share of
     episodes that declared insufficient evidence (abstained), the model calls per episode, cost, normalized cost, the production loss
     within the cost (downtime_total), the time to work order and the time to repair (detection_delay and repair_delay of the
-    verifier, over the episodes that have one), the restricted mean survival time over turns to a correct diagnosis (turns_summary)
-    and pass^k for every k of PASS_KS (pass_hat_k), with the hypotheses in AGENTS_pairs."""
+    verifier, over the episodes that have one), the restricted mean survival time over turns to a correct diagnosis (turns_summary),
+    pass^k for every k of PASS_KS (pass_hat_k) and the declaration cells of declaration_cells.py beside them, with the hypotheses in
+    AGENTS_pairs."""
     rows = []
     nothing = {start_key(e): e for e in episodes if e.get("agent") == DO_NOTHING and e.get("mode") == "gym"}
     for condition, eps in cell_statistics.groups(episode_selection.agent_episodes(episodes, every_clock_mode=True), *episode_selection.CONDITION).items():
@@ -110,6 +111,7 @@ def table_agents(episodes, ctx):
         row.update(judge_tables.judge_kappa(eps, ctx))
         row.update(exact_match_floor(eps, row["faulty_set_right"], ctx))
         row.update(replay_cells(eps))
+        row.update(declaration_cells.declaration_cells(eps, ctx))
         rows.append(cell_statistics.trace(ctx, row, eps))
     return rows
 

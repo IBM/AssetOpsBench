@@ -2,9 +2,9 @@
 the harm of the advice an agent followed, the calibration of the recovery rate prediction at the reading that verifies a plan,
 the error of the cost prediction of every plan acted on beside a baseline that predicts the plan's price and downtime alone,
 the coverage of the predicted intervals and the error of the predicted readings beside a baseline that holds the current
-readings, the verdict of the post repair check recomputed offline with its false alarms and misses, the production lost and
-the failures in the cycles the clock charged to thinking, and the ranking metrics at the hidden combination of the moment of
-each answer.
+readings, the verdict of the post repair check recomputed offline with its false alarms and misses and the precision of its
+confirmations, the production lost and the failures in the cycles the clock charged to thinking, and the ranking metrics at the
+hidden combination of the moment of each answer.
 
 Every measure reads files that the servers and the verifier write: the transcript of the episode (servers/transcript.py), the
 hidden log, released.json, predictions.json and the verdict. None reads trajectory.json or any other record of a runner, so a
@@ -422,10 +422,12 @@ def prediction_measures(visit_list, log, released, predictions, verified, verdic
     """Per plan an agent acted on, counted once at the first visit that cites it, the recovery rate prediction against the
     recovery at its verifying reading, the cost prediction and the price-only baseline against the cost to the restore of the
     asset, the coverage of the predicted intervals and the error of the predicted readings beside a baseline that holds the
-    current readings, and the verdict of the post repair check against the truth at the reading. The verifying reading is the
-    observation of the replayed answer of verify_outcome, else the cycle of the last close by the agent on a component of the
-    plan. verified maps a prediction identifier to that answer. The cost prediction is measured on a row whose rules hold a
-    price, so a row whose cost unit is the call gets no cost error and no price error."""
+    current readings, and the verdict of the post repair check against the truth at the reading, with whether the answer confirmed
+    the repair. The verifying reading is the observation of the replayed answer of verify_outcome, else the cycle of the last close
+    by the agent on a component of the plan. verified maps a prediction identifier to that answer, the one answer that the
+    consistent verdict and the confirmation of a plan are both read from, and a plan whose answer carries no key confirmed keeps no key verdict_confirmed.
+    The cost prediction is measured on a row whose rules hold a price, so a row whose cost unit is the call gets no cost error
+    and no price error."""
     by_id = {p["id"]: p for p in predictions or [] if isinstance(p, dict) and "id" in p}
     observations = {o["n"]: o for o in released.get("observations") or []}
     priced = cost_unit_of(log, released) != "calls"
@@ -459,6 +461,8 @@ def prediction_measures(visit_list, log, released, predictions, verified, verdic
             if observed is not None:
                 predicted = asset.levels(answer["predicted_combination"])
                 row.update(verdict_consistent=bool(answer.get("consistent")), predicted_right=predicted == at)
+                if "confirmed" in answer:
+                    row["verdict_confirmed"] = answer["confirmed"]
                 values = (observations.get(observed) or {}).get("values") or {}
                 if predicted == at:
                     inside = [low <= values[f] <= high for f, (_m, low, high, _q) in (record.get("predicted") or {}).items() if f in values]
@@ -574,6 +578,8 @@ STATISTICS = (  # (cell, the per episode items of the row, the statistic over th
     ("readings_skill", lambda m: [(p["error_hold"] - p["error_mcp"], p["error_hold"]) for p in m.get("plans", []) if p.get("errors")], RATIO),
     ("false_alarm", lambda m: [(float(not p["verdict_consistent"]), 1) for p in m.get("plans", []) if p.get("predicted_right") is True], RATIO),
     ("miss", lambda m: [(float(p["verdict_consistent"]), 1) for p in m.get("plans", []) if p.get("predicted_right") is False], RATIO),
+    # the share of the plans that the replayed answer confirmed whose predicted combination is the truth at the verifying reading
+    ("confirmation_precision", lambda m: [(float(p["predicted_right"]), 1) for p in m.get("plans", []) if p.get("verdict_confirmed") is True], RATIO),
     ("ac1", lambda m: [(a["ac1"],) for a in m.get("ranking", [])], MEAN),
     ("ack", lambda m: [(a["ack"],) for a in m.get("ranking", [])], MEAN),
     ("mrr", lambda m: [(a["rr"],) for a in m.get("ranking", [])], MEAN),

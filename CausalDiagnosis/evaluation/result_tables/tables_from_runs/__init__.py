@@ -43,6 +43,7 @@ the full row of the agent's switches.
 
 from . import episode_files
 from . import cell_statistics
+from . import declaration_cells
 from . import family_correction
 from . import episode_selection
 from . import ablation_tables
