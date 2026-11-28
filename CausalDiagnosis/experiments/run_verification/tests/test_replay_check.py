@@ -107,6 +107,7 @@ def _set_meta(run_dir, **fields):
 
 COMMIT = "c" * 40  # a made-up commit for the tests that read the tree under test as a clone of the run's commit
 TEST = "CausalDiagnosis/experiments/run_verification/tests/test_replay_check.py"
+TREE_RULES = ledger.code_identity.tree_record_reasons  # the tree rules of the start check, before a test stands them in
 
 
 def _set_commit(run_dir, commit):
@@ -117,9 +118,11 @@ def _set_commit(run_dir, commit):
 
 
 def _played_at(run_dir, monkeypatch, commit=COMMIT, here=COMMIT):
-    """The run names commit as its commit, and the tree under test reads as a clone at here (None: no repository of its own)."""
+    """The run names commit as its commit, and the tree under test reads as a clean clone at here that passes the tree rules of the
+    start check (None: no repository of its own, which fails them)."""
     _set_commit(run_dir, commit)
     monkeypatch.setattr(ledger.code_identity, "git_state", lambda paths, root=ROOT: (here, [] if here else None))
+    monkeypatch.setattr(ledger.code_identity, "tree_record_reasons", (lambda root=None: []) if here else TREE_RULES)
 
 
 def _write_transcript(ep_dir, lines, renumber=True):
@@ -633,9 +636,13 @@ def _tree_copy(folder, path, old, new):
 
 def _certify_in(tree, run_dir):
     """The certificate command of verify_results_folder.py run by the code of another tree on a run folder, the tree committed as a
-    repository of its own and the run naming that commit as its own."""
+    repository of its own whose commit stands on the default branch of its origin, as a clone of a pushed commit does, and the run
+    naming that commit as its own."""
     git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.org"]
-    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "the tree under test"]):
+    origin = tree.parent / "origin.git"
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "the tree under test"], ["init", "-q", "--bare", str(origin)],
+                 ["remote", "add", "origin", str(origin)], ["push", "-q", "origin", "HEAD:refs/heads/main"], ["fetch", "-q", "origin"],
+                 ["remote", "set-head", "origin", "main"]):
         subprocess.run([*git, *args], cwd=tree, check=True, capture_output=True, timeout=300)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tree, check=True, capture_output=True, text=True).stdout.strip()
     _set_commit(run_dir, head)
@@ -645,20 +652,28 @@ def _certify_in(tree, run_dir):
     return done
 
 
-def test_the_tree_copy_that_differs_in_a_comment_certifies_and_the_copy_that_differs_in_a_tool_text_does_not(scripted, tmp_path):
-    """The run of the tree under test is certified by a copy of the tree with one more comment line in a server module, whose
-    certificate names that module alone among the changed files, and refused by a copy with one changed word in a tool
-    description, which names the listing of that server and writes no certificate."""
+def test_a_comment_line_in_a_rendering_file_certifies_and_in_a_server_module_or_a_tool_text_does_not(scripted, tmp_path):
+    """The run of the tree under test is certified by a copy of the tree with one more comment line in a rendering module, whose
+    certificate names that module alone among the changed files. A copy with one more comment line in a server module, a file of
+    the list episode of role identity, holds another identity than the run, so it writes no certificate and names the module,
+    although the run names the copy's commit (the rule binds the identity, not the commit). A copy with one changed word in a tool
+    description is refused by the replay, which names the listing of that server and writes no certificate."""
     module = "CausalDiagnosis/mcp_servers/Environment_Actions_MCP/main.py"
+    rendering = "CausalDiagnosis/evaluation/result_tables/leaderboard.py"
     run = scripted("rig")
-    commented = _tree_copy(tmp_path / "commented", module, "\ndef build_server(", "\n# a comment line that changes no behavior\ndef build_server(")
+    commented = _tree_copy(tmp_path / "commented", rendering, "\ndef page(", "\n# a comment line that changes no behavior\ndef page(")
+    identity = _tree_copy(tmp_path / "identity", module, "\ndef build_server(", "\n# a comment line that changes no behavior\ndef build_server(")
     reworded = _tree_copy(tmp_path / "reworded", module, "of what was found and done.", "of what was seen and done.")
     passed = _copy(run, tmp_path / "runs_commented")
     done = _certify_in(commented, passed)
     assert done.returncode == 0, done.stdout + done.stderr
     [certificate] = passed.glob("replay_*.json")
-    assert read_json(certificate)["changed"] == {name: [module] for name in lists_of(module)}
+    assert read_json(certificate)["changed"] == {name: [rendering] for name in lists_of(rendering)}
     assert certificate.name == replay_check.certificate_name(done.head) and read_json(certificate)["checked_commit"] == done.head
+    other = _copy(run, tmp_path / "runs_identity")
+    done = _certify_in(identity, other)
+    assert done.returncode == replay_check.NOT_HERE, done.stdout + done.stderr
+    assert f"differs from the run's in 1 files: {module}" in done.stdout and not list(other.glob("replay_*.json"))
     refused = _copy(run, tmp_path / "runs_reworded")
     done = _certify_in(reworded, refused)
     assert done.returncode == 1, done.stdout + done.stderr
@@ -779,20 +794,35 @@ def test_a_run_whose_only_differences_are_generated_tables_is_certified_with_the
     assert not list(recording.glob("replay_*.json"))
 
 
-def test_certify_writes_only_on_a_clone_of_the_run_s_commit(scripted, tmp_path, monkeypatch, capsys):
-    """certify cannot certify on a tree at another commit than the run's or on a tree that is no repository of its own, such as an
-    upload: it says so with the clone to certify on, writes no certificate and ends with NOT_HERE, which the command of
-    verify_results_folder.py returns, apart from the status 1 of a replay that differs, which wins on such a tree too; on a clone
-    of the run's commit it writes the certificate named by that commit."""
-    for name, here, reason in (("elsewhere", "d" * 40, f"stands at commit {'d' * 12}"), ("upload", None, "is no repository of its own")):
-        run = _copy(scripted("rig"), tmp_path / name)
-        _played_at(run, monkeypatch, here=here)
-        status, result, path = replay_check.certify(run)
-        assert (status, path) == (replay_check.NOT_HERE, None) and not list(run.glob("replay_*.json")), name
-        assert any(f"cannot certify here, since the tree {reason}" in problem and COMMIT[:12] in problem for problem in result["problems"]), result["problems"]
+def test_certify_writes_on_a_clean_tree_of_the_run_s_identity_at_any_commit(scripted, tmp_path, monkeypatch, capsys):
+    """certify writes the certificate on a tree that passes the tree rules of the start check and holds the run's identity, named
+    by the commit of that tree, here another commit than the run's. It cannot certify on a tree that is no repository of its own,
+    such as an upload, nor on one whose identity differs from the run's: it says so with the identity files that differ, writes no
+    certificate and ends with NOT_HERE, which the command of verify_results_folder.py returns, apart from the status 1 of a replay
+    that differs, which wins on such a tree too."""
+    elsewhere = _copy(scripted("rig"), tmp_path / "elsewhere")
+    _played_at(elsewhere, monkeypatch, here="d" * 40)
+    status, _result, path = replay_check.certify(elsewhere)
+    assert status == 0 and path.name == replay_check.certificate_name("d" * 40) and read_json(path)["checked_commit"] == "d" * 40
+    identity = _copy(scripted("rig"), tmp_path / "identity")
+    _played_at(identity, monkeypatch)
+    code = read_json(identity / "run.json")["code"]
+    path = next(iter(code["files"]["episode"]))
+    files = {**code["files"], "episode": {**code["files"]["episode"], path: "0" * 64}}
+    before = ledger.snapshot(identity)
+    _set_meta(identity, code={**code, "files": files, "identity": ledger.identity_of(files, read_json(identity / "run.json")["agent"])})
+    ledger.record_changes(identity, before, TEST, "the copy records another digest of one identity file")
+    status, result, written = replay_check.certify(identity)
+    assert (status, written) == (replay_check.NOT_HERE, None) and not list(identity.glob("replay_*.json"))
+    assert any("cannot certify here, since the identity of the tree" in problem and f"differs from the run's in 1 files: {path}" in problem
+               for problem in result["problems"]), result["problems"]
+    run = _copy(scripted("rig"), tmp_path / "upload")
+    _played_at(run, monkeypatch, here=None)
+    status, result, path = replay_check.certify(run)
+    assert (status, path) == (replay_check.NOT_HERE, None) and not list(run.glob("replay_*.json"))
     capsys.readouterr()
     assert verify_results.main(["--certify", str(run)]) == replay_check.NOT_HERE
-    assert f"{run.name}: cannot certify here, since the tree is no repository of its own" in capsys.readouterr().out
+    assert f"{run.name}: cannot certify here, since the tree is no git repository at its own root" in capsys.readouterr().out
     lines = transcript.read(run / EPISODE)
     answer = next(place for place, line in enumerate(lines) if line["kind"] == "call")
     _write_transcript(run / EPISODE, [{**line, "answer_sha256": "0" * 64} if place == answer else line for place, line in enumerate(lines)], False)
@@ -805,16 +835,17 @@ def test_certify_writes_only_on_a_clone_of_the_run_s_commit(scripted, tmp_path, 
     assert status == 0 and path.name == replay_check.certificate_name(COMMIT)
 
 
-def test_certified_holds_the_certificate_to_the_commit_and_the_platform_of_the_run(scripted, tmp_path, monkeypatch):
-    """certified() accepts a run whose certificate was written at its commit on its platform, and names the reason for a run.json
-    that names another commit and for one that records another platform."""
+def test_certified_holds_the_certificate_to_the_identity_and_the_platform_of_the_run(scripted, tmp_path, monkeypatch):
+    """certified() accepts a run whose certificate binds its identity on its platform, whatever commit its run.json names, and
+    names the reason for a run.json that names another identity and for one that records another platform."""
     run = _copy(scripted("rig"), tmp_path)
     _played_at(run, monkeypatch)
     assert replay_check.certify(run)[0] == 0
     meta = read_json(run / "run.json")
     assert replay_check.certified(run, meta) is None
-    other = {**meta, "code": {**meta["code"], "commit": "e" * 40}}
-    assert replay_check.certified(run, other) == f"its folder holds no replay certificate of its commit {'e' * 12}"
+    assert replay_check.certified(run, {**meta, "code": {**meta["code"], "commit": "e" * 40}}) is None
+    other = {**meta, "code": {**meta["code"], "identity": "e" * 64}}
+    assert replay_check.certified(run, other) == "its replay certificate names another identity of the run or of the tree that wrote it"
     moved = {**meta, "platform": {**meta["platform"], "python": "0.0.0"}}
     assert replay_check.certified(run, moved) == "its replay certificate was written on another platform than its run.json records"
 

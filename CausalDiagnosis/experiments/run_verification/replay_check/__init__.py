@@ -22,21 +22,26 @@ the recorded calls as they were answered, while the file lists of the run decide
 
 certify writes the certificate of a run that replays and counts into its run folder, with an event of its ledger, and of a run
 whose only differences are generated tables, the tables that the tree computes from the recordings and its own code, each of which
-the certificate names. The commit of a run is its record: the certificate is written by a clone of the run's own commit, binds
-that commit and the platform of the replay, and certified() reads a run as replayed only when both equal the commit and the
-platform that the run's run.json recorded. A fault found later is fixed in a new commit, whose rows are played again.
+the certificate names. The identity content of a run is its record: the certificate is written by a clean tree that passes the
+tree rules of the start check and whose identity for the run's agent equals the run's (certify_reasons), a clone of any commit that
+holds the run's identity files, which match names (content_match.py), and it binds that identity and the platform of the replay;
+certified() reads a run as replayed only when both equal the identity and the platform that the run's run.json recorded. A fault
+found later is fixed in a new commit, whose rows are played again.
 
 usage:
   python -m CausalDiagnosis.experiments.run_verification.replay_check certify RUN_FOLDER
+  python -m CausalDiagnosis.experiments.run_verification.replay_check match RUN_FOLDER [--ref REF]
 """
 
 from . import run_record_checks
 from . import episode_replay
 from . import run_replay
+from . import content_match
 from . import certificate
 from . import command_line
 
 from .run_record_checks import RECORDED_DATA, asset_of, changed_files, config_problem
 from .episode_replay import RELEASED_FILE, _feed_lines, feed, feed_no_call, replay_episode, server_object
 from .run_replay import JUDGE_CELLS, STATIC_MODE, replay_run
+from .content_match import BRANCH_OF_RECORD, CANNOT_TELL, MATCH, NO_MATCH, commits_holding, identity_record
 from .certificate import ADVISORY, NOT_HERE, TOOL, certificate_name, certified, certify

@@ -30,4 +30,4 @@ Run folders go to `results/runs/`. The runs of record happen on the cluster thro
 ## How to add to it
 
 A table gets its runs in `table_definitions/experiment_tables.py` and its builder under `evaluation/`. `python -m CausalDiagnosis experiments grid-job-lists write` then writes the lines of its job list.
-A run of record plays from a clean clone of a pushed commit, so a change here takes a new commit, and the rows whose code the change touches are played again at that commit. The start check in `CausalDiagnosis/docs/experiments.md` lists the rules a run of record passes.
+A run of record plays from a clean clone of a commit of the default branch of origin, so a change here takes a new commit, and the rows whose code the change touches are played again at that commit. The start check in `CausalDiagnosis/docs/experiments.md` lists the rules a run of record passes.

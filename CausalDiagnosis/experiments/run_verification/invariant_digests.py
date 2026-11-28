@@ -15,9 +15,8 @@ AssetOpsBench rows with the tool arguments that surface writes), and models (a f
 without its date, and the rules key of the default grade table). An episode played in process reads every clock from the
 tool: the start at a fixed origin and call k at the origin plus k times think_seconds_per_cycle of the preset, and on a
 preset of the clock of generated tokens the tokens of one think_seconds_per_cycle before every call, so it replays byte for byte
-on a preset that charges thinking time. A label of record names the commit its digests were
-computed on: --write into the digest file of the checkout needs a commit hash, from --commit or from a checkout with
-no change against its commit, and the golden tests compare only with such a label.
+on a preset that charges thinking time. --write keeps with a label the commit its digests were
+computed on, from --commit or from a checkout with no change against its commit, and none otherwise.
 
 usage:
   python -m CausalDiagnosis.experiments.run_verification.invariant_digests --facts FACTS --label NAME --write CausalDiagnosis/experiments/run_verification/invariant_digests.json
@@ -43,7 +42,7 @@ from CausalDiagnosis.utils.paths import preset_files  # noqa: E402
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import ROOT  # noqa: E402  after an earlier import that stays below the statements, to keep the import order
 from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config, load_world  # noqa: E402  (common puts this checkout's src first on sys.path)
 from CausalDiagnosis.datasets.dataset_loader import recordings as records  # noqa: E402
-from CausalDiagnosis.datasets.dataset_loader.recordings import file_sha256  # noqa: E402  the SHA-256 of a file, read by test_digests.py through this module
+from CausalDiagnosis.datasets.dataset_loader.recordings import file_sha256  # noqa: E402
 from CausalDiagnosis.utils.json_digest import digest  # noqa: E402
 
 FORMAT = 1
@@ -52,7 +51,6 @@ RESERVED_PRESET_NAMES = ("default", "rows")  # the keys config.default, scripted
 START_SEEDS = tuple(range(200))
 SCRIPTED_SEEDS = 2
 SCRIPTED_FILES = ("hidden/log.json", "released.json", "predictions.json", "episode.json")
-DIGESTS_FILE = Path(__file__).resolve().parent / "invariant_digests.json"  # the digest file of this checkout, which holds the labels of record
 # the clocks of the calls, on the wall, the monotonic and the thread clock, with the clock of the thinking time that they feed and
 # the spans of the calls outside the environment that it reads,
 # the fields that the driver writes outside any call (run_episodes.DRIVER_STATE_FIELDS), the end of the episode and the flush of the
@@ -293,25 +291,6 @@ def load_baseline(path, facts_hash, label):
     return baselines[facts_hash][label]["digests"]
 
 
-def is_commit_hash(value):
-    """Whether value names a commit as git prints it: 7 to 40 lowercase hexadecimal digits."""
-    return isinstance(value, str) and 7 <= len(value) <= 40 and set(value) <= set("0123456789abcdef")
-
-
-def record_digests(path, facts_hash, label):
-    """(digests, None) when the digest file at path holds a label of record named label for the data file whose SHA-256
-    is facts_hash, else (None, the reason). A label of record names the commit its digests were computed on, as the label
-    that is written after the push in a clone of the pushed commit; a label without a commit hash is a working label."""
-    entry = json.loads(Path(path).read_text(encoding="utf-8"))["baselines"].get(facts_hash, {}).get(label)
-    if entry is not None and is_commit_hash(entry.get("commit")):
-        return entry["digests"], None
-    held = (f"holds no label {label}" if entry is None
-            else f"holds the label {label} with the commit {entry.get('commit')!r}, which is no commit hash")
-    return None, (f"{path} {held} for the data file with SHA-256 {facts_hash}, so it holds no label of record. That label is "
-                  f"written after the push on the platform of record, in a clone of the pushed commit, by python "
-                  f"CausalDiagnosis/experiments/run_verification/invariant_digests.py --facts FILE --label {label} --write {path} --commit HASH")
-
-
 def of_families(digests, families):
     """The digests of the chosen families, the verdicts with the logs family that computes them."""
     return {k: v for k, v in digests.items() if k.split(".", 1)[0] in families or k.startswith("verdicts.") and "logs" in families}
@@ -343,10 +322,6 @@ def main(argv=None):
     commit = a.commit
     if commit is None and a.write is not None:
         commit = checkout_commit()
-    if a.write is not None and a.write.resolve() == DIGESTS_FILE.resolve() and not is_commit_hash(commit):
-        ap.error(f"{a.write} holds the labels of record, and a label of record names the commit its digests were computed on: "
-                 f"give --commit HASH in a clone of the pushed commit, or write from a checkout with no change against its "
-                 f"commit (the commit is {commit!r})")
     families = tuple(f for f in a.families.split(",") if f)
     facts_hash = file_sha256(a.facts)
     digests, detail = compute(Path(a.facts), families)

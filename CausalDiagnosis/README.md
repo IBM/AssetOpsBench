@@ -101,7 +101,7 @@ The table only starts the program, so `python -m CausalDiagnosis.<folder>.<modul
 | experiments | `cluster-run-checks` | the checks of the cluster run order |
 | experiments | `write-training-split` | write the registered training split of a dataset |
 | experiments | `run-ledger` | the ledger of a run folder, the platform record, the record check and the serving file of record |
-| experiments | `replay-check` | replay a finished run on a clone of its commit and certify it |
+| experiments | `replay-check` | replay a finished run on a clean clone of a commit that holds its identity and certify it |
 | experiments | `verify-results-folder` | check that the tables of a results folder follow from their runs |
 | experiments | `recompute-verdicts` | recompute the verdict of every episode under a runs folder |
 | experiments | `rescore-under-verifier-scope` | score finished runs again under the verifier scope all |

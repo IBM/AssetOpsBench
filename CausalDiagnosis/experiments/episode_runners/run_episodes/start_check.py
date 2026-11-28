@@ -26,7 +26,8 @@ def runs_in_flight():
 
 
 def tree_reasons():
-    """The reasons of the start check that the tree alone gives, rules 1, 2 and 4 (ledger.tree_record_reasons)."""
+    """The reasons of the start check that the tree alone gives, rules 1, 2 and 4 and rule 3 for the lists of role identity
+    (ledger.tree_record_reasons)."""
     return ledger.code_identity.tree_record_reasons()
 
 
@@ -53,15 +54,15 @@ def serving_reasons(record, role, what):
 
 
 def registration(a, config, config_name, facts_path):
-    """The reasons why a run is not of record, in this order, and none for a run of record: the tree (rules 1, 2 and 4), the files
-    the driver has loaded so far (rule 3, checked again at the end of the run), the data (rule 5; the run holds the generated tables
+    """The reasons why a run is not of record, in this order, and none for a run of record: the tree (rules 1, 2 and 4, and rule 3
+    for every file of a list of role identity), the files the driver has loaded so far (rule 3, checked again at the end of the run), the data (rule 5; the run holds the generated tables
     read only, so a missing one stops it by name), the open values (rule 6), the serving of a model agent's endpoint and of a judge
     that judges in the run against the serving file of record, with the card of record (rules 7 and 8), the runs in flight of a preset
     with a clock (rule 9), the start set, the development split, the stamp of the adapter or the block that a trained variant
     plays (rule 10), and an agent whose declaration keeps its runs out of the tables. main() asks before any table could be written."""
     reasons = tree_reasons()
     filler = [FILLER_REASON] if getattr(a, "filler", False) else []
-    # rule 3 asks git about the commit, so it is asked only of a tree that passed rules 1, 2 and 4
+    # rule 3 for the loaded files of any list asks git about the commit, so it is asked only of a tree that passed the tree rules
     if not reasons and (untracked := ledger.code_identity.untracked_loaded(run_record.loaded_files())):
         reasons.append(f"the driver loaded {len(untracked)} files that git does not track, first {untracked[0]}")
     reasons += ledger.code_identity.data_reasons(facts_path, config.asset_id) + ledger.code_identity.open_reasons()

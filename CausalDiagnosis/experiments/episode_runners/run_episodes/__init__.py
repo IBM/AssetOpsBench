@@ -77,7 +77,8 @@ folds.json), so its sampling, its trained variants and the files they read lie o
 plays every seed of --starts seeds at the one start state it names, as a preset whose field start names it plays, and
 --scenario-ids plays the scenarios of the anchored preset whose ids it names alone; no cell of a table reads a run of either.
 Every agent plays every start that its preset allows, the test set among them, in any run, and every run that the start check
-does not register carries the stamp development in run.json. The commit a run records is its record.
+does not register carries the stamp development in run.json. The identity a run records, the files of its lists of role identity
+with their SHA-256, is its record, and the commit names where those files stood.
 """
 
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import FMSR_SERVER, IOT_SERVER, TASK_SERVER, WO_SERVER

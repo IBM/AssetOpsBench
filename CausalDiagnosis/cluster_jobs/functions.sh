@@ -285,7 +285,7 @@ tree_location() {
 
 record_check() {
   # The verdict of run_ledger/ record-check on this tree, with the environment of its lock, its lines into the log: RECORD
-  # <commit> for a clone of a commit on origin with nothing changed and the data and tables of this tree, else DEVELOPMENT
+  # <commit> for a clone of a commit of the default branch of origin with nothing changed and the data and tables of this tree, else DEVELOPMENT
   # with one REASON line per reason, and DEVELOPMENT when the check cannot run. True on RECORD.
   local out
   out=$( (fork_python && cd "$FORK" && python -m CausalDiagnosis.experiments.run_verification.run_ledger record-check) 2>&1 ) \

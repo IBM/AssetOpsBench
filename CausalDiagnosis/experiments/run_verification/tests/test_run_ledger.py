@@ -530,7 +530,8 @@ def test_the_scratch_repository_makes_the_tree_a_clone_of_its_commit_and_writes_
 
 
 def test_a_tree_plays_runs_of_record_only_as_a_clean_repository_whose_commit_stands_on_origin(tmp_path, monkeypatch):
-    """Rules 1, 2 and 4: no repository, a changed file, a file of no list and a commit on no branch of origin each name their reason."""
+    """Rules 1, 2 and 4: no repository, a changed file, a file of no list, a commit on no default branch of origin and a commit on a
+    side branch of origin alone each name their reason."""
     root = tmp_path / "clone"
     (root / "src").mkdir(parents=True)
     (root / "src" / "a.py").write_text("a = 1\n", encoding="utf-8")
@@ -539,12 +540,19 @@ def test_a_tree_plays_runs_of_record_only_as_a_clean_repository_whose_commit_sta
     _git(root, "init", "-q", "-b", "main")
     _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
     _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "one")
-    assert ledger.code_identity.tree_record_reasons(root)[-1].endswith("stands on no branch of origin, so no one else can check it out")
+    assert ledger.code_identity.tree_record_reasons(root)[-1].endswith("stands on no branch of record")
     _git(tmp_path, "init", "-q", "--bare", "origin.git")
     _git(root, "remote", "add", "origin", str(tmp_path / "origin.git"))
     _git(root, "push", "-q", "origin", "main")
     _git(root, "fetch", "-q", "origin")
+    _git(root, "remote", "set-head", "origin", "main")
     assert ledger.code_identity.tree_record_reasons(root) == []
+    _git(root, "checkout", "-q", "-b", "side")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "a side branch")
+    _git(root, "push", "-q", "origin", "side")
+    _git(root, "fetch", "-q", "origin")
+    assert ledger.code_identity.tree_record_reasons(root)[-1].endswith("does not stand on the default branch of origin, so no one else finds it there")
+    _git(root, "checkout", "-q", "main")
     (root / "src" / "a.py").write_text("a = 2\n", encoding="utf-8")
     assert ledger.code_identity.tree_record_reasons(root)[0].startswith("1 paths differ from the commit")
     _git(root, "checkout", "-q", "--", "src/a.py")

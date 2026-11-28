@@ -11,10 +11,13 @@ progress that the index recorded and the published subsets of the results folder
 byte, every Markdown file apart from its date line, the LaTeX form of the main tables, and the index apart from the folders left unread, which the scratch
 root does not hold. VERIFY.md names runs, files, rows and columns and never a value, so it may sit beside the tables.
 --certify replays one run folder alone, with no results folder, and writes its replay certificate into it when the replay
-passes on the store kind and the platform that the run recorded, on a clone of the run's own commit (replay_check/ certify).
+passes on the store kind and the platform that the run recorded, on a clean tree that holds the run's identity files, a clone of a
+commit that replay_check match names (replay_check/ certify). The record check (--record) asks of every run of record of the
+index whether the default branch of origin holds a commit with its identity content (replay_check/ match), and VERIFY.md names the
+commit or the reason; without --record the report holds no such check.
 
 usage: python -m CausalDiagnosis.experiments.run_verification.verify_results_folder --runs ROOT [ROOT ...] [--results CausalDiagnosis/results]
-       [--run RUN_FOLDER] [--replay] [--out VERIFY.md]
+       [--run RUN_FOLDER] [--replay] [--record] [--out VERIFY.md]
        python -m CausalDiagnosis.experiments.run_verification.verify_results_folder --certify RUN_FOLDER
 """
 from CausalDiagnosis.utils.paths import RESULTS
@@ -136,6 +139,24 @@ def check_replay(run_dir):
     return f"{result['episodes']} episodes replayed{computed}{advisory}", problems
 
 
+def check_record(run_dir):
+    """(state, problems) of the record check of one run (replay_check.commits_holding, against the default branch of origin of the
+    repository of this tree): the commit that holds the run's identity content, else the nearest commit with the identity files
+    that differ there, else the reason the repository cannot tell, by name and commit and never by value. NO_MATCH and CANNOT_TELL
+    are both differences. A run that is not of record (pooling_rules.kind_of) is not asked."""
+    meta = read_json(Path(run_dir) / "run.json", {}) or {}
+    if pooling_rules.kind_of(meta) != "record":
+        return "not of record", []
+    result, name = replay_check.commits_holding(meta), Path(run_dir).name
+    if result["verdict"] == replay_check.MATCH:
+        return f"content match {result['matches'][0][:12]}", []
+    if result["verdict"] == replay_check.NO_MATCH:
+        return (f"no content match, nearest {result['nearest'][:12]}",
+                [f"{name}: no commit of {result['ref']} holds its identity content, and the nearest, {result['nearest'][:12]}, differs in "
+                 f"{', '.join(result['differs'])}"])
+    return "cannot tell", [f"{name}: the record check cannot tell: {'; '.join(result['reasons'])}"]
+
+
 def code_drift(meta):
     """The code files that a run recorded, in full under the lists of code.files or as the SHA-256 prefixes of a run before the
     lists, whose file here differs or is gone (replay_check.changed_files)."""
@@ -221,9 +242,9 @@ def check_tables(index, results, found):
 
 # ----- the report -----
 
-def verify(results, roots, run=None, replay=False):
-    """Every check over a results folder, as (runs, sections): per run its ledger and replay state with the problems, and
-    per check its summary and problems."""
+def verify(results, roots, run=None, replay=False, record=False):
+    """Every check over a results folder, as (runs, sections): per run its ledger and replay state, with the record check when
+    asked, and the problems, and per check its summary and problems."""
     results = Path(results)
     index = json.loads((results / "INDEX.json").read_text(encoding="utf-8"))
     names = [entry["run"] for entry in index["inputs"]]
@@ -243,6 +264,8 @@ def verify(results, roots, run=None, replay=False):
         if registered and replayed == NOT_REPLAYED["no transcript"]:
             replay_problems = [f"{name}: no episode holds a transcript, which every run of a registered root holds"]
         runs[name] = {"ledger": state, "ledger_problems": problems, "replay": replayed, "replay_problems": replay_problems}
+        if record:
+            runs[name]["record"], runs[name]["record_problems"] = check_record(found[name])
     table_problems = check_tables(index, results, found) if not missing else ["the rebuild needs every run of the index"]
     ledger_problems = [p for r in runs.values() for p in r["ledger_problems"]]
     replay_problems = [p for r in runs.values() for p in r["replay_problems"]]
@@ -251,6 +274,8 @@ def verify(results, roots, run=None, replay=False):
         "runs": (f"{len(found)} of {len(names)} runs of the index found", missing),
         "ledger": (f"{states.count('checked')} runs checked, {states.count('no ledger')} without a ledger", ledger_problems),
         "replay": ("asked" if replay else "not asked, pass --replay", replay_problems),
+        **({"record": (f"{sum(r['record'] != 'not of record' for r in runs.values())} runs of record against the default branch of origin",
+                       [p for r in runs.values() for p in r["record_problems"]])} if record else {}),
         "tables": ("tables_from_runs.py and leaderboard.py run again on the same runs", table_problems),
     }
     return runs, sections
@@ -263,8 +288,11 @@ def report(results, runs, sections):
              f"(SHA-256 {index_hash}).", "", "| Check | What ran | Result |", "|---|---|---|"]
     lines += [f"| {name} | {summary} | {'identical' if not problems else f'{len(problems)} differences'} |" for name, (summary, problems) in sections.items()]
     lines += ["", "| Run | Ledger | Replay | Result |", "|---|---|---|---|"]
-    lines += [f"| `{name}` | {r['ledger']} | {r['replay']} | {'identical' if not r['ledger_problems'] + r['replay_problems'] else 'differences below'} |"
+    lines += [f"| `{name}` | {r['ledger']} | {r['replay']} | "
+              f"{'identical' if not r['ledger_problems'] + r['replay_problems'] + r.get('record_problems', []) else 'differences below'} |"
               for name, r in sorted(runs.items())]
+    if any("record" in r for r in runs.values()):
+        lines += ["", "| Run | Record check |", "|---|---|", *(f"| `{name}` | {r['record']} |" for name, r in sorted(runs.items()))]
     lines += ["", "## Differences", ""]
     differences = [f"- {name}: {problem}" for name, (_, problems) in sections.items() for problem in problems]
     return "\n".join(lines + (differences or ["None."])) + "\n"
@@ -276,12 +304,14 @@ def main(argv):
     ap.add_argument("--results", default=str(RESULTS), help="the results folder with INDEX.json and the tables")
     ap.add_argument("--run", default=None, help="check the ledger and the replay of this run folder only, the tables still in full")
     ap.add_argument("--replay", action="store_true", help="replay every episode and score it again")
+    ap.add_argument("--record", action="store_true", help="check that the default branch of origin holds a commit with the identity "
+                                                          "content of every run of record (replay_check match)")
     ap.add_argument("--out", default=None, help="the report (default: VERIFY.md beside INDEX.json)")
     ap.add_argument("--certify", default=None, metavar="RUN_FOLDER",
                     help="replay one run folder through the servers of this tree and write its certificate into it when the replay passes and "
                          "counts: exit 0 with the certificate, 1 with a difference or a run that cannot be replayed, 3 when the replay passed on "
-                         "another store kind or platform than the run's and counts nowhere, 5 when it passed on a tree that is no clone of the "
-                         "run's commit, such as an upload, where no certificate can be written")
+                         "another store kind or platform than the run's and counts nowhere, 5 when it passed on a tree that may not write the "
+                         "certificate, one that fails the tree rules of the start check or holds another identity than the run's, such as an upload")
     a = ap.parse_args(argv)
     if a.certify:
         status, result, path = replay_check.certify(Path(a.certify))
@@ -290,7 +320,7 @@ def main(argv):
         print(f"{Path(a.certify).name}: {result['state']}, {result['episodes']} episodes, {result['lines']} transcript lines compared, "
               + (f"wrote {path}" if path else "no certificate"))
         return status
-    runs, sections = verify(a.results, a.runs, a.run, a.replay)
+    runs, sections = verify(a.results, a.runs, a.run, a.replay, a.record)
     out = Path(a.out) if a.out else Path(a.results) / "VERIFY.md"
     out.write_text(report(a.results, runs, sections), encoding="utf-8")
     failed = sum(len(problems) for _, problems in sections.values())

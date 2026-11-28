@@ -9,9 +9,9 @@
 # env -i with a fixed list of variables, so that no variable of the
 # scheduler or of a login reaches the code under test and the tree stays as it was. A failed test is run again alone into a
 # second log. The job writes the JUnit file and a table of class, name and outcome under SUITES/<tree>_<job id>. With
-# SUITE_COUCHDB=1 it starts CouchDB, so that the test that compares the memory store with CouchDB runs, and with
-# SUITE_DIGESTS=1 the digest tests run. SUITE_COUNT names the number of tests that the same roots collect on the Mac for the
-# commit, and the job stops with SUITE_COUNT_MISMATCH and status 4 before its first test when the count here differs.
+# SUITE_COUCHDB=1 it starts CouchDB, so that the test that compares the memory store with CouchDB runs. SUITE_COUNT names
+# the number of tests that the same roots collect on the Mac for the commit, and the job stops with SUITE_COUNT_MISMATCH
+# and status 4 before its first test when the count here differs.
 #   bash $H/submit.sh run_suite.sbatch --export=ALL,SUITE_COUNT=<count on the Mac>
 set -uo pipefail
 source "${HPC_DIR:?submit this script with CausalDiagnosis/cluster_jobs/submit.sh}/env.sh"
@@ -62,7 +62,6 @@ run_suite() {
     start_couchdb "$SUITE_LA"
     SUITE_ENV+=(COUCHDB_URL="$COUCHDB_URL" COUCHDB_USERNAME="$COUCHDB_USERNAME" COUCHDB_PASSWORD="$COUCHDB_PASSWORD")
   fi
-  [ "${SUITE_DIGESTS:-}" != 1 ] || SUITE_ENV+=(ASSET_DIGESTS=1)
   echo "### suite of $tree, tree $id, into $out"
   # shellcheck disable=SC2086
   collected=$(clean_run python -m pytest $ROOTS --collect-only -q -p no:cacheprovider 2> /dev/null | sed -n 's/^\([0-9][0-9]*\) tests\{0,1\} collected.*/\1/p' | tail -n 1)

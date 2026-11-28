@@ -222,45 +222,6 @@ def test_the_start_and_log_families_run_on_every_preset(monkeypatch):
                          *(f"{family}.{name}.{policy}" for family in ("logs", "verdicts") for name in names for policy in policies)}
 
 
-def test_a_label_of_record_names_the_commit_of_its_digests(tmp_path):
-    facts = "f" * 64
-    path = tmp_path / "digests.json"
-    labels = {"record": {"commit": "0123abc", "digests": {"config.x": "0" * 64}}, "working": {"commit": "uncommitted", "digests": {}},
-              "unnamed": {"commit": None, "digests": {}}}
-    path.write_text(json.dumps({"format": 1, "baselines": {facts: labels}}), encoding="utf-8")
-    assert asset_digests.record_digests(path, facts, "record") == ({"config.x": "0" * 64}, None)
-    for label in ("working", "unnamed", "absent"):
-        digests, reason = asset_digests.record_digests(path, facts, label)
-        assert digests is None and f"label {label}" in reason and facts in reason and "--commit HASH" in reason
-    digests, reason = asset_digests.record_digests(path, "e" * 64, "record")
-    assert digests is None and "e" * 64 in reason
-    values = ("0123abc", "0" * 40, "012345", "0" * 41, "0123ABC", "none", "", None)
-    assert [asset_digests.is_commit_hash(value) for value in values] == [True, True, False, False, False, False, False, False]
-
-
-def test_the_digest_file_of_the_checkout_takes_only_a_label_that_names_its_commit(tmp_path, monkeypatch):
-    def refused(*_arguments):
-        raise AssertionError("the digests were computed before the label was refused")
-
-    facts = tmp_path / "data.jsonl"
-    facts.write_text("x", encoding="utf-8")
-    before = asset_digests.DIGESTS_FILE.read_bytes()
-    monkeypatch.setattr(asset_digests, "compute", refused)
-    monkeypatch.setattr(asset_digests, "checkout_commit", lambda: None)
-    for given in ([], ["--commit", "none"], ["--commit", ""]):
-        with pytest.raises(SystemExit) as stop:
-            asset_digests.main(["--facts", str(facts), "--label", "current", "--write", str(asset_digests.DIGESTS_FILE), *given])
-        assert stop.value.code == 2
-    assert asset_digests.DIGESTS_FILE.read_bytes() == before
-    monkeypatch.setattr(asset_digests, "compute", lambda _facts, _families: ({"config.x": "0" * 64}, {}))
-    scratch = tmp_path / "map.json"
-    asset_digests.main(["--facts", str(facts), "--label", "lane", "--write", str(scratch), "--commit", "none"])
-    asset_digests.main(["--facts", str(facts), "--label", "current", "--write", str(scratch), "--commit", "0123abc"])
-    facts_hash = asset_digests.file_sha256(facts)
-    assert asset_digests.record_digests(scratch, facts_hash, "lane")[0] is None
-    assert asset_digests.record_digests(scratch, facts_hash, "current") == ({"config.x": "0" * 64}, None)
-
-
 def test_the_rows_plan_lists_the_sites_diagnoses_the_start_and_orders_each_faulty_component():
     from types import SimpleNamespace
 

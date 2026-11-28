@@ -51,7 +51,7 @@ COMMANDS = {
         "write-training-split": ("experiments.table_definitions.write_training_split",
                                  "write the registered training split of a dataset"),
         "run-ledger": ("experiments.run_verification.run_ledger", "the ledger of a run folder, the platform record, the record check and the serving file of record"),
-        "replay-check": ("experiments.run_verification.replay_check", "replay a finished run on a clone of its commit and certify it"),
+        "replay-check": ("experiments.run_verification.replay_check", "replay a finished run on a clean clone of a commit that holds its identity and certify it"),
         "verify-results-folder": ("experiments.run_verification.verify_results_folder",
                                   "check that the tables of a results folder follow from their runs"),
         "recompute-verdicts": ("experiments.run_verification.recompute_verdicts",

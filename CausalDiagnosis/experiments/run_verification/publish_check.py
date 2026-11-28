@@ -5,7 +5,9 @@ exactly the published set of each folder (public_record.published_files), copied
 2. gitleaks finds no secret, once with the repository's .gitleaks.toml and once with its default rules alone, since that file
    leaves out every Markdown file and every path through tests, docs or examples,
 3. no file is larger than GitHub takes (MAX_FILE_BYTES, a warning above WARN_FILE_BYTES) and the set stays under MAX_PUSH_BYTES,
-4. the ledger check of every run folder on the staged copy reads ("checked", []).
+4. the ledger check of every run folder on the staged copy reads ("checked", []),
+5. the default branch of origin holds a commit with the identity content of every run folder of record
+   (verify_results_folder.check_record), so no run reads as of record on the branch of the runs whose identity content stands on no commit of the default branch of origin.
 
 usage, from the fork root:
   python -m CausalDiagnosis.experiments.run_verification.publish_check FOLDER ... [--names FILE] [--into TREE]
@@ -102,6 +104,8 @@ def check(folders, into, names=(), config=None):
             state, found = verify_results.check_ledger(target)
             if state != "checked" or found:
                 problems.append(f"{folder.name}: the ledger check of the published copy reads {state}: {'; '.join(found[:5])}")
+        if (target / "run.json").is_file():
+            problems += verify_results.check_record(target)[1]
     for path in files:
         problems += text_problems(path, names)
     problems += gitleaks_problems(into, config)

@@ -2236,8 +2236,7 @@ def test_the_suite_job_runs_the_roots_of_the_tree_in_a_clean_environment(tmp_pat
     python = next((root / "envs").glob("*/bin/python"))
     python.write_text(SUITE_PYTHON.format(python=sys.executable), encoding="utf-8")
     fixed = {"HOME", "PATH", "PYTHONPATH", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE", "TMPDIR"}
-    for extra, names in (({}, fixed), ({"SUITE_COUCHDB": "1", "SUITE_DIGESTS": "1"},
-                                       fixed | {"COUCHDB_URL", "COUCHDB_USERNAME", "COUCHDB_PASSWORD", "ASSET_DIGESTS"})):
+    for extra, names in (({}, fixed), ({"SUITE_COUCHDB": "1"}, fixed | {"COUCHDB_URL", "COUCHDB_USERNAME", "COUCHDB_PASSWORD"})):
         log = python.parent / "pytest_calls"
         log.unlink(missing_ok=True)
         done = subprocess.run(["bash", str(_in(tree, "run_suite.sbatch"))], capture_output=True, text=True, cwd=tmp_path,

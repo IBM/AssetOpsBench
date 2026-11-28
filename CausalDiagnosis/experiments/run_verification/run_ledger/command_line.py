@@ -13,7 +13,7 @@ def main(argv):
     python -m CausalDiagnosis.experiments.run_verification.run_ledger platform --out FILE [--facts PATH] [--model NAME] [--judge-model NAME] writes the
     platform record of the node, with the registered setting of each model that the variables of SETTING hand it,
     python -m CausalDiagnosis.experiments.run_verification.run_ledger record-check [--facts PATH] [--asset ID] prints RECORD <commit> or DEVELOPMENT with one
-    line REASON <text> per reason of rules 1, 2, 4, 5 and 6, exit 0 in both cases, and
+    line REASON <text> per reason of rules 1, 2, 4, 5 and 6 and of rule 3 for the files of the lists of role identity, exit 0 in both cases, and
     python -m CausalDiagnosis.experiments.run_verification.run_ledger serving --shell [--role ROLE] prints the serving file of record as bash assignments
     (exit 3 while it is open), while serving --check ENDPOINT_FILE --role ROLE [--mode MODE] compares an endpoint file with it and
     prints SERVING_OK or SERVING_DIFFERS with one line REASON per field, exit 1 on a difference."""

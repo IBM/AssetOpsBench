@@ -6,7 +6,9 @@ results folder."""
 import csv
 import hashlib
 import json
+import os
 import re
+import subprocess
 
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 from CausalDiagnosis.experiments.table_definitions import experiment_tables as design
@@ -148,13 +150,19 @@ def test_a_scripted_run_replays_identical_and_a_tampered_verdict_is_caught(scrip
 
 def test_the_certify_option_needs_no_results_folder(scripted, tmp_path, monkeypatch):
     """--certify replays one run folder through the servers of this tree and writes its certificate into it, with no results folder
-    and no index, and exits 0. A certificate binds the commit the run was played at, and a copy of the tree is no repository, so the
-    tree is made a clone of a commit of its own (scratch_repository) that the copied run names; the control: before it the tree
-    reads as no repository."""
+    and no index, and exits 0. A certificate is written by a clean tree whose commit stands on the default branch of its origin, and a
+    copy of the tree is no repository, so the tree is made a clone of a commit of its own (scratch_repository) pushed to the default
+    branch of a scratch origin, and the copied run names it; the control: before it the tree reads as no repository."""
     run_dir = _copy(scripted("rig"), tmp_path)
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "no_repository"))
     assert ledger.code_identity.git_state([], ledger.run_data.ROOT)[0] is None
     commit = scratch_repository(monkeypatch, tmp_path)
+    origin = tmp_path / "origin.git"
+    plain = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE")}  # the origin is a repository of its own
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], cwd=tmp_path, env=plain, check=True, capture_output=True)
+    for args in (["remote", "add", "origin", str(origin)], ["push", "-q", "origin", "HEAD:refs/heads/main"], ["fetch", "-q", "origin"],
+                 ["remote", "set-head", "origin", "main"]):
+        subprocess.run(["git", *args], cwd=ledger.run_data.ROOT, check=True, capture_output=True)
     _set_commit(run_dir, commit)
     assert ledger.code_identity.git_state([], ledger.run_data.ROOT)[0] == commit
     assert verify_results.main(["--certify", str(run_dir), "--results", str(tmp_path / "no_results")]) == 0

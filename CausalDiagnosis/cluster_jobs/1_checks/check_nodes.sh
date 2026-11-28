@@ -13,7 +13,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 while [ ! -f "$HERE/submit.sh" ] && [ "$HERE" != / ]; do HERE=$(dirname "$HERE"); done   # the folder of submit.sh and env.sh
 LABELS=CausalDiagnosis/experiments/run_verification/invariant_digests.json   # the tracked digest file, relative to the tree
-LABEL=current                                        # the label of record in it, which the golden tests compare with
+LABEL=current                                        # the label of record in it, which the check of every node compares with
 
 card_type() {
   sed -n 's/^#SBATCH .*--gres=gpu:\([A-Za-z0-9_]*\):[0-9].*/\1/p' "$HERE/2_serve_model/serve_model.sbatch" | head -n 1
