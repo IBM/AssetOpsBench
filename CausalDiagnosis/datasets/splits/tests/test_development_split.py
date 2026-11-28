@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from CausalDiagnosis.datasets.splits import development_split as module
-from CausalDiagnosis.datasets.splits.development_split import development_split, development_starts, example_start, faulty_levels, starts_of_test_set
+from CausalDiagnosis.datasets.splits.development_split import (development_split, development_starts, example_start, faulty_levels,
+                                                               nearest_development_starts, starts_of_test_set)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import world  # noqa: F401 - the recorded cycles, skipped in a clone that states that it holds no data
 
 LEVELS = [(0, 1, 2), (0, 1), (0, 1, 2)]  # three components, level 0 healthy
@@ -147,3 +148,51 @@ def test_the_example_start_of_the_registered_asset_of_the_recordings_holds(world
     assert played, registered
     for asset_id in played:
         _example_holds(get_profile(asset_id), recorded)
+
+
+def _differing(combination, start):
+    return sum(level != own for level, own in zip(combination, start))
+
+
+def _nearest_holds(profile, recorded, start, count):
+    """nearest_development_starts against its definition: as many as asked or every other development start, distinct, none the
+    start itself, fewest differing components first and grid order among equals, and no development start left out that differs
+    in fewer components than one returned."""
+    development = development_starts(profile, recorded)
+    others = [c for c in development if c != tuple(start)]
+    nearest = nearest_development_starts(profile, recorded, start, count)
+    assert len(nearest) == min(count, len(others)) and len(set(nearest)) == len(nearest) and set(nearest) <= set(others)
+    order = [(_differing(c, start), development.index(c)) for c in nearest]
+    assert order == sorted(order)
+    assert all(_differing(c, start) >= order[-1][0] for c in set(others) - set(nearest)) if nearest else True
+    assert nearest_development_starts(profile, recorded, start, count) == nearest  # the same on every call
+    return nearest
+
+
+def test_the_development_starts_nearest_a_start_differ_from_it_in_the_fewest_components_in_grid_order():
+    names = ("a", "b", "c")
+    profile = SimpleNamespace(components=names, levels=dict(zip(names, LEVELS)), healthy=dict(zip(names, HEALTHY)),
+                              sampler={"fault_rule": {"min_faulty": 1, "max_faulty": 2}}, combinations=lambda: tuple(ALL))
+    for recorded in (ALL, [c for c in ALL if _faults(c) <= 2 or c[0] == 1]):
+        development = development_starts(profile, recorded)
+        for start in (*development, HEALTHY):  # a start outside the development starts has nearest ones too
+            for count in range(len(development) + 2):
+                _nearest_holds(profile, recorded, start, count)
+    # the three-fault starts (1, 1, 2) and (2, 1, 1) each differ from (1, 1, 1) in one component, (2, 1, 2) in two
+    assert nearest_development_starts(profile, ALL, (1, 1, 1), 2) == ((1, 1, 2), (2, 1, 1))
+
+
+def test_the_development_starts_nearest_the_example_start_of_the_registered_asset_hold(world):
+    """On the registered asset of the recordings: the development starts nearest its example start hold the definition and none is
+    a start of the test set."""
+    from CausalDiagnosis.datasets.dataset_loader.profile_registry import ASSETS_DIR, get_profile
+
+    _cycles, blocks = world
+    recorded = set(blocks)
+    played = [get_profile(path.parent.name) for path in sorted(ASSETS_DIR.glob("*/asset.json"))]
+    played = [p for p in played if set(p.combinations()) >= recorded]
+    assert played
+    for profile in played:
+        start = example_start(profile, recorded)
+        nearest = _nearest_holds(profile, recorded, start, len(development_starts(profile, recorded)))
+        assert not set(nearest) & set(starts_of_test_set(profile, recorded))

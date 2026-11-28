@@ -13,6 +13,18 @@ EPISODE_OVER = "the episode is over; this call changed nothing"
 EXAMPLE_START = {"alpha": 4, "beta": 7}
 
 
+def ranked_stand_ins(asset_id, start):
+    """Stand-ins for the development starts that the ranking example of a run with the CausalDiagnosis MCP ranks after start, as
+    many as it ranks (in_context_examples.RANKED_AFTER_START): the first combinations of the asset's grid other than start, each
+    {component: level}, for the runs whose tests read the limits of a row and no level that the ranking shows."""
+    from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.in_context_examples import RANKED_AFTER_START
+
+    profile = get_profile(asset_id)
+    others = (dict(zip(profile.components, c)) for c in profile.combinations())
+    return [combination for combination in others if combination != start][:RANKED_AFTER_START]
+
+
 def serve(name, log_path):
     log, over = Path(log_path), Path(log_path).with_suffix(".over")
     mcp = FastMCP(f"stub-{name}")

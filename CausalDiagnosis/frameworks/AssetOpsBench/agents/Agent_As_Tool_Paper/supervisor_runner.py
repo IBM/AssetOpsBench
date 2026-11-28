@@ -57,16 +57,18 @@ class MetaAgentRunner:
             shows, which a run whose servers list the diagnosis tool needs (examples.diagnosis_example).
         example_asset: the asset of the run, whose site, field and profile the examples written for the port show on a run whose servers
             list the CausalDiagnosis MCP, which such a run needs (sub_agent_registry.mcp_row).
+        example_ranked: the development starts nearest the example start, ``{component: level}`` each, which the ranking example ranks
+            after it on a run whose servers list the CausalDiagnosis MCP, which such a run needs (sub_agent_registry.mcp_row).
 
     ``calls`` holds one record per model call and ``trajectory`` one per MCP call, both filled while the run goes, so a
     run that raised leaves them for the driver.
     """
 
     def __init__(self, server_paths, base_url, api_key, model, surface="rig", temperature=None, log_path=None, example_start=None,
-                 on_idle=None, example_asset=None):
+                 on_idle=None, example_asset=None, example_ranked=None):
         self._server_paths, self._model, self._surface = dict(server_paths), model, surface
         self._log_path = Path(log_path) if log_path else None
-        self._example_start, self._example_asset = example_start, example_asset
+        self._example_start, self._example_asset, self._example_ranked = example_start, example_asset, example_ranked
         self.on_idle = on_idle
         self.specs = sub_agent_registry.registration(tuple(self._server_paths), surface)
         self.route = CompletionRoute(base_url, api_key, model, temperature=temperature,
@@ -91,7 +93,8 @@ class MetaAgentRunner:
         async with open_sessions(self._server_paths) as sessions:
             definitions = sessions.tools
             runtime = sub_agent_runtime.Runtime(self.route, sessions, definitions, asyncio.get_running_loop(), self._model,
-                              example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset)
+                              example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset,
+                              example_ranked=self._example_ranked)
             refusal = runtime.prepare(self.specs)
             if refusal is None:
                 self.trajectory = runtime.trajectory

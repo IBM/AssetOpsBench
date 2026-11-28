@@ -144,3 +144,13 @@ def example_start(profile, recorded, seed=EXAMPLE_SEED):
         raise ValueError("the asset has no development start, so no example start can be drawn")
     fewest = min(len(faulty_levels(c, healthy)) for c in starts)
     return tuple(random.Random(seed).choice([c for c in starts if len(faulty_levels(c, healthy)) == fewest]))
+
+
+def nearest_development_starts(profile, recorded, start, count):
+    """The count development starts of an asset nearest start, start left out: those that differ from start in the fewest
+    components first, in grid order among equals, each a tuple in component order. Fewer come back where the asset has fewer
+    development starts besides start. The ranking example of the two reference designs ranks them after the example start, so that
+    every combination it names is a development start."""
+    start = tuple(start)
+    others = [c for c in development_starts(profile, recorded) if c != start]
+    return tuple(sorted(others, key=lambda c: sum(level != own for level, own in zip(c, start)))[:count])

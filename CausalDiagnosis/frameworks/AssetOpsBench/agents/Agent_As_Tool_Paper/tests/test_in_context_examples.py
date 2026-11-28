@@ -2,7 +2,8 @@
 on the rig surface shows each answer of a tool as JSON in keys that the answer has, with made-up values of a made-up world, and its
 Finish line relays a value that its observation returned. Its Action Input names the arguments of the tool's listed schema, and the
 call it shows is accepted by the servers of a rig row. The one diagnosis example is written at run time from the tool contract and
-the example start, and the levels of that start are the only levels of a registered asset in any text of either port. The
+the example start, and the levels of that start are the only levels of a registered asset in any text of either port besides the
+healthy levels and those of the development starts that the ranking ranks after it on a run with the CausalDiagnosis MCP. The
 CausalDiagnosis MCP examples are read against the result model each tool's function returns in CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/main.py and
 called on the server over the released file of an episode, the rig examples of the IoT, FMSR and WO agents against those of
 servers/iot, servers/fmsr and servers/wo, and the task tool examples against the answers of the task server of the AssetOpsBench rows
@@ -123,6 +124,16 @@ def rig_start(world):
     return dict(zip(profile.components, example_start(profile, set(blocks))))
 
 
+@pytest.fixture(scope="module")
+def rig_ranked(world):
+    """The development starts nearest the rig's example start that the ranking example ranks after it, {component: level} each,
+    as the driver records them (agent_runs.diagnosis_example)."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
+
+    _cycles, blocks = world
+    return agent_runs.diagnosis_example(get_profile(RIG_ASSET).default_config(), blocks)["ranked"]
+
+
 def port_examples(start, row=None):
     """The examples written for the rig surface by table, with the diagnosis example written for the start, on a run whose McpRow
     is row (None without the CausalDiagnosis MCP), where every table but the IoT agent's shows the asset of the run."""
@@ -152,9 +163,9 @@ def relays_a_returned_value(example):
 
 
 @pytest.mark.parametrize("servers", ROW_SERVERS.values(), ids=ROW_SERVERS.keys())
-def test_every_finish_line_written_for_the_port_carries_a_value_that_its_observation_returned(rig_start, servers):
+def test_every_finish_line_written_for_the_port_carries_a_value_that_its_observation_returned(rig_start, rig_ranked, servers):
     with_values = 0
-    for table, texts in port_examples(rig_start, sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)).items():
+    for table, texts in port_examples(rig_start, sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)).items():
         for example in texts:
             found = tool_observations(example)  # every observation that opens with a brace is JSON as it stands
             assert found, (table, question(example))
@@ -390,7 +401,17 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
     profile of the asset of the run, and in the diagnosis of TASK_SUPERVISOR the levels of the example start, which are checked
     as the diagnosis example's. The examples written for the asset of a run with the MCP (the ranking, the repair manual) also
     state its healthy levels, which every profile answer states, and name each component at the example start's level or at the
-    healthy level of that component alone."""
+    healthy level of that component alone. The ranking also shows, after the example start, the development starts nearest it
+    that the driver records (agent_runs.diagnosis_example), each a full combination, which the level check leaves out: each is
+    shown. Every full combination that the guard's search (combinations_named) finds in the texts this test renders for a row
+    with the MCP is a development start and none a start of the test set. The CausalDiagnosisAgent gets no tool definitions here
+    (definitions["causal_diagnosis"] is empty), so its own examples, the JSON ranking of rank_root_causes and its Finish line among
+    them, are not among these texts, which hold the named ranking of CAUSAL_SUPERVISOR. The JSON ranking is checked by
+    test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the_causal_examples_are_the_assets, and the JSON ranking and
+    the Finish line by the guard (test_agent_texts_test_combinations.py)."""
+    from CausalDiagnosis.agents.tests.test_agent_texts_test_combinations import combinations_named
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents import agent_runs
+
     _cycles, blocks = world
     texts = _texts_agent(SRC)
     meter, _engine, store, _ = harness.memory_engine_episode(world, "repair_rules")
@@ -408,10 +429,14 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         assert combination in development_starts(profile, set(blocks)) and combination not in starts_of_test_set(profile, set(blocks))
         assert combination != healthy
         start = dict(zip(profile.components, combination))
+        record = agent_runs.diagnosis_example(profile.default_config(), blocks)
+        assert record["levels"] == start
+        ranked = record["ranked"]
+        ranked_shown, full_on_row = set(), set()
         written, fixed, written_on_row, fixed_on_row = [], [], [], []
         for servers in (WITHOUT_MCP, WITH_MCP):
             specs = sub_agent_registry.registration(servers, "rig")
-            row = sub_agent_registry.mcp_row(servers, asset["asset_id"], start)
+            row = sub_agent_registry.mcp_row(servers, asset["asset_id"], start, ranked)
             fixed.append(sub_agent_registry.merged_examples(specs, row))
             fixed_on_row.append(row is not None)
             for spec in (s for s in specs if s.kind == "react"):
@@ -427,7 +452,7 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
         fixed_on_row += [False] * len(module)
         find = texts.finder(asset)
         diagnosis = examples.diagnosis_example([*start, "evidence_ids"], start)
-        mcp = sub_agent_registry.mcp_row(WITH_MCP, asset["asset_id"], start)
+        mcp = sub_agent_registry.mcp_row(WITH_MCP, asset["asset_id"], start, ranked)
         diagnoses = (diagnosis, examples.on_mcp_row(diagnosis, mcp), examples.diagnosis_named(mcp))
         levels_of = {c: {start[c], profile.healthy[c]} for c in profile.components}
         wrong = []
@@ -438,6 +463,13 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
                 for line in workflow.task_examples(shown):  # the planner lists the question of the diagnosis example
                     outside = outside.replace(line, "")
             if on_row:  # the examples written for the asset of the run name each component at its start's or its healthy level alone
+                full_on_row |= combinations_named(text, asset)
+                for i, combination in enumerate(ranked):  # the full combinations that the ranking shows after the start, checked below
+                    # as an answer shows them and as a thought names them ("press 1, belt 9" on a made-up asset), in component order
+                    for form in (json.dumps(combination), ", ".join(f"{c} {combination[c]}" for c in profile.components)):
+                        if form in outside:
+                            ranked_shown.add(i)
+                            outside = outside.replace(form, "")
                 for _, matched in find(outside):
                     stated = stated_levels(texts, asset, matched)
                     if not stated or any(level not in levels_of[c] for c, level in stated):
@@ -445,6 +477,12 @@ async def test_the_only_levels_of_a_registered_asset_in_the_texts_of_both_ports_
             else:
                 assert not find(outside), find(outside)[:3]
         assert not wrong, "\n".join(map(repr, wrong))  # every case, in a message string, which pytest does not shorten
+        # every full combination that a text rendered here for a row with the MCP shows is a development start and none a test start
+        assert full_on_row <= set(development_starts(profile, set(blocks))), sorted(full_on_row - set(development_starts(profile, set(blocks))))
+        assert not full_on_row & set(starts_of_test_set(profile, set(blocks))), sorted(full_on_row & set(starts_of_test_set(profile, set(blocks))))
+        assert ranked and ranked_shown == set(range(len(ranked))), (ranked, ranked_shown)
+        ranked_starts = {tuple(r[c] for c in profile.components) for r in ranked}
+        assert ranked_starts <= set(development_starts(profile, set(blocks))) and not ranked_starts & set(starts_of_test_set(profile, set(blocks)))
         # control: a level that the start or the healthy combination holds for another component only, where there is one, is stated
         # for its own component, so the check above refuses it
         c, level = min(((c, level) for c in asset["components"] for level in asset["levels"][c] if level not in levels_of[c]),
@@ -544,12 +582,12 @@ def identifiers(example):
 
 
 @pytest.mark.parametrize("servers", ROW_SERVERS.values(), ids=ROW_SERVERS.keys())
-def test_every_evidence_identifier_of_an_example_written_for_the_port_has_a_form_of_the_surface(rig_start, servers):
+def test_every_evidence_identifier_of_an_example_written_for_the_port_has_a_form_of_the_surface(rig_start, rig_ranked, servers):
     forms = {}
     for form in (*briefing.EVIDENCE_FORMS, briefing.ALARM_FORM, briefing.PREDICTION_FORM):
         head = form.split(" ")[0]
         forms[head.split("/")[0]] = head.count("/") + 1
-    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     checked = [i for texts in (*port_examples(rig_start, row).values(), list(supervisor_texts(row).values())) for example in texts for i in identifiers(example)]
     assert len(checked) >= 5
     for identifier in checked:
@@ -566,7 +604,7 @@ def _diagnosis_tool(start):
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
-def test_on_a_run_with_the_mcp_every_example_written_for_the_port_shows_the_assets_site_and_field(rig_start, servers):
+def test_on_a_run_with_the_mcp_every_example_written_for_the_port_shows_the_assets_site_and_field(rig_start, rig_ranked, servers):
     """Where the servers list the CausalDiagnosis MCP, the examples written for this port show the asset's site in place of SiteX and
     SiteY, the site list of TASK_SUPERVISOR as the asset's one site, and cite the asset's field in every identifier of a row, and the
     WO agent's examples name the asset, the first faulty component of the example start and its child asset in place of the made-up
@@ -574,7 +612,7 @@ def test_on_a_run_with_the_mcp_every_example_written_for_the_port_shows_the_asse
     the module's."""
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import child_asset
 
-    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     profile = get_profile(RIG_ASSET)
     specs = {s.name: s for s in sub_agent_registry.registration(servers, "rig")}
     task_tools = [*(SimpleNamespace(name=n) for n in examples.TASK_TOOLS if n != examples.DIAGNOSIS_TOOL), _diagnosis_tool(rig_start)]
@@ -603,13 +641,13 @@ def test_on_a_run_with_the_mcp_every_example_written_for_the_port_shows_the_asse
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
-async def test_on_a_run_with_the_mcp_the_profile_examples_and_the_supervisors_diagnosis_describe_the_asset_of_the_run(world, rig_start, servers):
+async def test_on_a_run_with_the_mcp_the_profile_examples_and_the_supervisors_diagnosis_describe_the_asset_of_the_run(world, rig_start, rig_ranked, servers):
     """Where the servers list the CausalDiagnosis MCP, the TaskAgent's example of get_asset_profile shows in every key it shows what
     the task server answers for the asset of the run (the raw profile of an episode of its rows, whose preset keeps the asset's
     default budget and horizon), its Finish line and TASK_SUPERVISOR's reply restate it, and the diagnosis of TASK_SUPERVISOR names
     the levels that the diagnosis example of the task tools shows. Without the MCP every text is the module's, which holds every
     text written from the made-up chiller (examples.ROW_TEXTS), so a replacement cannot silently miss."""
-    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     specs = {s.name: s for s in sub_agent_registry.registration(servers, "rig")}
     task_tools = [*(SimpleNamespace(name=n) for n in examples.TASK_TOOLS if n != examples.DIAGNOSIS_TOOL), _diagnosis_tool(rig_start)]
     profile_example = next(e for e in specs["TaskAgent"].own_examples(task_tools, rig_start, row).split("\n\n")
@@ -633,16 +671,16 @@ async def test_on_a_run_with_the_mcp_the_profile_examples_and_the_supervisors_di
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
-async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the_causal_examples_are_the_assets(world, rig_start, servers):
+async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the_causal_examples_are_the_assets(world, rig_start, rig_ranked, servers):
     """Where the servers list the CausalDiagnosis MCP, the TaskAgent's lookup_fix example shows in every key it shows what the task
     server answers for the first faulty component of the example start, the FMSR example what fmsr answers for the asset's own
     class where it files codes under it, else for the first class with codes among those of that component and the other
     components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR name the asset, its components and its served
-    fields, show only fields of each tool's result model, rank only combinations of the start's and the healthy levels, and price
-    the replacement as the MCP does (part, repair charge and visit charge; lead time and repair downtime). Their readings and
-    probabilities are the illustrative values of the module. Without the MCP every text is the module's, which holds every made-up
-    example that ROW_EXAMPLES replaces."""
-    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)
+    fields, show only fields of each tool's result model, rank the example start first and then development starts alone, none a
+    start of the test set, and price the replacement as the MCP does (part, repair charge and visit charge; lead time and repair
+    downtime). Their readings and probabilities are the illustrative values of the module. Without the MCP every text is the
+    module's, which holds every made-up example that ROW_EXAMPLES replaces."""
+    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     specs = {s.name: s for s in sub_agent_registry.SURFACES["rig"]}  # the CausalDiagnosisAgent too, whose texts the control reads
     task_tools = [*(SimpleNamespace(name=n) for n in examples.TASK_TOOLS if n != examples.DIAGNOSIS_TOOL), _diagnosis_tool(rig_start)]
     task = {first_call(e)[0]: e for e in specs["TaskAgent"].own_examples(task_tools, rig_start, row).split("\n\n")}
@@ -664,14 +702,17 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
         real_modes = harness.body(await meter.call("fmsr", "get_failure_modes", {"asset_class": row.asset_class}))
     assert manual["component"] == row.component and {key: real_manual[key] for key in manual} == manual
     assert {key: real_modes[key] for key in modes} == modes and modes["failure_modes"]
-    start, healthy = dict(row.levels), dict(row.healthy)
+    start = dict(row.levels)
     for name, example in causal.items():
         [(tool, answer)] = tool_observations(example)
         assert tool == name and not set(answer) - result_fields(causal_main, tool), (tool, sorted(set(answer) - result_fields(causal_main, tool)))
     ranked = tool_observations(causal["rank_root_causes"])[0][1]
     for candidate in ranked["candidates"]:
         assert set(candidate["combination"]) == set(profile.components)
-        assert all(level in (start[c], healthy[c]) and level in profile.levels[c] for c, level in candidate["combination"].items())
+    _cycles, blocks = world
+    shown = [tuple(candidate["combination"][c] for c in profile.components) for candidate in ranked["candidates"]]
+    assert ranked["candidates"][0]["combination"] == start and len(set(shown)) == len(shown)
+    assert set(shown) <= set(development_starts(profile, set(blocks))) and not set(shown) & set(starts_of_test_set(profile, set(blocks)))
     served = {f"{profile.field_name(s)}_{profile.plain_statistic()}" for s in profile.channels}
     assert set(ranked["evidence_ids"]) <= {f"obs/1/{field}" for field in served}
     effect = tool_observations(causal["estimate_intervention_effect"])[0][1]
@@ -683,7 +724,7 @@ async def test_on_a_run_with_the_mcp_the_repair_manual_the_failure_modes_and_the
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
-def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_on_a_run_with_the_mcp(world, rig_start, servers):
+def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_on_a_run_with_the_mcp(world, rig_start, rig_ranked, servers):
     """Every site_id that an Action Input of the WO agent's examples names, split as the engine splits it, against the site of the
     episode, and the order of the example through the adapter and the checks with which the metering layer refuses an order before
     the engine sees it (metering_layer._validated, _order_problem) and maps it to a component (MeterConfig.component_of). The control
@@ -691,7 +732,7 @@ def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import metering_layer as layer
 
     meter, *_ = harness.memory_engine_episode(world, "repair_rules")
-    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(servers, RIG_ASSET, rig_start, rig_ranked)
     wo = next(s for s in sub_agent_registry.SURFACES["rig"] if s.name == "WOAgent")
     shown = wo.own_examples([], rig_start, row)
     named = [engine_split(given)["site_id"] for example in shown.split("\n\n")
@@ -713,11 +754,11 @@ def test_the_wo_examples_order_on_a_child_asset_at_the_site_of_the_episode_only_
 
 @pytest.mark.parametrize("asset, component", [(None, None), ("compressor_7", "motor")],
                          ids=["the rig's asset", "an asset whose name holds a made-up name"])
-def test_the_wo_examples_name_the_child_asset_and_the_asset_whole_also_where_the_asset_name_holds_a_made_up_name(rig_start, asset, component):
+def test_the_wo_examples_name_the_child_asset_and_the_asset_whole_also_where_the_asset_name_holds_a_made_up_name(rig_start, rig_ranked, asset, component):
     """orders_on_mcp_row replaces the made-up chiller's names in one pass, the longest first, so that no name written for the asset is
     read again: every asset_num and assetnum names the child asset of the row's component, and every made-up asset becomes the asset,
     also where the asset's name holds the made-up part (compressor_7 with its component motor). The rig's asset is the control."""
-    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
     if asset is not None:
         row = dataclasses.replace(row, asset=asset, component=component, child=f"{asset}_{component}")
     made_up = "\n\n".join(examples.WO_RIG)
@@ -726,14 +767,14 @@ def test_the_wo_examples_name_the_child_asset_and_the_asset_whole_also_where_the
     assert shown.count(row.asset) == made_up.count(examples.MADE_UP_ASSET) and examples.MADE_UP_ASSET not in shown
 
 
-async def test_an_identifier_copied_from_an_example_of_a_run_with_the_mcp_maps_to_no_released_evidence(world, rig_start):
+async def test_an_identifier_copied_from_an_example_of_a_run_with_the_mcp_maps_to_no_released_evidence(world, rig_start, rig_ranked):
     """The diagnosis and the declaration example of a run with the CausalDiagnosis MCP cite the asset's field at a moment of the
     made-up world (metering_layer.rewrite_evidence), so a copy of them maps to nothing and the provenance check flags it. The control
     in the test: the same field at the timestamp of a row that the episode served maps to the released evidence."""
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import metering_layer as layer
 
     meter, engine, store, _ = harness.memory_engine_episode(world, "repair_rules")
-    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
     with bound(store, harness.NAMES):
         served = harness.body(await meter.call("iot", "history", {"site_name": meter.config.site, "asset_id": RIG_ASSET, "limit": 1}))["observations"][0]
     texts = [examples.on_mcp_row(examples.diagnosis_example([*rig_start, "evidence_ids"], rig_start), row),
@@ -745,10 +786,10 @@ async def test_an_identifier_copied_from_an_example_of_a_run_with_the_mcp_maps_t
     assert re.fullmatch(r"obs/\d+/" + re.escape(meter.config.engine_field(row.field)), copied[0]), copied  # in the engine's naming
 
 
-async def test_the_declaration_and_diagnosis_calls_of_a_run_with_the_mcp_are_accepted_by_the_task_server(world, rig_start):
+async def test_the_declaration_and_diagnosis_calls_of_a_run_with_the_mcp_are_accepted_by_the_task_server(world, rig_start, rig_ranked):
     """The calls as the examples of a run with the CausalDiagnosis MCP show them, with no name of the made-up world to replace:
     through hub.mcp_tool built from the listed schema, with the Action Input split as the engine splits it."""
-    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start)
+    row = sub_agent_registry.mcp_row(WITH_MCP, RIG_ASSET, rig_start, rig_ranked)
     for name in ("declare_insufficient_evidence", examples.DIAGNOSIS_TOOL):
         meter, engine, store, _ = harness.memory_engine_episode(world, "repair_rules")  # each write on an episode of its own
         with bound(store, harness.NAMES):
@@ -762,7 +803,7 @@ async def test_the_declaration_and_diagnosis_calls_of_a_run_with_the_mcp_are_acc
 
 
 @pytest.mark.parametrize("servers", [WITH_MCP, WITHOUT_MCP], ids=["with the MCP", "control: without it"])
-def test_a_run_with_the_mcp_that_names_no_asset_is_refused_before_any_model_call(rig_start, servers):
+def test_a_run_with_the_mcp_that_names_no_asset_is_refused_before_any_model_call(rig_start, rig_ranked, servers):
     """Runtime.prepare returns the refusal, so that a driver that does not pass the asset of the run stops it with the reason."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_runtime
 
@@ -770,5 +811,6 @@ def test_a_run_with_the_mcp_that_names_no_asset_is_refused_before_any_model_call
     runtime = sub_agent_runtime.Runtime(None, None, dict.fromkeys(servers, []), None, None, example_start=rig_start)
     refusal = runtime.prepare(specs)
     assert (isinstance(refusal, ValueError) and "asset of the run" in str(refusal)) == (servers == WITH_MCP)
-    named = sub_agent_runtime.Runtime(None, None, dict.fromkeys(servers, []), None, None, example_start=rig_start, example_asset=RIG_ASSET)
+    named = sub_agent_runtime.Runtime(None, None, dict.fromkeys(servers, []), None, None, example_start=rig_start, example_asset=RIG_ASSET,
+                                             example_ranked=rig_ranked)
     assert named.prepare(specs) is None and (named.mcp_row() is None) == (servers == WITHOUT_MCP)

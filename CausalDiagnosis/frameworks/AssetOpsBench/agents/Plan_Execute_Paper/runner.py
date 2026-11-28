@@ -128,12 +128,13 @@ class PlanExecutePaperRunner:
     ``calls`` holds one record per model call and ``trajectory`` one per MCP call, both filled while the run goes."""
 
     def __init__(self, server_paths, base_url, api_key, model, surface="rig", temperature=None, log_path=None, example_start=None,
-                 on_idle=None, example_asset=None):
+                 on_idle=None, example_asset=None, example_ranked=None):
         self._server_paths, self._model, self._surface = dict(server_paths), model, surface
         self._log_path = Path(log_path) if log_path else None
         self.on_idle = on_idle  # the driver's no_call entry, called after each planning round, which calls no tool of the rig
         self._example_start = example_start  # the registered example start, which the diagnosis example of the task tools shows
         self._example_asset = example_asset  # the asset of the run, which the examples of a run with the CausalDiagnosis MCP show
+        self._example_ranked = example_ranked  # the development starts that the ranking example of a run with the MCP ranks after the start
         self.specs = [s for s in sub_agent_registry.registration(tuple(self._server_paths), surface) if s.kind == "react"]
         self.route = CompletionRoute(base_url, api_key, model, temperature=temperature,
                                      reply_room=sub_agent_registry.with_mcp(tuple(self._server_paths)))
@@ -165,7 +166,8 @@ class PlanExecutePaperRunner:
         async with open_sessions(self._server_paths) as sessions:
             definitions = sessions.tools
             runtime = Runtime(self.route, sessions, definitions, asyncio.get_running_loop(), self._model,
-                              example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset)
+                              example_start=self._example_start, on_idle=self.on_idle, example_asset=self._example_asset,
+                              example_ranked=self._example_ranked)
             refusal = runtime.prepare(self.specs)
             if refusal is None:
                 self.trajectory = runtime.trajectory

@@ -34,9 +34,10 @@ configuration, and the diagnosis of TASK_SUPERVISOR names the levels of the exam
 (ROW_TEXTS). The TaskAgent's lookup_fix example shows the asset's repair manual of that component, the FMSR agent's example the
 failure modes that fmsr files under the asset's own class, or, where it files none there, under the first class with codes among
 those of that component and the other components, and the examples of the CausalDiagnosis MCP and CAUSAL_SUPERVISOR the asset, its
-components, its served fields, its start's and healthy levels and the MCP's price and duration of the replacement, with
-illustrative readings, normal range, probabilities and predicted effects (ROW_EXAMPLES). Their timestamps stay those of the made-up
-world, which no episode's clock reaches, so an identifier copied from them is never released evidence. The examples of
+components, its served fields, its start's and healthy levels, the development starts nearest the start, which the ranking ranks
+after it, and the MCP's price and duration of the replacement, with illustrative readings, normal range, probabilities and
+predicted effects (ROW_EXAMPLES). Their timestamps stay those of the made-up world, which no episode's clock reaches, so an
+identifier copied from them is never released evidence. The examples of
 AssetOpsBench and those adapted from them stay as they are on every row, and every example stays as it is on the rows without the
 MCP.
 
@@ -46,7 +47,9 @@ and never a test start (diagnosis_example). No fixed text names a level, a chann
 of a registered asset, and none says when to read, diagnose, declare, order or finish. On the rows with the CausalDiagnosis MCP
 the examples written for this port also name the site, one field and, in the profile examples, the profile of the asset of the run,
 written at run time from its profile, and the diagnosis of TASK_SUPERVISOR names the levels of the example start, as the diagnosis
-example does, while the ranking and the repair manual also state the healthy levels, which every profile answer states. Each question asks for one action
+example does, while the ranking and the repair manual also state the healthy levels, which every profile answer states, and the
+ranking names after the example start the development starts nearest it (McpRow.ranked), so that every combination an example
+names is a development start and none a start of the test set. Each question asks for one action
 and the example takes it, as the paper's examples do, and one supervisor example written for this port passes the answer of one
 sub-agent on to another. An example written for this port cites evidence in the forms that the surface gives.
 """
@@ -729,6 +732,9 @@ class McpRow:
     horizon: int
     levels: tuple  # (component, level)
     healthy: tuple  # (component, healthy level), which every profile answer states
+    # the development starts nearest the example start, each ((component, level), ...) in the order of the components, which the
+    # ranking example ranks after it (development_split.nearest_development_starts)
+    ranked: tuple
     second_field: str  # the field of the second channel of the first sensor group, the second reading of the ranking example
     statistic: str  # the plain statistic, under which the CausalDiagnosis MCP names a served value <field>_<statistic>
     manual: str  # the JSON of lookup_fix's answer for the component under the default configuration, without the emergency option
@@ -742,7 +748,7 @@ MADE_UP_ROW = McpRow(site="SiteX", field=MADE_UP_FIELD, asset=MADE_UP_ASSET, com
                      asset_type="CHILLER", components=("compressor", "condenser", "evaporator", "fan"),
                      children=tuple(f"{MADE_UP_ASSET}_{c}" for c in ("compressor", "condenser", "evaporator", "fan")),
                      sensor_groups=(("tier1", (MADE_UP_FIELD,)), ("tier2", (MADE_UP_FIELD, "Return Temperature"))), budget=100, horizon=40,
-                     levels=(("compressor", 2), ("condenser", 1), ("evaporator", 1), ("fan", 3)), healthy=(), second_field="Return Temperature",
+                     levels=(("compressor", 2), ("condenser", 1), ("evaporator", 1), ("fan", 3)), healthy=(), ranked=(), second_field="Return Temperature",
                      statistic="mean", manual="{}", asset_class="chiller", failure_modes=())
 
 
@@ -785,6 +791,7 @@ def diagnosis_named(row):
 # examples' own, since no example can show what the model of an episode will answer.
 ILLUSTRATIVE_READING = ("7.9", 5.5, 7.5)  # the value of the reading and the normal range of its field
 ILLUSTRATIVE_RANKING = (0.62, 0.21, 0.09)  # the probabilities of the three candidates of the ranking
+RANKED_AFTER_START = len(ILLUSTRATIVE_RANKING) - 1  # the development starts that the ranking ranks after the example start (McpRow.ranked)
 ILLUSTRATIVE_RERANKING = (0.91, 0.06)  # the probabilities of the two candidates of the ranking after the last reading
 ILLUSTRATIVE_FAULT = (0.93, 0.71, 0.52, 0.34)  # the current fault probability of the faulty components of the start, in order
 ILLUSTRATIVE_HEALTHY_FAULT = 0.02  # the current fault probability of a component at its healthy level in the start
@@ -800,11 +807,9 @@ def _number(value):
 
 
 def _candidates(row):
-    """The candidates of the ranking example: the example start, then the start with each of its first two faulty components at its
-    healthy level, so that every level shown is a level of the start or a healthy level."""
-    start, healthy = dict(row.levels), dict(row.healthy)
-    faulty = [c for c in row.components if start[c] != healthy[c]]
-    return [start, *({**start, c: healthy[c]} for c in faulty[:2])]
+    """The candidates of the ranking example: the example start, then the development starts nearest it (McpRow.ranked), so that
+    every combination it names is a development start and none a start of the test set."""
+    return [dict(row.levels), *map(dict, row.ranked)]
 
 
 def _named(combination, row):

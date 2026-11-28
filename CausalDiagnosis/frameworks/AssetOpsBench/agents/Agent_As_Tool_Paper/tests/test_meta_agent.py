@@ -849,7 +849,8 @@ def run_on(servers, script, tmp_path, context_length=131072):
     entries = []
     with ScriptedEndpoint(script, context_length=context_length) as ep:
         runner = MetaAgentRunner(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in", log_path=tmp_path / "react_log.txt",  # pragma: allowlist secret
-                                 example_start=RIG_START, example_asset=RIG_ASSET, on_idle=lambda: entries.append(1) and False)
+                                 example_start=RIG_START, example_asset=RIG_ASSET, on_idle=lambda: entries.append(1) and False,
+                                 example_ranked=stub_servers.ranked_stand_ins(RIG_ASSET, RIG_START))
         result = asyncio.run(runner.run("What IoT sites are available?"))
     return runner, result, ep, entries
 

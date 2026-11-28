@@ -138,7 +138,7 @@ class FakePlanExecute:
     seen = {}
 
     def __init__(self, server_paths, base_url, api_key, model, temperature=None, log_path=None, example_start=None, on_idle=None,
-                 example_asset=None):
+                 example_asset=None, example_ranked=None):
         FakePlanExecute.seen = {"model": model, "temperature": temperature, "servers": sorted(server_paths)}
         self.calls, self.trajectory = [], []
 
@@ -213,7 +213,7 @@ class FakeAgentAsTool:
     seen = {}
 
     def __init__(self, server_paths, base_url, api_key, model, temperature=None, log_path=None, example_start=None, on_idle=None,
-                 example_asset=None):
+                 example_asset=None, example_ranked=None):
         FakeAgentAsTool.seen = {"model": model, "temperature": temperature}
         self.calls, self.trajectory = [], []
 

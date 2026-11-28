@@ -103,19 +103,25 @@ def recorded_cap(paper_cap, servers):
     return None if with_mcp(servers) else paper_cap
 
 
-def mcp_row(servers, asset_id, example_start):
+def mcp_row(servers, asset_id, example_start, example_ranked=None):
     """The McpRow of a run on these servers where they list the CausalDiagnosis MCP, None on every other run: the site of the asset
     of the run, the site of its episodes on the AssetOpsBench rows as the metering layer reads it from the profile
     (metering_layer.meter_config), the field of the first channel of its first sensor group, the first component that the
     example start of the run holds off its healthy level, the start whose levels the diagnosis example shows, with the child asset
     on which a work order names it (aob_tool_contract.child_asset), what the profile examples show of the asset under its default
-    configuration, the levels of the example start and the healthy levels, a second field and the plain statistic, the repair manual
-    of the component under the default configuration (lookup_fix's answer without its emergency option), and a class and the
-    failure modes that fmsr files under it, the asset's own class where it files codes (profile_documents)."""
+    configuration, the levels of the example start and the healthy levels, the development starts nearest the example start that the
+    ranking example ranks after it (example_ranked, {component: level} each, which the driver records in diagnosis_example), a
+    second field and the plain statistic, the repair manual of the component under the default configuration (lookup_fix's answer
+    without its emergency option), and a class and the failure modes that fmsr files under it, the asset's own class where it files
+    codes (profile_documents)."""
     if not with_mcp(servers):
         return None
     if asset_id is None:
         raise ValueError("the examples of a run with the CausalDiagnosis MCP show the asset of the run, which the driver names")
+    given = len(example_ranked or ())
+    if given != examples.RANKED_AFTER_START:
+        raise ValueError(f"the ranking example of a run with the CausalDiagnosis MCP ranks {examples.RANKED_AFTER_START} development starts of "
+                         f"the asset after the example start, so that it names no start of the test set, and the run of {asset_id} gives {given}")
     profile = get_profile(asset_id)
     first_group = next(iter(profile.observation_kinds.values()))
     component = next((c for c in profile.components if c in (example_start or {}) and example_start[c] != profile.healthy[c]), None)
@@ -138,7 +144,9 @@ def mcp_row(servers, asset_id, example_start):
                            sensor_groups=tuple((group, tuple(profile.field_name(s) for s in sensors)) for group, sensors in config.sensor_groups.items()),
                            budget=config.budget, horizon=config.horizon,
                            levels=tuple((c, example_start[c]) for c in profile.components if c in example_start),
-                           healthy=tuple((c, profile.healthy[c]) for c in profile.components), second_field=profile.field_name(second),
+                           healthy=tuple((c, profile.healthy[c]) for c in profile.components),
+                           ranked=tuple(tuple((c, combination[c]) for c in profile.components) for combination in example_ranked),
+                           second_field=profile.field_name(second),
                            statistic=profile.plain_statistic(), manual=json.dumps(manual), asset_class=whole, failure_modes=tuple(modes))
 
 

@@ -40,7 +40,7 @@ def request_settings(temperature=None, servers=()):
 class Runtime:
     """What the agents' thread reaches: the MCP sessions on the run's event loop, the route, the records."""
 
-    def __init__(self, route, sessions, definitions, loop, model, example_start=None, on_idle=None, example_asset=None):
+    def __init__(self, route, sessions, definitions, loop, model, example_start=None, on_idle=None, example_asset=None, example_ranked=None):
         self.route, self.sessions, self.definitions, self.loop = route, sessions, definitions, loop
         self.model = model
         # the driver's no_call entry for an iteration whose subtree made no counted call; it returns whether
@@ -53,6 +53,7 @@ class Runtime:
         self.charges_steps = sub_agent_registry.with_mcp(tuple(definitions or ()))
         self.example_start = example_start  # {component: level} of the registered example start, which the diagnosis example shows
         self.example_asset = example_asset  # the asset of the run, whose site, field and profile the examples of a run with the MCP show
+        self.example_ranked = example_ranked  # the development starts nearest the example start, which the ranking example ranks after it
         self.trajectory: list[dict] = []
         self.sub_agents: list[dict] = []
         self.supervisor = None
@@ -119,7 +120,7 @@ class Runtime:
         """The McpRow of the run, built once: what the examples written for the port show of the asset of a run whose servers list
         the CausalDiagnosis MCP, None on every other run (sub_agent_registry.mcp_row)."""
         if self._row is None:
-            self._row = (sub_agent_registry.mcp_row(tuple(self.definitions), self.example_asset, self.example_start),)
+            self._row = (sub_agent_registry.mcp_row(tuple(self.definitions), self.example_asset, self.example_start, self.example_ranked),)
         return self._row[0]
 
     def examples_of(self, spec):

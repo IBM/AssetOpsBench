@@ -463,7 +463,8 @@ def run_on(servers, script, tmp_path):
     entries = []
     with ScriptedEndpoint(script) as ep:
         runner = PlanExecutePaperRunner(launchers, base_url=ep.base_url, api_key="local", model="granite-stand-in", log_path=tmp_path / "react_log.txt",  # pragma: allowlist secret
-                                        example_start=RIG_START, example_asset=RIG_ASSET, on_idle=lambda: entries.append(1) and False)
+                                        example_start=RIG_START, example_asset=RIG_ASSET, on_idle=lambda: entries.append(1) and False,
+                                        example_ranked=stub_servers.ranked_stand_ins(RIG_ASSET, RIG_START))
         result = asyncio.run(runner.run("What IoT sites are available?"))
     return runner, result, ep, entries
 

@@ -131,7 +131,7 @@ class RaisingRunner:
     """A runner that planned, made one tool call and raised, as an API error that outlasts the client's retries would."""
 
     def __init__(self, server_paths, base_url, api_key, model, temperature=None, log_path=None, example_start=None, on_idle=None,
-                 example_asset=None):
+                 example_asset=None, example_ranked=None):
         self.calls = [{"prompt": "plan", "reply": "## Step 1", "agent": "planner"}]
         self.trajectory = [{"step": 1, "turn": 1, "agent": "IoTAgent", "task": "List the IoT sites.", "server": "iot", "tool": "sites",
                             "tool_args": {}, "response": "MAIN", "error": None, "duration_ms": 3.0}]  # the record shape of the runtime
