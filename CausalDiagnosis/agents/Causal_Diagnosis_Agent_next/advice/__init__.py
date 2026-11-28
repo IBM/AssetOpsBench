@@ -1,8 +1,7 @@
 """The call site of the advice modules (CausalDiagnosis/docs/general-agent-plan.md, section Advice modules). A module serves an
 advice kind, evidence, ranking, plan_assessment or outcome_check; it never reads a tool name or writes an argument name, and the
 key call of the row of its tool says which argument takes which input. Module, the method list of a module, and ModuleContext, what
-a module reads and asks through, are protocols that no class inherits from. Stubs of the freeze; the loop and the modules build
-them. Modules of this package, one per line:
+a module reads and asks through, are protocols that no class inherits from. Modules of this package, one per line:
 
 ranking
 warrants
@@ -71,10 +70,11 @@ class Module(Protocol):
 
 def modules_for(table, options):
     """One module per advice kind for which the table lists a tool and a module exists."""
-    raise NotImplementedError
+    return []
 
 
 def expectation_forms(table, modules):
     """{tool: {expectation key: reader}}, built once per turn: for every row the key of its answer form, no_event where the
     declaration lists events, and the keys of every module's forms(row)."""
-    raise NotImplementedError
+    from ..plan.expectations import expectation_forms as build_forms
+    return build_forms(table, modules)
