@@ -18,7 +18,6 @@ usage: python -m CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_mo
 """
 from CausalDiagnosis.utils.paths import PACKAGE
 import argparse
-import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -76,7 +75,6 @@ def fit(facts_path, resamples=RESAMPLES, seed=RESAMPLE_SEED, asset_id=None):
     parts["grouping"] = {"chosen": "per_start", "nested_gain": report}
     out = {
         "format": MODELS_FORMAT,
-        "generated": datetime.date.today().isoformat(),
         "facts_sha256": facts_sha256(facts_path),
         "records": records,
         "fit": {"rule": RULE, "fitted": len(recorded), "cycles": int(sum(len(blocks[h]) for h in recorded)), "folds": FOLDS,

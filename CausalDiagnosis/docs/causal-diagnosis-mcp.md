@@ -51,7 +51,7 @@ PATH=$PWD/.venv/bin:$PATH PYTHONPATH=src python -m CausalDiagnosis mcp_servers f
 
 | Field | Content |
 | --- | --- |
-| `format`, `generated`, `facts_sha256`, `records` | the format, the fit date, the SHA-256 of the data file and its number of records |
+| `format`, `facts_sha256`, `records` | the format, the SHA-256 of the data file and its number of records |
 | `fit` | the rule in words, the numbers of fitted combinations and cycles, the number of folds and the fold seed, and the resample count and seed of E6 |
 | `space` | the components, levels, healthy levels, summary fields and sensor groups of the asset view |
 | `ranking_models`, `default_ranking_model` | the three ranking models and the default, `joint_block` |

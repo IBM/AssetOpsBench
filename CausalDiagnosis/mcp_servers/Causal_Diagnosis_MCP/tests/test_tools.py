@@ -370,7 +370,7 @@ def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_co
 
     stored = json.loads(fit.MODELS_PATH.read_text(encoding="utf-8"))
     assert stored["format"] == fit.MODELS_FORMAT == 9 and set(stored["ranking_models"]) == set(RANKING_MODELS)
-    assert set(stored) == {"format", "generated", "facts_sha256", "records", "fit", "space", "ranking_models", "default_ranking_model", "folds",
+    assert set(stored) == {"format", "facts_sha256", "records", "fit", "space", "ranking_models", "default_ranking_model", "folds",
                            "blocks", "selections", "form", "code"}
     assert set(stored["fit"]) == {"rule", "fitted", "cycles", "folds", "fold_seed", "resamples", "resample_seed"}
     assert stored["fit"]["fitted"] == len(COMBOS) == len(stored["blocks"]) == len(stored["selections"]) == len(stored["folds"])
