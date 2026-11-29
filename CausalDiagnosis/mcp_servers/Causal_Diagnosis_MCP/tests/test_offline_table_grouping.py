@@ -3,9 +3,15 @@ the pooled form on the tiny asset, so the tests write a grouping into the form o
 covariance estimator, each as models.json holds it (fit_models.grouping_json) with a weight of the grid of the rule that mixes
 the pooled covariances in. The reference is the served call of the fits of an episode without the pairs, so it differs from the
 served fits in the pairs alone, as CausalDiagnosis/docs/causal-diagnosis-mcp.md says of the offline table, and on forms without
-pairs the rows of the table read the same numbers from it as from the served fits. No value of the rig enters these tests."""
-import numpy as np
+pairs the rows of the table read the same numbers from it as from the served fits. The last test runs the reference on the rig,
+on every development start whose form in the fitted models groups its covariances, and reads no start of the test set; no value
+of the rig enters the other tests."""
+from pathlib import Path
 
+import numpy as np
+import pytest
+
+from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
 from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data, tiny_recordings  # noqa: F401
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals import DEFAULT_ALPHA
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_view, start_sets
@@ -13,9 +19,10 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.effect_model import COVARI
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import offline_table
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.covariance_grouping import GRID
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import fit, grouping_json
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import Models
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import Models, load_models
 
 MIXED = [w for w in GRID if 0 < w < 1]  # the weights of the rule that mix the pooled covariances with those of a group
+needs_facts = pytest.mark.skipif(not Path(default_facts_path()).exists(), reason="no data file in this clone, as ASSETS_WITHOUT_DATA=1 states")
 
 
 def with_forms(raw, forms):
@@ -66,3 +73,24 @@ def test_on_forms_without_pairs_every_row_reads_the_reference_as_the_served_fits
         assert (row["main_effects_top_mass"], row["main_effects_top1_rate"], row["main_effects_exact_wrong"], row["fewer_wrong"]) == (
             row["top_mass"], row["top1_rate"], row["exact_wrong"], 0), row
     assert [row["top_mass"] for row in rows] != [row["top_mass"] for row in pooled_rows]
+
+
+@needs_facts
+def test_on_the_rig_every_grouped_development_start_takes_the_served_call_without_the_pairs_as_its_reference():
+    """On the fitted models of the rig, every development start whose form groups its covariances, its grouping read from the
+    models file: the reference is the fit of the served call without the pairs, and the grouping moves both covariances away
+    from the pooled fit, so that a reference built without the grouping is told apart on the rig as on the tiny asset."""
+    models = load_models()
+    forms = {start: models.raw["selections"][combo_key(start)]["grouping"] for start in start_sets(asset_view(), models.blocks)[0]}
+    grouped = {start: (models.space.components.index(g["component"]), g["weight"]) for start, g in forms.items() if g["component"] is not None}
+    assert grouped, "no development start of the rig groups its covariances, so no reference here can take a grouping"
+    for start, grouping in grouped.items():
+        estimator = models.covariance_without(start)
+        assert models.grouping_without(start) == grouping, start
+        reference = offline_table.start_fits(models, start, DEFAULT_ALPHA).main_effects
+        served = fit_episode(models.recorded, [], start, 0, 0, covariance=estimator, grouping=grouping).effect
+        pooled = fit_episode(models.recorded, [], start, 0, 0, covariance=estimator).effect
+        assert reference.pairs == [], start
+        for part in ("sigma_within", "sigma_block"):
+            assert np.array_equal(getattr(reference, part), getattr(served, part)), (start, part)
+            assert not np.array_equal(getattr(served, part), getattr(pooled, part)), (start, part)
