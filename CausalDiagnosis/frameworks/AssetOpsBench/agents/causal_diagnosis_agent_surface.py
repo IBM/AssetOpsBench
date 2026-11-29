@@ -17,10 +17,11 @@ from CausalDiagnosis.agents.utils.tool_answers import json_object
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tool_contract import DIAGNOSTICS_SERVER
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import ended, split_receipt
+from CausalDiagnosis.mcp_servers.utils.response_levels import RAW
 
 IOT_SERVER, FMSR_SERVER, WO_SERVER, TASK_SERVER = "iot", "fmsr", "wo", "task"  # the servers of the AssetOpsBench rows, as the drivers register them
 AOB_SERVERS = (IOT_SERVER, FMSR_SERVER, WO_SERVER, TASK_SERVER)
-ORDER_PRIORITY, ORDER_WORK_TYPE = 2, "CM"  # a corrective order of normal priority, as the briefing of the rows asks for
+ORDER_PRIORITY = 2  # a corrective order of normal priority, as the briefing of the rows asks for
 RECORD_FIELDS = ("asset_id", "timestamp")  # the fields of a telemetry row that carry no value
 # the clock of a row is learned from its answers, so the tool text states the row with a clock and the row without one from the first
 # request on, and the status of the board says which holds: the system prompt is then the same in every request of an episode
@@ -127,7 +128,7 @@ class AobSurface(Surface):
 
     def _bind_profile(self, board):
         # the level raw, the whole profile that _read_profile reads field by field
-        return TASK_SERVER, "get_asset_profile", {"response_format": "raw"}
+        return TASK_SERVER, "get_asset_profile", {"response_format": RAW}
 
     def _bind_extent(self, board):
         return IOT_SERVER, "stream_extent", {"site_name": self.site, "asset_id": self.asset_id}
@@ -159,7 +160,7 @@ class AobSurface(Surface):
         return WO_SERVER, "generate_work_order", {
             "description": f"restore the {component} of {self.asset_id} to its healthy level",
             "asset_num": self.children.get(component, f"{self.asset_id}_{component}"), "site_id": self.site,
-            "priority": ORDER_PRIORITY, "work_type": ORDER_WORK_TYPE,
+            "priority": ORDER_PRIORITY, "work_type": aob_tool_contract.ORDER_WORK_TYPE,
             "aob_source": {"prediction_id": prediction_id, "evidence_ids": list(evidence)}}
 
     def _bind_wait(self, board, timeout):

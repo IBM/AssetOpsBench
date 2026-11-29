@@ -16,7 +16,7 @@ from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.answer_levels import at_level
 from CausalDiagnosis.mcp_servers.utils import transcript
-from CausalDiagnosis.mcp_servers.utils.response_levels import text_of
+from CausalDiagnosis.mcp_servers.utils.response_levels import RAW, text_of
 
 STATUS_KEYS = ("time", "day", "budget_left", "steps_left", "open_work_orders", "episode_over")  # episode_state.write_released
 
@@ -67,7 +67,7 @@ def recomputed(folder, calls, run, start, view):
             if text is None:
                 continue
             released_path.write_text(text, encoding="utf-8")
-            arguments = {**(line.get("arguments") or {}), "response_format": "raw"}
+            arguments = {**(line.get("arguments") or {}), "response_format": RAW}
             try:
                 server = build_server(released_path, ranking_model=run.get("ranking_model") or "joint_block",
                                       abstention_rule=run.get("abstention_rule") or "decision",
@@ -75,7 +75,7 @@ def recomputed(folder, calls, run, start, view):
                 raw = asyncio.run(_served(server, c["tool"], arguments))  # served in order, so the stored predictions number alike
             except Exception:  # a replay that fails for any reason, as over the fits of another asset, recomputes nothing
                 continue
-            if c.get("line") in kept or c["level"] == "raw" or "error" in answer or c["level"] is None:
+            if c.get("line") in kept or c["level"] == RAW or "error" in answer or c["level"] is None:
                 continue
             seen = {k: v for k, v in answer.items() if k != "unchanged"}
             try:

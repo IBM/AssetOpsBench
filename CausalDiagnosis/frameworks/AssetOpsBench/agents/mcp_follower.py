@@ -18,14 +18,13 @@ from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
 from CausalDiagnosis.agents.utils.tool_answers import json_object
 from CausalDiagnosis.experiments.episode_runners.run_episodes import diagnostics_calls, run_limited
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, IOT_SERVER, TASK_SERVER, WO_SERVER
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import ORDER_WORK_TYPE
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_receipts import split_receipt
+from CausalDiagnosis.mcp_servers.utils.response_levels import RAW
 from CausalDiagnosis.utils.json_files import write_json
 
 
 NAME = "mcp_follower"  # the agent kind of the declaration, which the run records as its model id
-ORDER_WORK_TYPE = "CM"  # the corrective work type that the briefing of the rows asks of a work order
-# the level of an answer that holds every field, which the follower reads off the profile and the ranking
-WHOLE_ANSWER = {"response_format": "raw"}
 
 
 def first_candidate(ranking):
@@ -73,7 +72,7 @@ async def follow(launchers, trajectory):
                                "response": text, "error": None, "duration_ms": (time.perf_counter() - started) * 1000})
             return json_object(split_receipt(text)[0]) or {}
 
-        profile = await call("Read the asset profile", TASK_SERVER, "get_asset_profile", dict(WHOLE_ANSWER))
+        profile = await call("Read the asset profile", TASK_SERVER, "get_asset_profile", {"response_format": RAW})
         asset = {"site_name": profile["asset"]["site"], "asset_id": profile["asset_id"]}
         rows, page = [], {}
         while True:
@@ -84,8 +83,8 @@ async def follow(launchers, trajectory):
             rows += page.get("observations") or []
             if not (page.get("has_more") and page.get("next_cursor")):
                 break
-        await call("List the released evidence", CAUSAL_SERVER, "get_episode_evidence", {"sensor_group": "all", **WHOLE_ANSWER})
-        combination = first_candidate(await call("Rank the candidate root causes", CAUSAL_SERVER, "rank_root_causes", {"top_k": 1, **WHOLE_ANSWER}))
+        await call("List the released evidence", CAUSAL_SERVER, "get_episode_evidence", {"sensor_group": "all", "response_format": RAW})
+        combination = first_candidate(await call("Rank the candidate root causes", CAUSAL_SERVER, "rank_root_causes", {"top_k": 1, "response_format": RAW}))
         await call("Submit the first candidate root cause", TASK_SERVER, "submit_diagnosis",
                    {**combination, "evidence_ids": ",".join(newest_row_citations(rows))})
         orders = repair_orders(profile, combination)

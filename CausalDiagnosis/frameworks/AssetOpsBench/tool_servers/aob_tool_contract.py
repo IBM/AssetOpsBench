@@ -112,7 +112,8 @@ def child_asset(asset_id, component):
     return f"{asset_id}_{component}"
 
 
-WORK_TYPE_MODES = {"CM": "standard", "EM": "emergency"}  # wo's work types that are the engine's order modes
+ORDER_WORK_TYPE = "CM"  # the corrective work type that the briefing of the rows asks of a work order
+WORK_TYPE_MODES = {ORDER_WORK_TYPE: "standard", "EM": "emergency"}  # wo's work types that are the engine's order modes
 HISTORY_WONUM_PREFIX = "hist-"
 
 

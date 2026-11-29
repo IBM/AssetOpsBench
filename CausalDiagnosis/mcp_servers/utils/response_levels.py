@@ -7,7 +7,8 @@ import json
 
 from CausalDiagnosis.mcp_servers.utils import transcript
 
-LEVELS = ("headline", "concise", "detailed", "raw")
+RAW = "raw"  # the level whose answer holds every field, which a reader that takes the answer apart field by field asks for
+LEVELS = ("headline", "concise", "detailed", RAW)
 DEFAULT_LEVEL = "concise"
 UNCHANGED = "unchanged since your call at step {}"
 

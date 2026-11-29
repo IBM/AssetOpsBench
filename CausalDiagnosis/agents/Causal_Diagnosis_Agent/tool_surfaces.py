@@ -21,6 +21,7 @@ it from the notifications the receipts carried.
 from dataclasses import dataclass
 
 from CausalDiagnosis.agents.utils.tool_answers import json_object
+from CausalDiagnosis.mcp_servers.utils.response_levels import RAW
 from . import tool_table
 
 RIG_SERVER, CAUSAL_SERVER = "hydraulic_rig", "causal_diagnosis"  # the server names the drivers register (CausalDiagnosis/experiments/episode_runners/episode_launchers.py, CausalDiagnosis/experiments/episode_runners/run_configuration.py, CausalDiagnosis/experiments/episode_runners/run_folder_layout.py, CausalDiagnosis/experiments/episode_runners/servers_of_a_run.py, CausalDiagnosis/utils/csv_rows.py and CausalDiagnosis/utils/json_files.py)
@@ -54,9 +55,9 @@ HYDRAULIC_RIG = {
     # the diagnostics tools answer at the level raw, the whole answer that the board reads field by field
     "rank": Binding(CAUSAL_SERVER, "rank_root_causes",
                     lambda top_k=None, branch_detail=None: {**{k: v for k, v in (("top_k", top_k), ("branch_detail", branch_detail)) if v is not None},
-                                                            "response_format": "raw"}),
-    "estimate": Binding(CAUSAL_SERVER, "estimate_intervention_effect", lambda action: {"action": action, "response_format": "raw"}),
-    "verify": Binding(CAUSAL_SERVER, "verify_outcome", lambda prediction_id: {"prediction_id": prediction_id, "response_format": "raw"}),
+                                                            "response_format": RAW}),
+    "estimate": Binding(CAUSAL_SERVER, "estimate_intervention_effect", lambda action: {"action": action, "response_format": RAW}),
+    "verify": Binding(CAUSAL_SERVER, "verify_outcome", lambda prediction_id: {"prediction_id": prediction_id, "response_format": RAW}),
 }
 
 
