@@ -139,6 +139,40 @@ def test_the_servers_refusal_of_a_prompt_past_the_context_ends_the_run_and_is_no
     assert other.stop_reason is None
 
 
+# one call of every kind the route names, by the agent it is made under and its stop list: each stop list of KINDS under the
+# supervisor, the two pairs of AGENT_KINDS (the planner with no stop list, the summarizer with the stop list of a review), and a
+# call of the supervisor with no stop list, which neither names
+CALLS = {**{kind: (completion.SUPERVISOR, list(stop)) for stop, kind in completion.KINDS.items()},
+         **{kind: (agent, list(stop)) for (agent, stop), kind in completion.AGENT_KINDS.items()},
+         completion.OTHER: (completion.SUPERVISOR, None)}
+
+
+@pytest.mark.parametrize("kind", CALLS)
+def test_the_servers_refusal_of_a_call_of_every_kind_ends_the_run_and_is_not_retried(kind):
+    """A call of any kind keeps its caller's max_tokens and asks the endpoint for no model listing and no token count, so
+    SGLang's 400 BadRequest for its prompt past the served context ends the run whatever the kind: one completions request, not
+    retried, the run stopped with the end "context", the refusal recorded with the call, and no request after it."""
+    asked = []
+
+    def refusing(request):
+        asked.append((request.url.path, json.loads(request.content) if request.content else None))
+        return httpx.Response(400, json={"object": "error", "type": "BadRequest", "code": 400, "message":
+                                         "Requested token count exceeds the model's maximum context length of 4096 tokens."})
+
+    route = route_on(refusing)
+    agent, stop = CALLS[kind]
+    with route.agent(agent):
+        with pytest.raises(completion.RunStopped, match="^context$"):
+            route.generate("Thought 1:", stop=stop)
+        assert [path for path, _ in asked] == ["/v1/completions"] and route.stop_reason == completion.CONTEXT_END
+        (_, body), (call,) = asked[0], route.calls
+        assert body["max_tokens"] == call["max_tokens"] == completion.PAPER_DECODING["max_tokens"] and body["stop"] == call["stop"]
+        assert call["kind"] == kind and "400" in call["error"]  # the refusal is recorded with the call, under the kind it names
+        with pytest.raises(completion.RunStopped, match="^context$"):  # the run has ended: the next call sends nothing
+            route.generate("Thought 2:", stop=stop)
+    assert len(asked) == 1 and len(route.calls) == 1
+
+
 def test_an_error_answer_of_a_tool_is_recorded_with_its_text_and_returned(tmp_path):
     runner, result, endpoint = play(MetaAgentRunner, launchers(tmp_path / "servers", "raise"), SUPERVISED, tmp_path)
     (record,) = result.trajectory
