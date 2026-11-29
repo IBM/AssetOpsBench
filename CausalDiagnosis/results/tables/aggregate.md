@@ -1,4 +1,4 @@
-# Ablation and result tables (2026-11-26)
+# Ablation and result tables (2026-11-28)
 
 Run folders under `runs`: 0; episodes read: 0. Intervals: a bootstrap of 10000 resamples drawn by recorded block, proportions included; paired differences match episodes on seed, scenario and every other factor; Holm at alpha 0.05 over the primary metric of a table.
 
