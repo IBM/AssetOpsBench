@@ -7,7 +7,7 @@ from pathlib import Path
 from observability import persist_trajectory
 from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import agent_builders, sub_agent_registry
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import CONTEXT_END, PAPER_DECODING, CompletionRoute, RunStopped, activated
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import CONTEXT_END, CompletionRoute, RunStopped, activated
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import ReflexionStrategy
 from . import sub_agent_runtime
 
@@ -27,18 +27,20 @@ class MetaAgentResult:
     react_trajectory: dict = field(default_factory=dict)
 
 
-def run_settings(server_names, surface="rig", temperature=None):
+def run_settings(server_names, surface="rig", temperature=None, limits=None):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
     a run with the CausalDiagnosis MCP the form with its limits (sub_agent_registry.MCP_FORM), null as the step limit of the
-    CausalDiagnosisAgent, which has none of its own, and the rule of its no_call steps; the decoding is the paper's on every run."""
+    CausalDiagnosisAgent, which has none of its own, and the rule of its no_call steps; the decoding is the paper's on every run.
+    The form, the decoding and the rule are those the RunLimits of the run record (limits, those of the servers where none are
+    given)."""
     servers = tuple(server_names)
-    specs, mcp = sub_agent_registry.registration(servers, surface), sub_agent_registry.with_mcp(servers)
-    return {"form": sub_agent_registry.MCP_FORM if mcp else sub_agent_registry.PAPER_FORM, "engine": "ReActXen da40e4b, vendored",
+    specs = sub_agent_registry.registration(servers, surface)
+    recorded = (limits if limits is not None else sub_agent_registry.limits_of(servers)).recorded(temperature)
+    return {"form": recorded["form"], "engine": "ReActXen da40e4b, vendored",
             "supervisor_max_steps": sub_agent_registry.SUPERVISOR_STEPS,
             "reflections": sub_agent_registry.REFLECTIONS, "surface": surface, "sub_agents": [s.name for s in specs],
             "sub_agent_max_steps": {s.name: sub_agent_registry.recorded_cap(s.max_steps) for s in specs if s.kind == "react"},
-            "decoding": dict(PAPER_DECODING, temperature=0.0 if temperature is None else temperature),
-            **({"no_call_steps": sub_agent_registry.NO_CALL_RULE} if mcp else {})}
+            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"}}
 
 
 class MetaAgentRunner:
@@ -71,6 +73,7 @@ class MetaAgentRunner:
         self._example_start, self._example_asset, self._example_ranked = example_start, example_asset, example_ranked
         self.on_idle = on_idle
         self.specs = sub_agent_registry.registration(tuple(self._server_paths), surface)
+        self.limits = sub_agent_registry.limits_of(tuple(self._server_paths))  # the limits of the run, built once
         self.route = CompletionRoute(base_url, api_key, model, temperature=temperature)
         self.calls = self.route.calls
         self.trajectory: list[dict] = []
@@ -78,7 +81,7 @@ class MetaAgentRunner:
         self.react_steps = None
 
     def settings(self):
-        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature)
+        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits)
 
     def steps_reached(self):
         """The supervisor's ReAct counter of the run, its step count, also for a run that returned no result: the counter the

@@ -173,6 +173,3 @@ TIME_TOOL, WAIT_TOOL = "get_current_time", "wait_for_notification"  # the time t
 # (history), diagnose (submit_diagnosis), order (generate_work_order), finish, profile, failure_modes, fix_history and extent; the
 # change summary is a step of a plan where the row lists its tool (change 2 of the general agent's plan page)
 OPTIONAL_KIND_TOOLS = {"declare": DECLARE_TOOL, "wait": WAIT_TOOL, "time": TIME_TOOL, "changes": SUMMARY_TOOL}
-# the clause of a clocked row that serves no wait: the cycles still pass, and what moves them
-CLOCK_WITHOUT_WAIT = (" Time passes with your thinking on this row, which serves no wait: a history window past the present plays the "
-                      "cycles it reaches where reads take time, and a work order closes after its lead time and downtime.")

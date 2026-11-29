@@ -25,10 +25,12 @@ def request_settings(temperature=None, servers=()):
     """What a run folder records of the requests of a port, the same for both ports, since they share the route and the
     runtime: the block decoding, what the completion route sends, and the block transport, how its client and the tool
     sessions carry a request. temperature is None for the paper's value, or the temperature of a sampling run, and servers
-    are those of the run, whose requests carry the paper's max_tokens with the CausalDiagnosis MCP as without it."""
+    are those of the run, whose requests carry the paper's max_tokens with the CausalDiagnosis MCP as without it
+    (sub_agent_registry.RunLimits.recorded)."""
     paper = completion.PAPER_DECODING
-    return {"decoding": {"route": "/v1/completions", "max_tokens": paper["max_tokens"], "min_tokens": paper["min_tokens"],
-                         "temperature": paper["temperature"] if temperature is None else temperature,
+    recorded = sub_agent_registry.limits_of(servers).recorded(temperature)["decoding"]
+    return {"decoding": {"route": "/v1/completions", "max_tokens": recorded["max_tokens"], "min_tokens": paper["min_tokens"],
+                         "temperature": recorded["temperature"],
                          "stop": {kind: list(stop) for stop, kind in completion.KINDS.items()}, "no_stop_trim": paper["no_stop_trim"],
                          "extra_body": None},
             "transport": {"retries": None, "retry_status": "no answer, " + ", ".join(str(s) for s in completion.RETRY_STATUS),
@@ -38,11 +40,15 @@ def request_settings(temperature=None, servers=()):
                           "sessions": SESSIONS, "tool_timeout_s": None}}
 
 
+_NO_ROW = object()  # the McpRow of a Runtime before mcp_row first builds it
+
+
 class Runtime:
     """What the agents' thread reaches: the MCP sessions on the run's event loop, the route, the records."""
 
     def __init__(self, route, sessions, definitions, loop, model, example_start=None, on_idle=None, example_asset=None, example_ranked=None):
         self.route, self.sessions, self.definitions, self.loop = route, sessions, definitions, loop
+        self.servers = tuple(definitions or ())  # the names of the servers of the run
         self.model = model
         # the driver's no_call entry for an iteration whose subtree made no counted call; it returns whether
         # the environment ended the episode with it, and None runs no such entry
@@ -58,7 +64,7 @@ class Runtime:
         self.supervisor = None
         self._tools = {}
         self._examples = {}
-        self._row = None
+        self._row = _NO_ROW
 
     def turn(self):
         return self.supervisor.step_n if self.supervisor is not None else None
@@ -110,9 +116,25 @@ class Runtime:
 
     def step_charge(self, spec):
         """The stop_when of the sub-agent or the step agent of spec with the charge of its ReAct steps when it has no step limit of
-        its own (ReactStepCharge, whose close the caller calls after the agent's run), and None for an agent with a limit, which
-        stops as on a run without the CausalDiagnosis MCP."""
+        its own (ReactStepCharge, whose close run_react_agent calls after the agent's run), and None for an agent with a limit,
+        which stops as on a run without the CausalDiagnosis MCP."""
         return ReactStepCharge(self) if spec.max_steps == sub_agent_registry.NO_STEP_CAP else None
+
+    def run_react_agent(self, spec, build):
+        """Runs the ReActXen sub-agent or step agent of spec: build(stop_when) gives the agent, whose stop_when is the charge of
+        its steps where it has no step limit of its own (step_charge) and episode_ended itself for every other agent. Returns the
+        agent and the result of its run. The charge closes however the run ends, so a step that the agent completed before its
+        engine raised is charged too."""
+        charge = self.step_charge(spec)
+        agent = build(charge if charge is not None else self.episode_ended)
+        if charge is not None:
+            charge.agent = agent
+        try:
+            result = agent.run()
+        finally:
+            if charge is not None:
+                charge.close()
+        return agent, result
 
     def tools_of(self, spec):
         """The LangChain tools of a sub-agent, one per MCP tool of its servers, built once per run."""
@@ -128,9 +150,9 @@ class Runtime:
     def mcp_row(self):
         """The McpRow of the run, built once: what the examples of an agent that only a run with the CausalDiagnosis MCP registers
         show of the asset of a run whose servers list the MCP, None on every other run (sub_agent_registry.mcp_row, row_for)."""
-        if self._row is None:
-            self._row = (sub_agent_registry.mcp_row(tuple(self.definitions), self.example_asset, self.example_start, self.example_ranked),)
-        return self._row[0]
+        if self._row is _NO_ROW:
+            self._row = sub_agent_registry.mcp_row(self.servers, self.example_asset, self.example_start, self.example_ranked)
+        return self._row
 
     def examples_of(self, spec):
         """The agent's own examples for the tools it has, written once per run: the diagnosis example from the tool's listed
@@ -205,16 +227,12 @@ class Runtime:
         outer, self._request = self._request, request
         try:
             with self.route.agent(spec.name):
-                charge = self.step_charge(spec)
-                agent = agent_builders.build_sub_agent(spec, request, tools, self.model, self.examples_of(spec),
-                                                       stop_when=charge if charge is not None else self.episode_ended)
-                if parent_agent:
-                    agent.parent_agent = parent_agent
-                if charge is not None:
-                    charge.agent = agent
-                reaction = agent.run()
-                if charge is not None:
-                    charge.close()
+                def build(stop_when):
+                    agent = agent_builders.build_sub_agent(spec, request, tools, self.model, self.examples_of(spec), stop_when=stop_when)
+                    if parent_agent:
+                        agent.parent_agent = parent_agent
+                    return agent
+                agent, reaction = self.run_react_agent(spec, build)
         finally:
             self._request = outer
         answer = agent.answer if agent.answer.strip() else "Agent failed to generate final answer"
@@ -236,7 +254,10 @@ class ReactStepCharge:
     """The stop_when of a sub-agent or a step agent without a step limit of its own: one no_call step for each of its ReAct steps
     that made no counted call (a call of the MCP, Finish, an invalid action), as a planning turn of the CausalDiagnosis agent
     without one takes it, so that the step cap of the episode ends its run. ReActXen asks stop_when before every step and once after its round, and the caller calls close after
-    the agent's run, so each step is charged once, read from the agent's step counter, which every step advances by one."""
+    the agent's run, so each step is charged once, read from the agent's step counter, which every step advances by one. The
+    engine sets the counter back to 1 at the start of each round, so the count starts again at 1 where the counter is below it,
+    and the count holds for every round. A step that raised is no completed step, since it did not advance the counter, and is
+    not charged; close runs however the agent's run ends, so a step completed before the engine raised is charged."""
 
     def __init__(self, runtime):
         self.runtime, self.agent = runtime, None
@@ -248,6 +269,8 @@ class ReactStepCharge:
 
     def close(self):
         """Charges each step of the agent since the last charge that made no counted call, until the episode ends."""
+        if self.agent is not None and self.agent.step_n < self._steps:
+            self._steps = 1  # a new round: the engine set its step counter back to 1
         while self.agent is not None and self._steps < self.agent.step_n and not self.runtime.episode_ended():
             self._steps += 1
             self.runtime.iteration_end(self.runtime.acted_since(self._mark))

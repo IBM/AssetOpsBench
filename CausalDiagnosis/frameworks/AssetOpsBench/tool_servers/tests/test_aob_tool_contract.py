@@ -160,3 +160,19 @@ def test_a_role_or_a_row_key_that_does_not_fit_is_refused_by_name(change, words)
     assert layer_contract.row_problems(data) == []  # control: the file as it stands fits
     change(data)
     assert any(words in p for p in layer_contract.row_problems(copy.deepcopy(data)))
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda d: d["tools"]["task"]["finish"].pop("level"), "task.finish states the level None"),
+    (lambda d: d["tools"]["task"]["finish"].update(level="sometimes"), "task.finish states the level 'sometimes'"),
+    (lambda d: d["tools"]["iot"]["history"].update(level="every_row"), "iot.history states a level"),
+])
+def test_a_task_entry_without_a_known_level_or_a_level_on_another_server_is_refused_by_name(change, words):
+    """Each entry of the task server declares one of the two levels, and no entry of another server declares one."""
+    import json
+
+    data = json.loads(layer_contract.CONTRACT_PATH.read_text(encoding="utf-8"))
+    assert layer_contract.row_problems(data) == []  # control: the file as it stands fits
+    assert {entry["level"] for entry in data["tools"]["task"].values()} == set(layer_contract.LEVELS)
+    change(data)
+    assert any(words in p for p in layer_contract.row_problems(data))

@@ -20,7 +20,8 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.troubleshooting_plans import completion_rules
 
-# the task tools of the level without the CausalDiagnosis MCP (the answer tools are on every row at both levels) and of the level with them
+# the task tools of a row without the CausalDiagnosis MCP whose layers list no time tool (the answer tools are on every row at both levels), and of a
+# clocked row with them
 WITHOUT_OUR_TOOLS = ("get_asset_profile", "submit_diagnosis", "declare_insufficient_evidence", "finish")
 WITH_OUR_TOOLS = (*WITHOUT_OUR_TOOLS, "summarize_changes_since", "get_current_time", "wait_for_notification")
 # what would offer a kind on a row that does not serve it: its step line, its tool, and the sentences that promise it
@@ -119,9 +120,10 @@ def test_the_change_summary_is_a_counted_call_where_served_and_no_step_elsewhere
 
 
 # ----- the repair tail -----
-def _row_board(world, preset, ours):  # noqa: F811
-    """The board of an AssetOpsBench row of the preset at a level, as the runner sets it after the opening listing and the profile."""
-    config = preset_config(preset, diagnostics_server=ours)
+def _row_board(world, preset, ours, time_tools=None):  # noqa: F811
+    """The board of an AssetOpsBench row of the preset at a level, as the runner sets it after the opening listing and the profile,
+    with the switch of the time tools of the preset, or as given."""
+    config = preset_config(preset, diagnostics_server=ours, **({} if time_tools is None else {"time_tools": time_tools}))
     engine = RecordedRigEnv(*world, config)
     engine.reset(7)
     surface = AobSurface()
@@ -137,8 +139,12 @@ def _row_board(world, preset, ours):  # noqa: F811
 
 @pytest.mark.parametrize("preset", CLOCKED)
 @pytest.mark.parametrize("ours", (False, True))
-def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(world, preset, ours):  # noqa: F811
-    board = _row_board(world, preset, ours)
+@pytest.mark.parametrize("time_tools", (False, True))
+def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(world, preset, ours, time_tools):  # noqa: F811
+    """The wait is served on a clocked row at both levels wherever the switch lists the time tools, and the row without it reads
+    forward."""
+    board = _row_board(world, preset, ours, time_tools)
+    assert ("wait" not in board.unserved) == time_tools
     board.diagnosis = {"diagnosis": holding_faulty(board, board.profile["healthy"], ["pump"]), "evidence_ids": []}  # the part it orders
     tail = board.completion(["pump"], commit=False)
     group = board.verification_group(board.repaired(["pump"]))
@@ -147,7 +153,7 @@ def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(worl
 
     def problems(*steps):
         return check_plan(Plan(follow=1, why="", steps=[order, *steps, finish]), board)
-    if ours:  # the wait is served: wait to the close, read one cycle, finish, as before
+    if time_tools:  # the wait is served: wait to the close, read one cycle, finish, as before
         assert "wait" not in board.unserved and board.forward_read == 0 and tail.reads == 1
         assert problems(Step("wait_for_notification", {"timeout": tail.first - board.time}), Step("read_sensors", {"sensor_group": group, "cycles": 1})) == []
     elif preset == "real_time":  # no wait and no read that plays cycles: finish without a read is allowed

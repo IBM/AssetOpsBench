@@ -2008,11 +2008,11 @@ def act_now_on_assetopsbench(prompt, call):
     return plan_json(steps)
 
 
-def _aob_run(tmp_path, config_name, planner, options, seed=0, server=True, start=None, think_seconds=None):
+def _aob_run(tmp_path, config_name, planner, options, seed=0, server=True, start=None, think_seconds=None, time_tools=None):
     """One episode of the causal agent on an AssetOpsBench row through EpisodeRunner, as --servers aob plays it: the real
     metered servers over stdio on the memory store, with the diagnostics server or without it as --no-diagnostics, the
-    launchers written by the driver, the verifier on the recorded engine; returns the episode folder, the row and the
-    recording backend."""
+    switch of the time tools of the row or as given, the launchers written by the driver, the verifier on the recorded
+    engine; returns the episode folder, the row and the recording backend."""
     facts_path, cycles, blocks = load_world()
     _name, config = load_config(config_name)
     if think_seconds is None:
@@ -2021,6 +2021,8 @@ def _aob_run(tmp_path, config_name, planner, options, seed=0, server=True, start
         config = _thinking_at(config, think_seconds)
     if not server:
         config = type(config).from_json(dataclasses.replace(config, diagnostics_server=False).to_json())
+    if time_tools is not None:
+        config = type(config).from_json(dataclasses.replace(config, time_tools=time_tools).to_json())
     if start is not None:  # a start the test names in place of the draw of the seed
         config = type(config).from_json(dataclasses.replace(config, start=start).to_json())
     backend = RecordingBackend(planner)
@@ -2037,10 +2039,10 @@ def _aob_run(tmp_path, config_name, planner, options, seed=0, server=True, start
     return ep_dir, row, backend
 
 
-def _assert_aob_surface(ep_dir, row, clock, server=True):
+def _assert_aob_surface(ep_dir, row, clock, server=True, time_tools=True):
     """What every episode on the AssetOpsBench rows shows: no rig server, the opening through the task server, fmsr, wo
     and the extent of the record, reads as history windows of whole cycles with the group's sensors, writes through the
-    task server and wo on the child assets, the time tools on the clock rows only, a verdict the verifier accepts with
+    task server and wo on the child assets, the time tools on the clock rows whose switch lists them only, a verdict the verifier accepts with
     the provenance of the cited evidence, and the store dropped after the export."""
     trajectory = read_json(ep_dir / "trajectory.json")
     assert row["error"] == "", row["error"]
@@ -2070,7 +2072,7 @@ def _assert_aob_surface(ep_dir, row, clock, server=True):
     orders = [t for t in trajectory if t["tool"] == "generate_work_order"]
     assert orders and all(t["tool_args"]["asset_num"] in profile["asset"]["children"].values() and t["tool_args"]["work_type"] == "CM"
                           and bool(t["tool_args"]["aob_source"]["prediction_id"]) is server for t in orders)
-    if clock and server:  # the time tools are served on the clock rows at the level with the CausalDiagnosis MCP only
+    if clock and time_tools:  # the time tools are served on the clock rows at both levels where the switch lists them
         assert ("task", "get_current_time") in tools and ("task", "wait_for_notification") in tools
     else:
         assert ("task", "get_current_time") not in tools and ("task", "wait_for_notification") not in tools
@@ -2467,7 +2469,7 @@ def test_without_the_server_a_repair_the_bands_refute_is_recorded_and_the_next_p
 
 def test_without_the_server_the_agent_plays_the_assetopsbench_clock_row_without_our_tools_on_the_bands(tmp_path):
     """The same agent without the diagnostics server on AssetOpsBench's servers of the advanced real-time row at the level without
-    the CausalDiagnosis MCP, which serves no wait: no diagnostics call and no wait, the orders go through generate_work_order with an empty
+    the CausalDiagnosis MCP with the switch of the time tools off, which serves no wait: no diagnostics call and no wait, the orders go through generate_work_order with an empty
     prediction, and one history read whose window plays the cycles to the close verifies the repair."""
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
 
@@ -2476,9 +2478,9 @@ def test_without_the_server_the_agent_plays_the_assetopsbench_clock_row_without_
         return dict(zip(COMPONENTS, episode.replay({**state, "actions": [], "think_cycles": []}, env_class=RecordedRigEnv).hidden))
     plans = bands_plans(forward=2 * LONGEST_REPAIR + 1)  # a window past the present that reaches the close of a visit of two orders
     ep_dir, row, _backend = _aob_run(tmp_path, "advanced_real_time", ScriptedPlanner(lambda prompt, call: plans(prompt, call, truth)), {}, seed=3,
-                                     server=False)
+                                     server=False, time_tools=False)
     _assert_episode_files(ep_dir, row, server=False)
-    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False)
+    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False, time_tools=False)
     assert CAUSAL_SERVER not in {t["server"] for t in trajectory} and row["causal_calls"] == 0
     assert not {"wait_for_notification", "get_current_time", "declare_insufficient_evidence"} & {t["tool"] for t in trajectory}
     board = read_json(ep_dir / "plans.json")["board"]
@@ -2487,7 +2489,7 @@ def test_without_the_server_the_agent_plays_the_assetopsbench_clock_row_without_
 
 
 def test_without_the_server_the_agent_plays_the_assetopsbench_real_time_row_without_our_tools_and_finishes_unverified(tmp_path):
-    """The real-time row at the level without the CausalDiagnosis MCP serves no wait, and its reads play no cycle, so after the diagnosis and the
+    """The real-time row at the level without the CausalDiagnosis MCP with the switch of the time tools off serves no wait, and its reads play no cycle, so after the diagnosis and the
     orders no step reaches the close: the agent finishes without a wait and without a verifying read, and the closing summary turn
     carries the note of the unverified finish; the verifier still scores the episode from its writes."""
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import NO_WAY_TO_THE_CLOSE
@@ -2497,14 +2499,61 @@ def test_without_the_server_the_agent_plays_the_assetopsbench_real_time_row_with
         state = episode.load_state(tmp_path / "seed000003" / "episode.json")
         return dict(zip(COMPONENTS, episode.replay({**state, "actions": [], "think_cycles": []}, env_class=RecordedRigEnv).hidden))
     plans = bands_plans(wait=0)
-    ep_dir, row, backend = _aob_run(tmp_path, "real_time", ScriptedPlanner(lambda prompt, call: plans(prompt, call, truth)), {}, seed=3, server=False)
+    ep_dir, row, backend = _aob_run(tmp_path, "real_time", ScriptedPlanner(lambda prompt, call: plans(prompt, call, truth)), {}, seed=3, server=False,
+                                    time_tools=False)
     _assert_episode_files(ep_dir, row, server=False)
-    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False)
+    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False, time_tools=False)
     tools = [t["tool"] for t in trajectory]
     assert "submit_diagnosis" in tools and "generate_work_order" in tools and tools[-1] == "finish"
     assert not {"wait_for_notification", "get_current_time", "declare_insufficient_evidence", "summarize_changes_since"} & set(tools)
     assert read_json(ep_dir / "plans.json")["board"]["verifications"] == {}
     assert NO_WAY_TO_THE_CLOSE in backend.calls[-1]["prompt"] and verdict["verified"]
+
+
+def test_without_the_server_the_agent_waits_and_verifies_on_the_assetopsbench_clock_row_on_the_bands(tmp_path):
+    """The same agent without the diagnostics server on AssetOpsBench's servers of the advanced real-time row at the level without
+    the CausalDiagnosis MCP, which serves the two time tools as every clocked row does: no diagnostics call, the orders go through
+    generate_work_order with an empty prediction, the agent reads the time and waits to the close, and a read after the wait verifies
+    the repair."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
+
+    def truth():
+        state = episode.load_state(tmp_path / "seed000003" / "episode.json")
+        return dict(zip(COMPONENTS, episode.replay({**state, "actions": [], "think_cycles": []}, env_class=RecordedRigEnv).hidden))
+    plans = bands_plans(wait=2 * LONGEST_REPAIR + 1)  # a wait that reaches the close of a visit of two orders
+    ep_dir, row, _backend = _aob_run(tmp_path, "advanced_real_time", ScriptedPlanner(lambda prompt, call: plans(prompt, call, truth)), {}, seed=3,
+                                     server=False)
+    _assert_episode_files(ep_dir, row, server=False)
+    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False)
+    assert CAUSAL_SERVER not in {t["server"] for t in trajectory} and row["causal_calls"] == 0
+    assert {"wait_for_notification", "get_current_time"} <= {t["tool"] for t in trajectory}
+    assert "declare_insufficient_evidence" not in {t["tool"] for t in trajectory}
+    board = read_json(ep_dir / "plans.json")["board"]
+    assert board["verifications"] and all(v["status"] == "verified by the normal ranges" for v in board["verifications"].values())
+    assert verdict["pass"] is True
+
+
+def test_without_the_server_the_agent_waits_for_the_repair_on_the_assetopsbench_real_time_row_and_verifies_it(tmp_path):
+    """The real-time row at the level without the CausalDiagnosis MCP serves the wait, so although its reads play no cycle the wait
+    reaches the close after the diagnosis and the orders, a read after it verifies the repair, and the closing summary turn carries
+    no note of an unverified finish."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.controller import NO_WAY_TO_THE_CLOSE
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
+
+    def truth():
+        state = episode.load_state(tmp_path / "seed000003" / "episode.json")
+        return dict(zip(COMPONENTS, episode.replay({**state, "actions": [], "think_cycles": []}, env_class=RecordedRigEnv).hidden))
+    plans = bands_plans(wait=1)
+    ep_dir, row, backend = _aob_run(tmp_path, "real_time", ScriptedPlanner(lambda prompt, call: plans(prompt, call, truth)), {}, seed=3, server=False)
+    _assert_episode_files(ep_dir, row, server=False)
+    trajectory, verdict = _assert_aob_surface(ep_dir, row, clock=True, server=False)
+    tools = [t["tool"] for t in trajectory]
+    assert "submit_diagnosis" in tools and "generate_work_order" in tools and tools[-1] == "finish"
+    assert {"wait_for_notification", "get_current_time"} <= set(tools)
+    assert not {"declare_insufficient_evidence", "summarize_changes_since"} & set(tools)
+    assert read_json(ep_dir / "plans.json")["board"]["verifications"]
+    assert NO_WAY_TO_THE_CLOSE not in backend.calls[-1]["prompt"] and verdict["verified"] and verdict["pass"]
+    assert row["causal_calls"] == 0 and _tools(ep_dir, CAUSAL_SERVER) == []
 
 
 def test_the_driver_plays_the_causal_agent_without_the_server_and_refuses_the_switches_that_need_it(tmp_path, monkeypatch):

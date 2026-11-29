@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import PAPER_DECODING
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.layer_4_repair_rules import manual as repair_manual
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import child_asset
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.profile_documents import ProfileDocuments, class_keys
@@ -89,9 +90,36 @@ def _supervisor_written_here(text):
     return lambda row=None: text if row is None else examples.on_mcp_row(text, row)
 
 
+@dataclass(frozen=True)
+class RunLimits:
+    """The limits of a run of either port that follow its servers, built once from them (limits_of): the form of the run, the
+    blocks of run.json that both ports and the request settings write alike, and the refusal of a short served context
+    (with_mcp). Every one follows one fact today, whether the servers list the CausalDiagnosis MCP, and each has its own name
+    here, so that a rule that separates one limit from the MCP changes one member. The step limit of an agent and the charge of
+    its ReAct steps without a counted call follow the agent's spec, not the run (NO_STEP_CAP, sub_agent_runtime.Runtime.step_charge)."""
+    mcp: bool  # whether the servers of the run list the CausalDiagnosis MCP
+
+    @property
+    def form(self):
+        """The form of the run as run.json records it: the paper's, or the form of a run with the CausalDiagnosis MCP."""
+        return MCP_FORM if self.mcp else PAPER_FORM
+
+    def recorded(self, temperature=None):
+        """The blocks of run.json that both ports and the request settings write alike: the form, the paper's decoding at the
+        paper's temperature or the one of a sampling run, and on a run with the CausalDiagnosis MCP the rule of its no_call steps."""
+        decoding = dict(PAPER_DECODING, temperature=PAPER_DECODING["temperature"] if temperature is None else temperature)
+        return {"form": self.form, "decoding": decoding, **({"no_call_steps": NO_CALL_RULE} if self.mcp else {})}
+
+
+def limits_of(servers):
+    """The RunLimits of a run on these servers."""
+    return RunLimits(mcp=CAUSAL_SERVER in tuple(servers))
+
+
 def with_mcp(servers):
-    """Whether a run on these servers lists the CausalDiagnosis MCP, and so records the form of its rows."""
-    return CAUSAL_SERVER in servers
+    """Whether a run on these servers lists the CausalDiagnosis MCP, and so records the form of its rows and refuses a served
+    context below SERVED_CONTEXT_MIN (RunLimits)."""
+    return limits_of(servers).mcp
 
 
 def row_for(spec, row):

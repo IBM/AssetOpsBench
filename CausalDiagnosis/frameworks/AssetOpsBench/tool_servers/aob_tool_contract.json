@@ -63,14 +63,14 @@
       "cancel_workorder": {"hidden": "the engine approves, executes and closes every order, so an agent's write after the creation would bypass it"}
     },
     "task": {
-      "get_asset_profile": {"row": "base", "added_parameters": {"response_format": "string"}},
-      "get_current_time": {"row": "real_time"},
-      "wait_for_notification": {"row": "real_time"},
-      "lookup_fix": {"row": "repair_rules"},
-      "summarize_changes_since": {"row": "base"},
-      "submit_diagnosis": {"row": "base"},
-      "declare_insufficient_evidence": {"row": "base"},
-      "finish": {"row": "base"}
+      "get_asset_profile": {"row": "base", "added_parameters": {"response_format": "string"}, "level": "every_row"},
+      "get_current_time": {"row": "real_time", "level": "every_row"},
+      "wait_for_notification": {"row": "real_time", "level": "every_row"},
+      "lookup_fix": {"row": "repair_rules", "level": "with_mcp"},
+      "summarize_changes_since": {"row": "base", "level": "with_mcp"},
+      "submit_diagnosis": {"row": "base", "level": "every_row"},
+      "declare_insufficient_evidence": {"row": "base", "level": "every_row"},
+      "finish": {"row": "base", "level": "every_row"}
     }
   },
   "hidden_servers": {

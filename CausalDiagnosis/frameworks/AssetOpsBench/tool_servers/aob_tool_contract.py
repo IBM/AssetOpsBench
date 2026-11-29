@@ -24,14 +24,14 @@ CONTRACT_FORMAT = 1
 AOB_SERVERS = ("iot", "fmsr", "wo")
 TASK_SERVER = "task"
 ROWS = layers.LADDER  # one row of the environment table per big layer
-# what a row without the CausalDiagnosis MCP (no diagnostics server) serves of the tools this project adds: the profile, which every agent design opens with, and the
-# three answer tools; the time tools, the manual, the change summary and the diagnostics tools belong to the rows with the CausalDiagnosis MCP,
-# where the declaration of an agent kind may withhold task tools from its runs (withheld_tools)
-FRAMEWORK_LEVEL_ACTIONS = ("get_asset_profile", "submit_diagnosis", "declare_insufficient_evidence", "finish")
+# the two levels a task entry declares: served on every row whose layers list the tool, or only on a row that lists the
+# diagnostics server of the CausalDiagnosis MCP, where the declaration of an agent kind may withhold task tools from its runs (withheld_tools)
+EVERY_ROW, WITH_MCP = "every_row", "with_mcp"
+LEVELS = (EVERY_ROW, WITH_MCP)
 # the name under which these rows serve the actions of this project's action server, and the actions their own tools carry to the engine
 # (the declaration of the framework holds both after the move)
 ACTION_SERVER_NAME = TASK_SERVER
-ENTRY_KEYS = ("row", "class", "action", "parameters", "duration", "price", "scored", "hidden", "added_parameters")  # the keys of a tool entry
+ENTRY_KEYS = ("row", "class", "action", "parameters", "duration", "price", "scored", "hidden", "added_parameters", "level")  # the keys of a tool entry
 COVERS = {"read_sensors": ("iot.history", "iot.latest_reading"), "get_failure_modes": ("fmsr.get_failure_modes",),
           "create_work_order": ("wo.generate_work_order",), "get_fix_history": ("wo.list_workorders",)}
 
@@ -62,8 +62,9 @@ def _with_added(parameters, entry):
 
 def row_problems(data):
     """The reasons why the block roles or the row keys of a tool of the file do not fit, by name: a server of the block outside the
-    servers of the rows, a role outside the roles of the rig's contract, and every reason of contract.row_problems for an entry, whose
-    role its server's role gives where the entry states none."""
+    servers of the rows, a role outside the roles of the rig's contract, every reason of contract.row_problems for an entry, whose
+    role its server's role gives where the entry states none, a task entry that states no level or a level outside LEVELS, and an
+    entry of another server that states a level."""
     roles = data.get("roles") or {}
     problems = [f"the block roles names {server}, which is no server of these rows" for server in roles if server not in (*AOB_SERVERS, TASK_SERVER)]
     problems += [f"the block roles gives {server} the role {role!r}, which is none of {', '.join(contract.ROLES)}"
@@ -72,6 +73,10 @@ def row_problems(data):
         for name, entry in tools.items():
             if "hidden" not in entry:
                 problems += contract.row_problems(f"{server}.{name}", entry, ENTRY_KEYS, role_needed=False)
+            if server == TASK_SERVER and entry.get("level") not in LEVELS:
+                problems.append(f"{server}.{name} states the level {entry.get('level')!r}, which is none of {', '.join(LEVELS)}")
+            if server != TASK_SERVER and "level" in entry:
+                problems.append(f"{server}.{name} states a level, which only an entry of the task server states")
     return problems
 
 
@@ -99,16 +104,16 @@ def tools_of(server, row=ROWS[-1]):
 def tools_for(server, config):
     """The names a server lists for a configuration: the tools of the base and those of every big layer whose tools
     CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers.lists_tools lists, in the order of the file, which on every ladder preset are the tools of
-    its row. The task server of a row without the CausalDiagnosis MCP (diagnostics_server off) lists FRAMEWORK_LEVEL_ACTIONS alone,
-    and that of a row with it every task tool of the row but those that the declaration of the agent kind of the run withholds
-    (withheld_tools of its entry, agent_design of the configuration), none for a configuration that names no agent kind."""
-    names = tuple(name for name, entry in entries(server).items() if layers.lists_tools(entry["row"], config))
+    its row. On a configuration without the diagnostics server the task server lists, of those, the entries whose level is
+    EVERY_ROW, and on a configuration with it every one of them but those that the declaration of the agent kind of the run
+    withholds (withheld_tools of its entry, agent_design of the configuration), none for a configuration that names no agent kind."""
+    listed = {name: entry for name, entry in entries(server).items() if layers.lists_tools(entry["row"], config)}
     if server == TASK_SERVER and not config.diagnostics_server:
-        return tuple(name for name in names if name in FRAMEWORK_LEVEL_ACTIONS)
+        return tuple(name for name, entry in listed.items() if entry["level"] == EVERY_ROW)
     if server == TASK_SERVER:
         withheld = frameworks.agents().get(config.agent_design, {}).get("withheld_tools", ())
-        return tuple(name for name in names if name not in withheld)
-    return names
+        return tuple(name for name in listed if name not in withheld)
+    return tuple(listed)
 
 
 def child_asset(asset_id, component):

@@ -1,7 +1,7 @@
 """The question of an AssetOpsBench row at both tool levels: on every preset of the five grid files, at guidance 1 to
 3, the question names no tool of this project that the row does not serve, states the declaration and its scoring at both
-levels, and tells every repair rule that plays, the emergency order
-and the fix history included, whether or not the row serves the manual."""
+levels, names the two time tools at both levels wherever the switch lists them, and tells every repair rule that plays, the
+emergency order and the fix history included, whether or not the row serves the manual."""
 import dataclasses
 
 import pytest
@@ -38,6 +38,8 @@ def test_the_question_names_only_served_tools_and_tells_every_rule_that_plays(wo
     assert "declaration of insufficient evidence" in text  # the three answer tools at both levels
     if level >= 2:  # the lines of the task tools and their rules start at guidance 2
         assert "declare_insufficient_evidence" in text and DECLARATION_RULE in text
+        # the two time tools at both levels, wherever the switch lists them
+        assert ("get_current_time" in text and "wait_for_notification" in text) == bool(config.time_tools)
     if layer_contract.tools_for(TASK_SERVER, dataclasses.replace(config, diagnostics_server=True)).count("lookup_fix"):
         cards = repair_cards(config)
         wanted = [fix_history_sentence("rig") if card == "fix_history" else REPAIR_SENTENCES[card] for card in cards]

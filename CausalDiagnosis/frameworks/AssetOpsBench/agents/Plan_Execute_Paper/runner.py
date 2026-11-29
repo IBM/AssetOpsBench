@@ -50,7 +50,7 @@ from observability import persist_trajectory
 
 from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import PAPER_DECODING, CompletionRoute, RunStopped, activated
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import CompletionRoute, RunStopped, activated
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.sub_agent_runtime import Runtime
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.agents.react.agents import ReactReflectAgent
@@ -98,12 +98,15 @@ class PlanExecutePaperResult:
     step_agents: list = field(default_factory=list)
 
 
-def plan_agent(spec):
+def plan_agent(spec, tools=None):
     """(name, description) under which the planner knows a sub-agent: AgentHive's for an agent that carries the paper's
-    description, and the agent's own for every other one, so that an agent with another role is shown with that role."""
+    description, and for every other one the agent's own description for the tools it holds on the row (description_for of
+    the LangChain tools that Runtime.tools_of builds), the one the supervisor of Agent-As-Tool reads, so that an agent with
+    another role is shown with that role and names only the tools the row serves. Without tools the description is the
+    agent's own fixed text."""
     if spec.name in AGENT_HIVE and spec.description == sub_agent_registry.PAPER[spec.name][0]:
         return AGENT_HIVE[spec.name]
-    return spec.name, spec.description
+    return spec.name, spec.description if tools is None else spec.description_for(tools)
 
 
 def step_agent_options(spec):
@@ -112,19 +115,21 @@ def step_agent_options(spec):
     return {**STEP_AGENT_OPTIONS, "max_steps": spec.max_steps} if spec.max_steps == sub_agent_registry.NO_STEP_CAP else STEP_AGENT_OPTIONS
 
 
-def run_settings(server_names, surface="rig", temperature=None):
+def run_settings(server_names, surface="rig", temperature=None, limits=None):
     """The settings a run folder records for the port on these servers, known before any episode starts: the paper's form, or on
     a run with the CausalDiagnosis MCP the form with its limits, as for Agent-As-Tool (supervisor_runner.run_settings), and, where a
-    step agent has no step limit of its own (step_agent_options), the step limit of every step agent, null for such an agent."""
+    step agent has no step limit of its own (step_agent_options), the step limit of every step agent, null for such an agent.
+    The form, the decoding and the rule of the no_call steps are those the RunLimits of the run record (limits, those of the
+    servers where none are given)."""
     servers = tuple(server_names)
-    specs, mcp = [s for s in sub_agent_registry.registration(servers, surface) if s.kind == "react"], sub_agent_registry.with_mcp(servers)
-    limits = {plan_agent(s)[0]: sub_agent_registry.recorded_cap(step_agent_options(s)["max_steps"]) for s in specs}
-    return {"form": sub_agent_registry.MCP_FORM if mcp else sub_agent_registry.PAPER_FORM, "engine": "AgentHive 27552e9 on ReActXen da40e4b, vendored",
+    specs = [s for s in sub_agent_registry.registration(servers, surface) if s.kind == "react"]
+    recorded = (limits if limits is not None else sub_agent_registry.limits_of(servers)).recorded(temperature)
+    caps = {plan_agent(s)[0]: sub_agent_registry.recorded_cap(step_agent_options(s)["max_steps"]) for s in specs}
+    return {"form": recorded["form"], "engine": "AgentHive 27552e9 on ReActXen da40e4b, vendored",
             "plans": workflow.PLANS, "step_agent_max_steps": STEP_AGENT_STEPS,
-            **({"step_agent_max_steps_by_agent": limits} if None in limits.values() else {}), "reflections": REFLECTIONS,
+            **({"step_agent_max_steps_by_agent": caps} if None in caps.values() else {}), "reflections": REFLECTIONS,
             "surface": surface, "agents": [plan_agent(s)[0] for s in specs],
-            "decoding": dict(PAPER_DECODING, temperature=0.0 if temperature is None else temperature),
-            **({"no_call_steps": sub_agent_registry.NO_CALL_RULE} if mcp else {})}
+            "decoding": recorded["decoding"], **{key: value for key, value in recorded.items() if key == "no_call_steps"}}
 
 
 class PlanExecutePaperRunner:
@@ -141,6 +146,7 @@ class PlanExecutePaperRunner:
         self._example_asset = example_asset  # the asset of the run, which the examples of the CausalDiagnosisAgent show on a run with the MCP
         self._example_ranked = example_ranked  # the development starts that the ranking example of a run with the MCP ranks after the start
         self.specs = [s for s in sub_agent_registry.registration(tuple(self._server_paths), surface) if s.kind == "react"]
+        self.limits = sub_agent_registry.limits_of(tuple(self._server_paths))  # the limits of the run, built once
         self.route = CompletionRoute(base_url, api_key, model, temperature=temperature)
         self.calls = self.route.calls
         self.trajectory: list[dict] = []
@@ -148,7 +154,7 @@ class PlanExecutePaperRunner:
         self.step_agents: list[dict] = []
 
     def settings(self):
-        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature)
+        return run_settings(tuple(self._server_paths), self._surface, self.route.temperature, self.limits)
 
     def steps_reached(self):
         """The plan steps the run started, its step count, also for a run that returned no result. None before a workflow
@@ -202,17 +208,10 @@ class PlanExecutePaperRunner:
                 outer, runtime._request = runtime._request, user_input
                 try:
                     with self.route.agent(spec.name):
-                        charge = runtime.step_charge(spec)
-                        agent = ReactReflectAgent(question=user_input, key="", cbm_tools=tools,
-                                                  react_llm_model_id=self._model, reflect_llm_model_id=self._model,
-                                                  react_example=runtime.examples_of(spec),
-                                                  stop_when=charge if charge is not None else runtime.episode_ended,
-                                                  **step_agent_options(spec))
-                        if charge is not None:
-                            charge.agent = agent
-                        agent.run()
-                        if charge is not None:
-                            charge.close()
+                        agent, _ = runtime.run_react_agent(spec, lambda stop_when: ReactReflectAgent(
+                            question=user_input, key="", cbm_tools=tools, react_llm_model_id=self._model,
+                            reflect_llm_model_id=self._model, react_example=runtime.examples_of(spec), stop_when=stop_when,
+                            **step_agent_options(spec)))
                 finally:
                     runtime._request = outer
                 step_agents.append({"agent": spec.name, "request": user_input, "answer": agent.answer,
@@ -224,7 +223,7 @@ class PlanExecutePaperRunner:
 
         agents = []
         for spec in self.specs:
-            name, description = plan_agent(spec)
+            name, description = plan_agent(spec, runtime.tools_of(spec))
             few_shots = runtime.examples_of(spec)
             agents.append(workflow.PlanAgent(name, description, workflow.task_examples(few_shots), executor(spec)))
         return agents

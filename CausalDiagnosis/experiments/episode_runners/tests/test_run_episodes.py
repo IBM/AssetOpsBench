@@ -323,6 +323,41 @@ def test_scripted_plan_runs_the_base_row_through_the_assetopsbench_servers(tmp_p
     assert verdict["verified"] and rows[0]["pass"] == str(verdict["pass"])
 
 
+def test_the_time_tools_without_the_mcp_are_listed_on_the_full_environment_and_a_wait_with_a_timeout_is_answered(tmp_path, monkeypatch):
+    """--servers aob --no-diagnostics on the full environment, whose layers list the time tools: the task server lists both time
+    tools at the level without the CausalDiagnosis MCP, so the scripted plan with a read of the time and a wait with a timeout
+    after its profile read has both calls answered, each one step of the episode, and the log holds the wait with how it ended.
+    The thinking clock is pinned, so that the speed of the machine cannot end the episode before the wait."""
+    from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import TASK_SERVER
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import preset_config
+
+    preset = layer_contract.ROWS[-1]
+    clock_tools = [name for name, entry in layer_contract.entries(TASK_SERVER).items() if entry["row"] == "real_time"]
+    assert preset_config(preset).time_tools and clock_tools
+    planned = scripted_wiring_check.scripted_steps
+
+    def with_the_time_tools(profile, aob=False):
+        steps = planned(profile, aob)
+        timed = [("Read the time", TASK_SERVER, "get_current_time", "{}"), ("Wait for a notification", TASK_SERVER, "wait_for_notification", json.dumps({"timeout": 2}))]
+        return [steps[0], *timed, *steps[1:]]  # right after the profile, long before the failure card can end the episode
+    monkeypatch.setattr(scripted_wiring_check, "scripted_steps", with_the_time_tools)
+    run_dir, rows, meta = _run(["--config", pinned_preset(tmp_path, preset), "--agent", "scripted", "--seeds", "1", "--servers", "aob",
+                                "--no-diagnostics", "--no-grade"], tmp_path / "aob")
+    assert len(rows) == 1 and rows[0]["error"] == "", rows[0]["error"]
+    assert "causal_diagnosis" not in meta["servers"] and rows[0]["causal_calls"] == "0"
+    ep_dir = run_dir / "seed000000"
+    calls = {c["tool"]: c for c in read_json(ep_dir / "episode.json")["tool_calls"] if c["tool"] in clock_tools}
+    assert set(calls) == set(clock_tools) and not any(c.get("refused") for c in calls.values()), calls
+    trajectory = json.loads((ep_dir / "trajectory.json").read_text(encoding="utf-8"))
+    assert {t["tool"] for t in trajectory if t["error"] is None} >= set(clock_tools)
+    log = read_json(ep_dir / HIDDEN / "log.json")
+    read, waits = [e for e in log if e.get("event") == "current_time"], [e for e in log if e.get("event") == "wait"]
+    assert len(read) == 1 and len(waits) == 1 and waits[0]["step"] == read[0]["step"] + 1  # one step each
+    assert waits[0]["timeout"] == 2 and waits[0]["ended_by"] in ("notification", "timeout", "stopped"), waits
+    assert set(clock_tools) <= set(layer_contract.tools_for(TASK_SERVER, preset_config(preset, diagnostics_server=False)))
+
+
 def test_starts_combinations_plays_every_allowed_combination_under_its_smallest_seed(tmp_path):
     allowed = [[100, 100, 0, 90], [3, 100, 0, 130], [3, 73, 0, 130]]
     config = {**read_json(CONFIGS / "development" / "static.json"), "name": "three", "allowed": allowed}
