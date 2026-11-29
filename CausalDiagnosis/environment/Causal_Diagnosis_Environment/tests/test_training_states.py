@@ -3,7 +3,7 @@
 training_stream, fold_replicate_seeds): the split is the registered file of the rig, a model is named by the fold it holds out,
 the model of fold h trains on the single fault combinations of the other fold and on the two fault combinations whose faults
 both lie there, no training start of a model reaches by one repair a combination it is judged on, and the seeds replay no
-episode of a reserved seed and no label rollout. The test of the label map pins that the models are the models of the first fold convention with
+episode of a reserved seed. The test of the label map pins that the models are the models of the first fold convention with
 their labels swapped, h = 3 minus the label of that convention."""
 from CausalDiagnosis.utils.paths import CONFIGS
 import json

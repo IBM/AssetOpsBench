@@ -1,8 +1,7 @@
 """The training data of rejection sampling fine tuning (rejection_sampling_examples.py): the filtered arm keeps the episodes
 the verifier passed, the control draws as many episodes without reading a verdict, both arms drop the same calls, every call
 becomes the prompt and the reply the server saw on its agent's route, the data belongs to one fold, the episodes that reached a
-single fault of the held-out fold leave before the filter and the control and are counted, and no test start state, reserved seed,
-label rollout seed or start of
+single fault of the held-out fold leave before the filter and the control and are counted, and no test start state, reserved seed or start of
 the held-out fold enters training. The run folders are synthetic and built under tmp_path, except where the real start states and a
 real episode log are checked."""
 from CausalDiagnosis.utils.paths import CONFIGS
