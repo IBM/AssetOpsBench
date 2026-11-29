@@ -1409,6 +1409,69 @@ def test_every_build_of_the_belief_takes_one_budget_whatever_the_blocks_left_out
     assert len({round(first, 9) for first, _ in spans["first"]}) == 1 and len({round(nxt, 9) for _, nxt in spans["first"]}) == len(TIMING_SIZES)
 
 
+class CountedClock:
+    """The clock of causal_tools in the counted time tests: perf_counter reads the Python and C calls that count has seen as the
+    profile function of the thread, and sleep moves it by its argument (never for the planted variant without padding), so that a
+    span counts the work done in it, inside the padded window and outside it, and the padding, whatever the load of the machine."""
+
+    def __init__(self, sleeps=True):
+        self.calls, self.slept, self.sleeps = 0, 0.0, sleeps
+
+    def count(self, frame, event, arg):
+        if event in ("call", "c_call"):
+            self.calls += 1
+
+    def perf_counter(self):
+        return self.calls + self.slept
+
+    def sleep(self, seconds):
+        if self.sleeps:
+            self.slept += seconds
+
+    def span(self, work):
+        """The counted time of work(), with count as the profile function of the thread while it runs."""
+        profile = sys.getprofile()
+        sys.setprofile(self.count)
+        try:
+            started = self.perf_counter()
+            work()
+            return self.perf_counter() - started
+        finally:
+            sys.setprofile(profile)
+
+
+def counted_spans(fits, folder, released_versions, served, sleeps):
+    """The counted time of CausalTools._belief_model on one CausalTools at each released version in turn, the first on a fresh
+    CausalTools, which also counts its reference build, with Models.served_blocks returning the blocks of served."""
+    folder.mkdir(parents=True)
+    path, spans, clock = folder / "released.json", [], CountedClock(sleeps)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(causal_tools_module, "time", clock)
+        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
+        tools = CausalTools(fits, path)
+        for version in released_versions:
+            path.write_text(version, encoding="utf-8")
+            released = tools._released(note=False)
+            spans.append(clock.span(lambda: tools._belief_model(released)))
+    return spans
+
+
+def test_the_padded_build_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, versions):
+    """On the clock of the calls made, whatever the load of the machine, at the boundary of the build where the padding sits, on
+    the real builds of the belief's fits: the planted build without the padding does not give the next build one time for every
+    number of blocks left out, without which the clean verdict carries no information and the test fails; then the first build
+    of a CausalTools with its reference, and the next build at a new reading, each take one time for every number of blocks left
+    out. A first pass at the largest number warms the process, so that no count holds work done once per process."""
+    fits, others = start_only(models, DEV_START), never_played(world[1])
+    counted_spans(fits, tmp_path / "warm", versions[:2], [DEV_START, *others], True)
+    spans = {sleeps: [counted_spans(fits, tmp_path / f"{sleeps}_{k}", versions[:2], [DEV_START, *others[:k - 1]], sleeps) for k in TIMING_SIZES]
+             for sleeps in (True, False)}
+    print({("server" if sleeps else "unpadded"): pairs for sleeps, pairs in spans.items()})
+    assert len({nxt for _, nxt in spans[False]}) > 1, ("the planted build without the padding was not caught, so the clean verdict "
+                                                       "is inconclusive", spans[False])
+    assert len({first for first, _ in spans[True]}) == 1 and len({nxt for _, nxt in spans[True]}) == 1, spans[True]
+
+
 class LeftOutCache(CausalTools):
     """The planted leak of a persistent server: the fits of the belief are built again only when the blocks left out change, so
     a call is faster when a new reading leaves them unchanged."""
@@ -1785,6 +1848,90 @@ def test_the_work_of_a_verification_outside_the_padded_window_is_measured(verify
         medians = [round(float(m) * 1000, 2) for m in np.median(seconds, axis=0)]
         print(f"{variant} outside the padded window of a verification: rank p {rank_trend_p(seconds):.4g}, p {p:.4g}, slope "
               f"{slope * 1000:.3f} ms per block, median process ms by blocks left out {medians}")
+
+
+# the time of a whole call and the work of a call outside the padded window, on the clock of the calls made
+
+
+def counted_call(fits, folder, files, served, variant, call):
+    """(the counted time of call(tools), one tool call by a fresh CausalTools as a server started for each call meets it, the
+    part of it inside CausalTools._belief_model, the padded window with its reference build) with Models.served_blocks returning
+    the blocks of served and every file of files {name: text} in folder; variant incremental builds the fits of the belief one
+    block at a time, and variant lazy_e6 builds as the server did before the E6 tables moved into the build."""
+    folder.mkdir(parents=True)
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    clock, inside, belief_model = CountedClock(), [0.0], CausalTools._belief_model
+
+    def counted_belief_model(self, released):
+        started = clock.perf_counter()
+        try:
+            return belief_model(self, released)
+        finally:
+            inside[0] += clock.perf_counter() - started
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(causal_tools_module, "time", clock)
+        mp.setattr(fitted_models.Models, "served_blocks", lambda self, observations: list(served))
+        mp.setattr(CausalTools, "_belief_model", counted_belief_model)
+        if variant == "incremental":
+            mp.setattr(fitted_models.Models, "without_longest", incremental_without_longest)
+        if variant == "lazy_e6":
+            mp.setattr(CausalTools, "_timed_build", lazy_e6_timed_build)
+        tools = CausalTools(fits, folder / "released.json")
+        return clock.span(lambda: call(tools)), inside[0]
+
+
+@pytest.fixture(scope="module")
+def counted_cases(tmp_path_factory, world, models):
+    """{case: (files {name: text} of the folder of the call, the call)}: an estimate of monitor on three readings of the start's
+    block, and the verification of hand_played from the released evidence and the predictions that its verification read."""
+    cycles, blocks = world
+    tmp = tmp_path_factory.mktemp("counted")
+    episode = FixtureEpisode(tmp / "episode", cycles, blocks, DEV_START, seed=0)
+    for group in ("tier1", "tier3", "tier1"):
+        episode.read(group)
+    record = hand_played(world, models, tmp / "hand").records[-1]
+    assert record["tool"] == "verify_outcome" and record["result"]["confirmed"] is not None, record["result"]["status"]
+    return {"estimate": ({"released.json": episode.released_path.read_text(encoding="utf-8")},
+                         lambda tools: tools.estimate_intervention_effect("monitor")),
+            "verify": ({"released.json": record["released"], "predictions.json": record["predictions_before"]},
+                       lambda tools: tools.verify_outcome(record["args"][0]))}
+
+
+def counted_by_blocks(tmp, world, models, case, variant):
+    """[counted_call of the case (files, call) at each number of blocks left out in TIMING_SIZES] on the fits of the start, after
+    a call at the largest number that warms the process, so that no count holds work done once per process."""
+    (files, call), fits, others = case, start_only(models, DEV_START), never_played(world[1])
+    counted_call(fits, tmp / f"warm_{variant}", files, [DEV_START, *others], variant, call)
+    return [counted_call(fits, tmp / f"{variant}_{k}", files, [DEV_START, *others[:k - 1]], variant, call) for k in TIMING_SIZES]
+
+
+def test_the_time_of_a_call_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, counted_cases):
+    """On the clock of the calls made, at the boundary of the tool, an estimate of monitor by a fresh CausalTools at every number
+    of blocks left out: the planted build one block at a time does not take one time for every number, without which the clean
+    verdict carries no information and the test fails; then the estimate takes one time for every number."""
+    whole = {variant: [span for span, _ in counted_by_blocks(tmp_path, world, models, counted_cases["estimate"], variant)]
+             for variant in ("server", "incremental")}
+    print(whole)
+    assert len(set(whole["incremental"])) > 1, ("the planted build one block at a time was not caught, so the clean verdict is "
+                                                "inconclusive", whole["incremental"])
+    assert len(set(whole["server"])) == 1, whole["server"]
+
+
+@pytest.mark.parametrize("case", ["estimate", "verify"])
+def test_the_work_of_a_call_outside_the_padded_window_does_not_follow_the_number_of_blocks_left_out_in_counted_work(tmp_path, world, models, counted_cases, case):
+    """On the clock of the calls made, the part of a call outside CausalTools._belief_model, the padded window with its reference
+    build, for an estimate of monitor and for a verification with a confirmation, by a fresh CausalTools at every number of
+    blocks left out: the planted variant, whose replay draws the E6 tables after the padded build, does not take one time for
+    every number, without which the clean verdict carries no information and the test fails; then the server takes one time for
+    every number. The clock counts calls, so work inside one call that grows with the arrays it is given is not in it."""
+    outside = {variant: [span - inside for span, inside in counted_by_blocks(tmp_path, world, models, counted_cases[case], variant)]
+               for variant in ("server", "lazy_e6")}
+    print(case, outside)
+    assert len(set(outside["lazy_e6"])) > 1, ("the planted lazy E6 draw was not caught, so the clean verdict is inconclusive",
+                                              outside["lazy_e6"])
+    assert len(set(outside["server"])) == 1, outside["server"]
 
 
 # ----- state of the belief's fits built after their build, during a verification -----
