@@ -1,22 +1,20 @@
 """The separability label of a start, computed without the CausalDiagnosis server.
 
 Under one rules key, which holds the prices, durations, downtime rates, horizon and budget with the fault rule of the start
-sampler, whether a clock runs on the row and the text of the rule below, a reader built on the greedy reference policy of greedy_policy.py plays the static episode of a start once
-from each of its start states, on the first seeds of the start, one per start state (start_states.state_seeds), so the share
-is exact over the start states and no seed of a sample decides it. Before its first action a rollout reads the
+sampler, whether a clock runs on the row and the text of the rule below, a reader built on the greedy reference policy of greedy_policy.py resets the static episode of a start
+at each of its start states and reads its record, on the first seeds of the start, one per start state (start_states.state_seeds), so the share
+is exact over the start states and no seed of a sample decides it. A rollout reads the
 prehistory of its seed, the recordings of the start that the AssetOpsBench rows record before cycle 0, as many as the loop of the source shows
 (recorded_history_env.py), every channel through the sensor group that covers them and without charge, so the reference policy reads
 what the rows serve, and it reads through the cross fitted per tier classifiers of tier_classifiers.py (8 folds over the 144
-combinations at fold seed 0). Where a clock runs on the row as given the rollout then reads each live recording of the window
-once, one cycle each, through the sensor group of the most channels whose cycle the budget left pays beside the repair of
-every component (ExhaustiveReader), and submits the most probable combination. A row without a clock serves none, so there the
-rollout takes the most probable combination of the reference after the prehistory. The reader never reads the fault rule,
+combinations at fold seed 0). It reads nothing after the record and plays no step, on a row with a clock as on a row
+without one, and takes the most probable combination of the reference after the prehistory, so no price, budget or clock of
+the row enters a label. The reader never reads the fault rule,
 which only picks the starts of a table and the seeds of their rollouts. The start is separable when the reader submits the
 start combination, every level, in more than half of its start states, the majority rule for a binary label. The label says what
-this reader did within the budget and not that the recordings cannot tell the combination. The share of correct rollouts is kept beside the label in data/labels.json, one table
+the reference classifiers concluded from the record before cycle 0 and not that the recordings cannot tell the combination. The share of correct rollouts is kept beside the label in data/labels.json, one table
 per rules key as in the server's grades.json but without a ranking model, so every condition is scored against one frozen
-table. The reader has no threshold: it reads what the budget pays and takes the most probable combination, as a rollout on a
-row without a clock does after the record. It shares no model with the server, whose E18 grade stays the second label, and
+table. The reader has no threshold: it takes the most probable combination after the record. It shares no model with the server, whose E18 grade stays the second label, and
 start_grade nests that grade under the label in the form the verifier reads, which credits a declaration only on a start
 both mark inseparable. The file
 is written under a lock, so the processes of one clone that fill it at once keep each other's tables, and
@@ -28,7 +26,6 @@ usage: python -m CausalDiagnosis.environment.reference_policies.diagnosability_l
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
 
 from CausalDiagnosis.datasets.dataset_loader import recordings as records
@@ -44,33 +41,32 @@ from CausalDiagnosis.environment.reference_policies.greedy_policy import GreedyP
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import combo_key, state_seeds
 
 LABELS_PATH = table_path(records.release_path(PROFILE).parent / "labels.json")  # derived from the recordings, so it stays out of git with the other data files
-# 7 since a rollout reads every live recording that the budget pays beside the repair of every component, with no confidence
+# 8 since a rollout reads the record of its start state before cycle 0 and nothing after it on every row, with no confidence
 # and no minimum gain, and a start plays one rollout per start state, with no field of seeds
-LABELS_FORMAT = 7
+LABELS_FORMAT = 8
 FOLD_SEED = 0
 RULE_KEYS = ("prices", "durations", "downtime_rate", "horizon", "budget", "fault_rule", "max_steps", "failure", "sensor_groups", "asset_id")
 ENGINE_ROOT = (PACKAGE / "environment", DATASETS)  # the engine and the assets, whose code a rollout runs
 RULE = ("separable when the reference classifiers, after reading without charge the recordings of the start that the AssetOpsBench rows "
-        "record before cycle 0, and where a clock runs on the row each live recording once through the sensor group of the most channels "
-        "whose cycle the budget left pays beside the repair of every component, submit the start combination, every level, as their most "
-        "probable combination in more than half of its rollouts, one from each of its start states")
+        "record before cycle 0, submit the start combination, every level, as their most probable combination in more than half of "
+        "its rollouts, one from each of its start states")
 RELABEL = "Remove it and label again with `python -m CausalDiagnosis.experiments.cluster_runs.precompute_grid_tables`."
 STATIC_KEYS = ("schedule", "hazard", "start", "allowed", "anchors", "question", "clock_mode")
 
 
 def rules_of(config):
-    """The fields of the configuration as given that a rollout reads, with whether a clock runs on it, which decides whether a
-    rollout plays the live recordings after the record and which static_config would hide by resetting the clock mode."""
+    """The rules of the configuration as given, with whether a clock runs on it, which static_config would hide by resetting
+    the clock mode: the unit by which a label table is stored and looked up and by which the two labels are compared."""
     data = config.to_json()
     return {**{key: data[key] for key in RULE_KEYS}, "clock": config.has_clock()}
 
 
 def rules_key(rules):
     """One label table per price table, duration table, downtime table, horizon, budget, fault rule, step cap, failure card,
-    sensor groups, asset, clock and rule text, every field that a rollout reads: the fault rule decides which seeds draw a start
-    and so which recorded cycles its rollouts read, the step cap and the failure card can end a rollout, the sensor groups are
-    what it reads, the clock decides whether it plays the live recordings, and the rule text says what a rollout reads before
-    its first action and which seeds it plays."""
+    sensor groups, asset, clock and rule text, the rules of the row, by which a table is stored and looked up and by which the
+    two labels are compared. A rollout reads the asset and its sensor groups and, through the fault rule, the starts and the
+    recorded cycles of their seeds, so two rows that differ in another field hold equal labels under keys of their own, and
+    the rule text says what a rollout reads and which seeds it plays."""
     return hashlib.sha256(json.dumps({**{key: rules[key] for key in RULE_KEYS}, "clock": rules["clock"], "rule": RULE},
                                      sort_keys=True).encode()).hexdigest()
 
@@ -100,86 +96,36 @@ def history_group(config):
     return next(group for group, sensors in config.sensor_groups.items() if set(sensors) == channels)
 
 
-class ExhaustiveReader(GreedyPolicy):
-    """The reader of a rollout of the label on a row with a clock: the belief, the classifiers and the submission of the greedy
-    reference with its stop replaced. After the record it reads each live recording of the window once, one cycle per call,
-    through the first sensor group in the order of the record read of the diagnostics server (the most channels, then the lower
-    price, then the name) whose cycle the budget left pays beside the repair of every component, one order per component at its
-    part and repair charge and one visit charge, so that every recording is read through one group, and then submits the most
-    probable combination. A row without a budget reads every live recording. The reserve is a sum of public prices and not the
-    plan of the belief of the moment, so the number of cycles read does not depend on an early belief."""
-
-    def __init__(self, classifiers, live_recordings):
-        """live_recordings: the live recordings of the window, from the loop of the evidence kind of the asset."""
-        super().__init__(classifiers)
-        self.live_recordings = live_recordings
-
-    def start(self, obs):
-        super().start(obs)
-        self.live_reads = 0
-
-    def _investigate(self, obs):
-        prices, groups = self.profile["prices"], self.profile["sensor_groups"]
-        if self.live_reads < self.live_recordings:
-            reserve = sum(prices["parts"][c] + prices["repair_charge"] for c in self.profile["components"]) + prices["visit"]
-            spendable = obs.get("budget_left", math.inf) - reserve  # no budget, no limit
-            for group in sorted((g for g in prices["read"] if g in self.tier_of_group), key=lambda g: (-len(groups[g]), prices["read"][g], g)):
-                if prices["read"][group] <= spendable:
-                    self.live_reads += 1
-                    return {"type": "read_sensors", "sensor_group": group, "cycles": 1}
-        return self._submit()
-
-
-def live_recordings(env):
-    """The live recordings of the window of an episode of env, from the loop of the readings of its source."""
-    return env.readings_loop()[0]
-
-
-def first_diagnosis(env, policy, seed, history_group=None, live=True):
-    """Play the policy from the seed until it submits a diagnosis: the submitted combination, or None when the episode ends
-    before one, which counts as a rollout that did not separate the start. With a history group the policy first reads the
-    prehistory of the seed through it, the recordings of the start that the AssetOpsBench rows record before cycle 0. Without
-    live, on a row without a clock, which serves no live recording, the rollout takes the most probable combination of the
-    policy after the prehistory, with no read of its own."""
+def first_diagnosis(env, policy, seed, history_group):
+    """The combination the policy names from the record of the seed: the episode is reset at the seed, the policy reads the
+    prehistory of the seed through the history group, the recordings of the start that the AssetOpsBench rows record before
+    cycle 0, and the rollout takes the most probable combination of the policy after it, with no read of its own and no step."""
     obs = env.reset(seed)
-    if history_group is not None:
-        policy.start(obs)
-        sensors = env.config.sensor_groups[history_group]
-        policy.read_history(history_group, [env.source.served_values(index, sensors) for index in env.source.prehistory(env.initial)])
-    if not live:
-        top = dict(zip(COMPONENTS, COMBOS[max(range(len(COMBOS)), key=policy.belief.__getitem__)]))
-        return tuple(top[c] for c in env.config.components)
-    while not env.done:
-        mark = len(env.log)
-        obs, _cost, _done, _info = env.step(policy.act(obs))
-        # the entry of the diagnosis among the entries of the step, found by its event, since in the instant mode the events of
-        # the cycle of the submission follow it
-        entry = next((e for e in env.log[mark:] if e["event"] == "submit_diagnosis"), None)
-        if entry is not None:
-            return tuple(entry["diagnosis"][c] for c in env.config.components)
-    return None
+    policy.start(obs)
+    sensors = env.config.sensor_groups[history_group]
+    policy.read_history(history_group, [env.source.served_values(index, sensors) for index in env.source.prehistory(env.initial)])
+    top = dict(zip(COMPONENTS, COMBOS[max(range(len(COMBOS)), key=policy.belief.__getitem__)]))
+    return tuple(top[c] for c in env.config.components)
 
 
 def compute_table(config, cycles, blocks, classifiers=None):
     """The labels of every start combination of the configuration's fault rule under its rules key, each the share of its start
-    states, one rollout from each, whose reader names the start, and rollouts the start states played. classifiers is the
+    states, one rollout from each, whose reader names the start, and rollouts the number of start states. classifiers is the
     observation model of the greedy policy, the cross fitted ServedClassifiers when None."""
     static = static_config(config)
     env = HydraulicRigEnv(cycles, blocks, static)
     if classifiers is None:
         classifiers = ServedClassifiers(TierClassifiers(cycles, blocks, n_folds=N_FOLDS, seed=FOLD_SEED), cycles)
     group = history_group(static)
-    live = config.has_clock()  # of the row as given, since the static configuration declares the clock
-    window = live_recordings(env)
     labels = {}
     seeds = state_seeds(env)
     for start in env.candidates:
         own = seeds[start]
-        correct = sum(first_diagnosis(env, ExhaustiveReader(classifiers, window), seed, group, live) == tuple(start) for seed in own)
+        correct = sum(first_diagnosis(env, GreedyPolicy(classifiers), seed, group) == tuple(start) for seed in own)
         labels[combo_key(start)] = {"separable": correct / len(own) > 0.5, "share": correct / len(own)}
     rules = rules_of(config)
     return {"rules_key": rules_key(rules), "rules": rules, "rollouts": sum(len(own) for own in seeds.values()),
-            "history": {"recordings": env.readings_loop()[1], "sensor_group": group}, "live": live, "folds": N_FOLDS, "fold_seed": FOLD_SEED, "rule": RULE,
+            "history": {"recordings": env.readings_loop()[1], "sensor_group": group}, "folds": N_FOLDS, "fold_seed": FOLD_SEED, "rule": RULE,
             "code": code_digest(static.asset_id), "labels": labels}
 
 
