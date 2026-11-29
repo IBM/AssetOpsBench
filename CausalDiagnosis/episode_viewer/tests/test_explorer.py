@@ -2147,11 +2147,37 @@ def embedded_files(page):
     return json.loads(found.group(1))
 
 
+def planted_runs(runs, episodes, out):
+    """A copy of the runs folder at out in which every episode holds a made-up path under each top folder that data.ABS_PATH counts
+    as a machine path, read from the pattern itself: in report.md, which every download carries, and in a text file of the hidden
+    side, which only the download with the hidden option carries. The downloads then hold machine paths on any machine, whatever
+    folder its runs lie in, and the played runs folder stays as it was. Returns {name: episode folder of the copy}."""
+    top = re.match(r"/\(\?:([\w|]+)\)/", data.ABS_PATH.pattern)
+    assert top, f"data.ABS_PATH names its top folders in no group that the test reads: {data.ABS_PATH.pattern}"
+    paths = [f"/{root}/made_up_machine/planted_under_{root}" for root in top.group(1).split("|")]
+    assert all(data.ABS_PATH.fullmatch(path) for path in paths), paths
+    text = "".join(f"\n{path}" for path in paths) + "\n"
+    shutil.copytree(runs, out, symlinks=True)
+    planted = {}
+    for name, episode in episodes.items():
+        folder = out / episode.parent.name / episode.name
+        report = folder / "report.md"
+        assert report.is_file() and not report.is_symlink(), name
+        with open(report, "a", encoding="utf-8") as f:
+            f.write(text)
+        (folder / "hidden" / "planted_machine_paths.txt").write_text(text, encoding="utf-8")
+        planted[name] = folder
+    return planted
+
+
 def test_the_exported_page_holds_the_download_with_the_machine_paths_shortened(played, serve, tmp_path):
     """The page that export writes holds download.json inline, as one string: the files that the server sends for the same episode and
     the same hidden option, with every machine path and the machine name shortened in every file, the hidden side included, as the
-    Files tab shortens its copy of a file, while the server keeps them. No text that the page embeds holds a machine path."""
-    runs, episodes, _ = played
+    Files tab shortens its copy of a file, while the server keeps them. No text that the page embeds holds a machine path. The
+    episodes are copies that hold made-up machine paths (planted_runs), so the test checks this on any machine."""
+    played_runs, played_episodes, _ = played
+    runs = tmp_path / "planted_runs"
+    episodes = planted_runs(played_runs, played_episodes, runs)
     addresses = {False: serve(runs, hidden=False), True: serve(runs, hidden=True)}
     ellipsis, kept = chr(0x2026), False
     for name, episode in episodes.items():
