@@ -1,11 +1,12 @@
 """The room a reply has on the served model (SGLang v0.5.19).
 
-No client of this project caps a reply. The chat route sends no max_tokens: the engine then gives the reply the rest of the context by
-its own count (the context less the prompt less 2), which is the exact room, while a count made by the client could be one token short
-and make every request a refusal. A reply that ends by length is checked against its usage, so an engine that cut earlier is
-caught. The completion route defaults an absent max_tokens to 16 tokens, so every request there carries the context less the
-tokenize count of the raw prompt. The context is max_model_len of the endpoint's model listing, and a prompt that does not fit
-is refused with HTTP 400, which is the end of the context and never a failed attempt to retry.
+The chat route sends no max_tokens unless its caller passes one: the engine then gives the reply the rest of the context by its own
+count (the context less the prompt less 2), which is the exact room, while a count made by the client could be one token short and
+make every request a refusal. A reply that ends by length on a backend built with no max_tokens is checked against its usage, so an
+engine that cut earlier is caught. The completion route defaults an absent max_tokens to 16 tokens, so every request there carries the
+max_tokens its caller passes, the paper's 500 on every call of the two ports, with the CausalDiagnosis MCP as without it.
+The context is max_model_len of the endpoint's model listing, and a prompt that does not fit is refused with HTTP 400, which is the end
+of the context and never a failed attempt to retry.
 """
 
 from __future__ import annotations

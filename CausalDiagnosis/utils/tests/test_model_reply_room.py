@@ -1,4 +1,4 @@
-"""The room of a reply (CausalDiagnosis.utils.model_reply_room): the completion route sends the context less the tokenize count,
+"""The room of a reply (CausalDiagnosis.utils.model_reply_room): the room of a prompt is the context less its tokenize count,
 the context comes from the endpoint's model listing, and the prompt count posts what the route renders. The chat route's
 use of the room lives with its backend (CausalDiagnosis/utils/tests/test_llm_backends.py)."""
 

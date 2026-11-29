@@ -1,6 +1,6 @@
 # Reply limits of the two reference designs on the rows with the CausalDiagnosis MCP
 
-Status: superseded. Every call of both reference designs asks for IBM's limit of 500 new tokens on every row, the rows with the CausalDiagnosis MCP included, so the room of the action reply of section 4.1 is not built and nothing of sections 4.2, 6 and 8 follows. The page stays as the record of the design. Its paths and names are those of the commit that held it, and some no longer exist.
+Status: superseded. Every call of both reference designs asks for IBM's limit of 500 new tokens on every row, the rows with the CausalDiagnosis MCP included, so the room of the action reply of section 4.1 is not built and nothing of sections 6 and 8 follows. The names of the kinds of section 4.2 are built: the route records the planner call as `planner` and the summarizer call as `summary` (`call_kind` in `text_completion_route.py`). The page stays as the record of the design. Its paths and names are those of the commit that held it, and some no longer exist.
 
 Base: the main branch as of this page. Every path and name below was checked on that tree. Paths of the two designs are written in full once: `CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/` (Agents-as-Tools), `CausalDiagnosis/frameworks/AssetOpsBench/agents/Plan_Execute_Paper/` (Plan-and-Execute) and the vendored `CausalDiagnosis/frameworks/AssetOpsBench/agents/ReActXen/`.
 

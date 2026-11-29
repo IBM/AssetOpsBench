@@ -12,8 +12,8 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_co
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import runner as plan_execute
 
 CONTEXT = 131072  # the served context of the scripted endpoint
-# every kind that the route reads from a stop list, and "other", the kind of a call whose stop list names no kind, such as the
-# planner's of Plan-Execute, which passes none
+# every kind that the route reads from a stop list, and "other", the kind of a call under the supervisor whose stop list names no
+# kind, such as one that passes none
 STOPS = {**{kind: list(stop) for stop, kind in KINDS.items()}, "other": None}
 CASES = 200  # calls drawn by the property test, enough to draw every stop list many times
 SEED = 0  # any fixed seed: the calls are drawn, none is chosen

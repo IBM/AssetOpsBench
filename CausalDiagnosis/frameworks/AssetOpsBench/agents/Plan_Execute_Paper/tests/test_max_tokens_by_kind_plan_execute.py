@@ -18,7 +18,7 @@ def test_on_a_run_of_plan_execute_every_call_carries_the_papers_max_tokens(tmp_p
     bodies, calls = ep.completions(), runner.calls
     assert result.error is None and result.end == "finish" and len(bodies) == len(calls)
     roles = [(call["agent"], call["kind"]) for call in calls]
-    assert {(workflow.PLANNER, "other"), (workflow.REVIEWER, "review"), (workflow.SUMMARIZER, "review")} <= set(roles)
+    assert {(workflow.PLANNER, "planner"), (workflow.REVIEWER, "review"), (workflow.SUMMARIZER, "summary")} <= set(roles)
     assert "action" in {kind for _, kind in roles}
     assert [body["max_tokens"] for body in bodies] == [PAPER_DECODING["max_tokens"]] * len(bodies) == [call["max_tokens"] for call in calls]
     tokenized = {body["prompt"] for path, body in ep.requests if path.endswith("/v1/tokenize")}

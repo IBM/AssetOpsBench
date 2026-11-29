@@ -7,7 +7,7 @@ and read back the first result, whose generated_text ends with the matched stop 
 outputs ending in "\\nAction" and "\\nObservation"). A route sends the same request to SGLang's /v1/completions with
 no_stop_trim, so the reply keeps the matched stop string too, and keeps one record per call for llm_calls.json: the
 exact prompt and reply, the token counts, the finish reason, the stop list, the agent whose call it was and the kind of
-call, read from the stop list ReActXen passes. count_tokens and context_length use SGLang's /v1/tokenize and /v1/models.
+call, read from that agent and the stop list it passes (call_kind). count_tokens and context_length use SGLang's /v1/tokenize and /v1/models.
 A record also keeps the cached prompt tokens that the server reports, None when it reports no count, and enters the trace of the
 episode as it happens (CausalDiagnosis.utils.episode_trace).
 Every request carries the max_tokens its caller passes, the paper's 500 (PAPER_DECODING), on a run with the CausalDiagnosis MCP as
@@ -36,10 +36,25 @@ PAPER_DECODING = {"temperature": 0.0, "max_tokens": 500, "min_tokens": 1, "no_st
 # watsonx's ModelInference(delay_time=2), and 429 beside the paper's 502 and 503
 RETRY_STATUS = STATUSES
 SUPERVISOR = "supervisor"
+# the agent names under which Plan-Execute's workflow makes the calls of its planner and of its summarizer (Plan_Execute_Paper.workflow)
+PLANNER, SUMMARIZER = "planner", "summarizer"
+# the stop list of a review, which the plan reviewer and the summarizer of Plan-Execute pass too
+END_OF_RESPONSE = ("\n(END OF RESPONSE)",)
 # the kind of a call by the stop list ReActXen passes, the agent's "\nQuestion" appended where it appends it
 KINDS = {("\nAction", "\nObservation", "\nQuestion"): "thought", ("\nObservation", "\nThought", "\nQuestion"): "action",
          ("\nThought", "\nAction", "\nQuestion"): "self_ask", ("\nQuestion",): "probe",
-         ("Previous Trial:", "Previous Trial", "\n\n"): "reflection", ("\n(END OF RESPONSE)",): "review"}
+         ("Previous Trial:", "Previous Trial", "\n\n"): "reflection", END_OF_RESPONSE: "review"}
+# the kinds of call that the stop list alone does not name, by the agent the call is made under and its stop list: the planner of
+# Plan-Execute passes no stop list, and its summarizer passes the stop list of a review
+AGENT_KINDS = {(PLANNER, ()): "planner", (SUMMARIZER, END_OF_RESPONSE): "summary"}
+OTHER = "other"  # the kind of a call that neither its agent and stop list nor its stop list names
+
+
+def call_kind(agent, stop):
+    """The kind of a call, a function of the agent it is made under and its stop list alone: the kind AGENT_KINDS gives the pair,
+    else the kind KINDS gives the stop list, else OTHER."""
+    stop = tuple(stop or ())
+    return AGENT_KINDS.get((agent, stop)) or KINDS.get(stop, OTHER)
 
 
 class RunStopped(BaseException):
@@ -125,7 +140,7 @@ class CompletionRoute:
         self.check()
         stop = list(stop or [])
         temperature = self.temperature if self.temperature is not None else temperature
-        kind = KINDS.get(tuple(stop), "other")
+        kind = call_kind(self._agents[-1], stop)
         body = {"model": self.model, "prompt": prompt, "temperature": temperature, "max_tokens": max_tokens,
                 "min_tokens": PAPER_DECODING["min_tokens"], "stop": stop, "no_stop_trim": PAPER_DECODING["no_stop_trim"]}
         if seed is not None:
