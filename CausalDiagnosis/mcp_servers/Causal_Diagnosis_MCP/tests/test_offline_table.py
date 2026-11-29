@@ -51,8 +51,8 @@ def test_the_offline_table_of_a_hand_made_world_follows_what_its_readings_show_a
 
 def test_the_calibration_check_states_both_tests_of_the_gap():
     """Fewer wrong first candidates than the reference, and the gap between the top mass and the accuracy against the size of the
-    reference's gap: two sided as first registered, one sided as amended, so a belief that is less sure than it is right passes
-    the one sided test and can fail the two sided one, and a belief that is too sure fails both."""
+    reference's gap, two sided and one sided, so a belief that is less sure than it is right passes the one sided test and can
+    fail the two sided one, and a belief that is too sure fails both."""
     assert offline_table.comparison(3, -0.2, 5, 0.1) == {"fewer_wrong": 1, "gap_two_sided": 0, "gap_one_sided": 1}
     assert offline_table.comparison(3, 0.05, 5, -0.1) == {"fewer_wrong": 1, "gap_two_sided": 1, "gap_one_sided": 1}
     assert offline_table.comparison(3, 0.2, 5, -0.1) == {"fewer_wrong": 1, "gap_two_sided": 0, "gap_one_sided": 0}

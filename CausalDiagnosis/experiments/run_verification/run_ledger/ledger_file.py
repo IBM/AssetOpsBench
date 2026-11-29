@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_dirs
 from CausalDiagnosis.utils.json_files import read_json, write_json
-from CausalDiagnosis.utils import frameworks
+from CausalDiagnosis.utils import frameworks, numeric_configuration
 from CausalDiagnosis.experiments.run_verification.public_record import add_private, public_argv, public_path, public_value, read_private, resolve_recorded_path
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import AS_RELEASED, TRAINING_VARIANT_KEY
 from . import hashing, serving_endpoints, run_data, code_identity
@@ -109,7 +109,8 @@ START_FIELDS = ("label", "agent", "agent_label", "model", "judge", "data", "conf
 
 def start(run_dir, meta, argv, fields=None):
     """Writes the ledger of a run before its first episode, from the run.json fields that run_meta built, the command line
-    and the job's environment, with the status running until finish(). CausalDiagnosis/cluster_jobs/3_run/run_grid.sbatch passes the grid file and
+    and the job's environment, with the status running until finish() and the numeric configuration of the process
+    (numeric_configuration.record). CausalDiagnosis/cluster_jobs/3_run/run_grid.sbatch passes the grid file and
     the grid line, the index of the line among the file's lines that are neither comments nor blank, or reference for the
     reference policies of its first task. A driver of another benchmark passes the fields of START_FIELDS itself, which then
     stand in place of those that run_fields() reads from the run.json of the rig's driver or of the reproduction, and a
@@ -130,6 +131,7 @@ def start(run_dir, meta, argv, fields=None):
     # the reasons of the start check of the job that starts the run, none for a registered run, which a later job that takes the
     # run up again must match (resume_refusal)
     ledger["start_check"] = list(meta.get("stamp_reasons") or [])
+    ledger["numeric"] = numeric_configuration.record()  # the numeric configuration that the process of the run computes under
     _write(run_dir, ledger)
     return ledger
 
@@ -221,7 +223,8 @@ def record_resume(run_dir, argv, kept, aside, moved_from=None, serving=None, gra
     not kept are dropped, so that the episodes played again record themselves anew. aside holds (episode, folder under
     INTERRUPTED) pairs, and moved_from the folder the run left, when the job moved it. serving, as run.json writes it, goes into the
     event, so that a part taken up on another server or card shows in its ledger, and so does granted, the processors and the memory
-    granted to the job that took the run up (run_episodes.granted), when the caller gives it."""
+    granted to the job that took the run up (run_episodes.granted), when the caller gives it, and the numeric configuration of
+    that job, whose node may be of another kind."""
     run_dir = Path(run_dir)
     record = read_json(run_dir / LEDGER)
     dropped = sorted(name for name in record["episodes"] if name not in kept)
@@ -232,7 +235,7 @@ def record_resume(run_dir, argv, kept, aside, moved_from=None, serving=None, gra
     what = (f"taken up again after {len(kept)} finished episodes" + (f", moved from {public_path(moved_from)}" if moved_from else "")
             + (f"; set aside into {INTERRUPTED}: {', '.join(f'{name} as {moved}' for name, moved in aside)}" if aside else "")
             + (f"; ledger records dropped: {', '.join(dropped)}" if dropped else ""))
-    event = _event(RESUME_TOOL, what, files)
+    event = _event(RESUME_TOOL, what, files, numeric=True)
     # the job, its host and the raw command of the job that took the run up go to the private file, the arguments in public form here
     command = {"argv": [str(arg) for arg in argv], "grid_file": os.environ.get("HYD_GRID_FILE"), "grid_line": os.environ.get("HYD_GRID_LINE")}
     add_private(run_dir, "starts", {"at": event["at"], "resumed": True, "command": command,
@@ -246,11 +249,13 @@ def record_resume(run_dir, argv, kept, aside, moved_from=None, serving=None, gra
     return event
 
 
-def _event(tool, what, files, code=None):
+def _event(tool, what, files, code=None, numeric=False):
     event = {"at": now(), "tool": tool, "what": what,
              "files": {path: {"old": old, "new": new} for path, (old, new) in sorted((files or {}).items())}}
     if code is not None:
         event["code"] = code
+    if numeric:  # the event of a job that takes a run up, which computes the rest of it, perhaps on a node of another kind
+        event["numeric"] = numeric_configuration.record()
     return event
 
 
@@ -290,18 +295,19 @@ def finish(run_dir):
     return ledger
 
 
-def append_event(run_dir, tool, what, files=None, code=None):
+def append_event(run_dir, tool, what, files=None, code=None, numeric=False):
     """Appends one event to a run's ledger: the time, the tool, what it did, for every file it changed the old and the new
-    SHA-256, None for a file it created or removed, and the SHA-256 of the code that made the change when given. Returns
-    False for a run without a ledger, made before the ledger existed."""
+    SHA-256, None for a file it created or removed, the SHA-256 of the code that made the change when given, and with numeric
+    the numeric configuration of this process, which the event of a job that takes a run up carries, as record_resume's does.
+    Returns False for a run without a ledger, made before the ledger existed."""
     if not (Path(run_dir) / LEDGER).exists():
         return False
     local = Path(run_dir) / LOCAL_EVENTS
     if local.exists():  # a synced copy: its ledger stays the cluster's, byte for byte
-        write_json(local, [*(read_json(local, []) or []), _event(tool, what, files, code)])
+        write_json(local, [*(read_json(local, []) or []), _event(tool, what, files, code, numeric)])
         return True
     ledger = read_json(Path(run_dir) / LEDGER)
-    ledger["events"].append(_event(tool, what, files, code))
+    ledger["events"].append(_event(tool, what, files, code, numeric))
     _write(run_dir, ledger)
     return True
 

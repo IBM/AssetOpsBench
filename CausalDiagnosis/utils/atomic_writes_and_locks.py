@@ -11,6 +11,11 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
+from CausalDiagnosis.utils import numeric_configuration
+
+# the declaration of the numeric configuration, under which every process of the tree computes a generated table
+NUMERIC_DECLARATION = Path(numeric_configuration.__file__)
+
 
 @contextmanager
 def replaced_atomically(path):
@@ -74,10 +79,12 @@ def refuse_writing(what):
 @lru_cache(maxsize=None)
 def files_digest(root, asset_id):
     """The SHA-256 over the relative path and the SHA-256 of every .py file under root outside the folders named tests and
-    the folders of other assets, in path order, computed once per process, root and asset: the code digest that a generated
-    table records of the code that wrote it. The folder of an asset is a folder of root/assets that holds an asset.json, and a
-    port adds its own, which writes no table of another asset. Root may also be a tuple of folders, read in its order, and
-    the folder of an asset may also stand directly under a folder of root."""
+    the folders of other assets, in path order, and of the declaration of the numeric configuration, computed once per process,
+    root and asset: the code digest that a generated table records of the code that wrote it. The declaration enters since every
+    table is computed under it, so that a table computed under another numeric configuration is of other code. The folder of an
+    asset is a folder of root/assets that holds an asset.json, and a port adds its own, which writes no table of another asset.
+    Root may also be a tuple of folders, read in its order, and the folder of an asset may also stand directly under a folder of
+    root."""
     h = hashlib.sha256()
     for folder in map(Path, (root,) if isinstance(root, str) else root):
         assets = (*folder.glob("*/asset.json"), *(folder / "assets").glob("*/asset.json"))
@@ -86,4 +93,6 @@ def files_digest(root, asset_id):
                            if "tests" not in p.relative_to(folder).parts and others.isdisjoint(p.parents)):
             h.update(path.relative_to(folder).as_posix().encode())
             h.update(hashlib.sha256(path.read_bytes()).hexdigest().encode())
+    h.update(NUMERIC_DECLARATION.name.encode())
+    h.update(hashlib.sha256(NUMERIC_DECLARATION.read_bytes()).hexdigest().encode())
     return h.hexdigest()

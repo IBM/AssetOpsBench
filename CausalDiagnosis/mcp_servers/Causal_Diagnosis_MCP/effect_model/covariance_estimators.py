@@ -2,8 +2,8 @@ from dataclasses import dataclass
 import numpy as np
 
 
-# the estimators of the covariance of one cycle, registered before any fit, the estimator that the fits used before the other
-# two first, so that it wins a tie and stands as the fallback, and the block effects whose held out density every form reports
+# the estimators of the covariance of one cycle, the estimator that the fits used before the other two first, so that it wins a
+# tie and stands as the fallback, and the block effects whose held out density every form reports
 COVARIANCE_ESTIMATORS = ("ledoit_wolf_diagonal", "diagonal", "window_means")
 DEFAULT_COVARIANCE = COVARIANCE_ESTIMATORS[0]
 

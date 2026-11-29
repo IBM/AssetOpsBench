@@ -3,7 +3,9 @@ changed after its episode and a data file changed during the run each leave an e
 hash, the copied environment never holds a key, and a scripted run of the driver writes the ledger before its first
 episode and closes it at the end with the job, the command and the code it ran. An AssetOpsBench reproduction run keeps
 a ledger from its own run.json with the CouchDB data it loads and every scoring as an event with the scorer code, and a
-finished one without a ledger gets one written after the fact that says so. Run folders go under pytest's tmp_path."""
+finished one without a ledger gets one written after the fact that says so. Every ledger records the numeric configuration of the
+process at its start and at every job that takes the run up, and a driver whose numbers do not follow it plays under the stamp
+development. Run folders go under pytest's tmp_path."""
 from CausalDiagnosis.utils.paths import PACKAGE
 import hashlib
 import importlib.util
@@ -21,6 +23,7 @@ from CausalDiagnosis.experiments.run_verification import public_record
 from CausalDiagnosis.experiments.run_verification import verify_results_folder as verify_results
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import STATE_FILE
 from CausalDiagnosis.utils.json_files import read_json
+from CausalDiagnosis.utils import numeric_configuration
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
 
 SECRET = "-".join(("sk", "ledger", "test", "0123456789abcdef"))
@@ -682,3 +685,38 @@ def test_the_functions_that_read_a_tree_read_the_root_of_run_data_at_the_call(tm
     assert identity.untracked_loaded(["CausalDiagnosis/__init__.py"]) == ["CausalDiagnosis/__init__.py"]
     assert identity.tree_files() == {} and identity.code_record("causal")["commit"] is None
     assert identity.tree_files(real)  # the tree given by name
+
+
+def test_the_ledger_records_the_numeric_configuration_at_the_start_and_at_every_job_that_takes_the_run_up(tmp_path, monkeypatch):
+    """The ledger holds the record of the process that starts the run, and every event of a job that takes the run up holds that
+    of the job, whose node may be of another kind; a process whose numbers do not follow the configuration records so."""
+    (tmp_path / "started").mkdir()
+    run_dir, _ = _synthetic_run(tmp_path / "started")
+    assert ledger.load(run_dir).get("numeric") == numeric_configuration.record()
+    monkeypatch.setitem(numeric_configuration._ASSIGNED, "in_effect", False)
+    event = ledger.record_resume(run_dir, ["--resume", str(run_dir)], ["seed000000"], [])
+    assert event.get("numeric") == numeric_configuration.record() and event["numeric"]["in_effect"] is False
+    assert ledger.load(run_dir)["events"][-1]["numeric"] == event["numeric"]
+    (tmp_path / "not_in_effect").mkdir()
+    other, _ = _synthetic_run(tmp_path / "not_in_effect")
+    assert ledger.load(other)["numeric"]["in_effect"] is False
+
+
+def test_a_driver_whose_numbers_do_not_follow_the_numeric_configuration_plays_under_the_stamp_development(tmp_path, monkeypatch):
+    """A driver process that loaded numpy before the package cannot take the configuration: its start check names one reason more
+    than that of a process of the same tree whose configuration holds, so the run carries the stamp development, and its ledger
+    records the reasons and the configuration as not in effect."""
+    run_episodes = _driver()
+    from CausalDiagnosis.experiments.episode_runners.run_episodes import start_check
+
+    argv = ["--config", "static", "--agent", "scripted", "--seeds", "1"]
+    held = run_episodes.main([*argv, "--out", str(tmp_path / "held")])
+    monkeypatch.setitem(numeric_configuration._ASSIGNED, "in_effect", False)
+    not_held = run_episodes.main([*argv, "--out", str(tmp_path / "not_held")])
+    reasons = {run_dir: read_json(run_dir / "run.json").get("stamp_reasons", []) for run_dir in (held, not_held)}
+    added = [reason for reason in reasons[not_held] if reason not in reasons[held]]
+    assert len(added) == 1 and [reason for reason in reasons[not_held] if reason not in added] == reasons[held], reasons
+    assert added == [start_check.NUMERIC_REASON] and read_json(not_held / "run.json")["stamp"] == start_check.STAMP
+    for run_dir, in_effect in ((held, True), (not_held, False)):
+        record = ledger.load(run_dir)
+        assert record["start_check"] == reasons[run_dir] and record["numeric"]["in_effect"] is in_effect, in_effect

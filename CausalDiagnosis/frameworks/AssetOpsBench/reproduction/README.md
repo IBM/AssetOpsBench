@@ -131,8 +131,9 @@ and work order ids (88), multi-agent tasks the end-to-end ids (32), the split of
 - Both ports run against the six MCP servers of `main-0.x`, under the names of `DEFAULT_SERVER_PATHS`. `--agents` names
   either port or both, and both play by default.
 - A stdio MCP server inherits only HOME, LOGNAME, PATH, SHELL, TERM and USER from its client. Each server therefore starts
-  from a launcher file in a private temporary folder that sets the CouchDB settings of the driver's environment, and that
-  puts the tree of `main-0.x` first on the path, since its servers use relative imports, and points the FMSR server's
+  from a launcher file in a private temporary folder that sets the CouchDB settings of the driver's environment and the
+  numeric configuration of the tree (`CausalDiagnosis/utils/numeric_configuration.py`), and that puts the tree of `main-0.x`
+  first on the path, since its servers use relative imports, and points the FMSR server's
   generate tools at the agent's model and endpoint (`FMSR_MODEL_ID=litellm_proxy/<model>`).
 - Before every episode the driver drops the layer's CouchDB databases and loads them again with the loaders of
   `main-0.x`, the reset the fork's scenario suite runner makes with its manifest. The reload is timed apart and left out

@@ -1,4 +1,5 @@
 import os
+from CausalDiagnosis.utils import numeric_configuration
 from CausalDiagnosis.experiments.run_verification import run_ledger as ledger
 from CausalDiagnosis.experiments.table_definitions.experiment_tables import ARM_PRESETS, LADDER, RUNS_IN_FLIGHT, AGENTS_PRESET, HEALTHY_CONTROL_PRESET, TRAINING_PRESET, TOKEN_PRESETS
 from CausalDiagnosis.experiments.table_definitions.training_variants import DEVELOPMENT, adapter_of, block_of
@@ -40,6 +41,10 @@ def stamped_inputs(a, config):
 
 
 FILLER_REASON = "a filler run keeps the runs in flight of its grid job and is never registered"
+# rule 3 for the numbers of the driver process, which follow the numeric configuration of the tree only when the package assigned it
+# before numpy loaded (utils/numeric_configuration.py)
+NUMERIC_REASON = ("numpy loaded before the package CausalDiagnosis assigned the numeric configuration of the tree, so the numbers of "
+                  "the driver process do not follow it")
 
 
 def serving_reasons(record, role, what):
@@ -55,7 +60,8 @@ def serving_reasons(record, role, what):
 
 def registration(a, config, config_name, facts_path):
     """The reasons why a run is not of record, in this order, and none for a run of record: the tree (rules 1, 2 and 4, and rule 3
-    for every file of a list of role identity), the files the driver has loaded so far (rule 3, checked again at the end of the run), the data (rule 5; the run holds the generated tables
+    for every file of a list of role identity), the files the driver has loaded so far (rule 3, checked again at the end of the run),
+    the numeric configuration of the driver process (rule 3), the data (rule 5; the run holds the generated tables
     read only, so a missing one stops it by name), the open values (rule 6), the serving of a model agent's endpoint and of a judge
     that judges in the run against the serving file of record, with the card of record (rules 7 and 8), the runs in flight of a preset
     with a clock (rule 9), the start set, the development split, the stamp of the adapter or the block that a trained variant
@@ -65,6 +71,8 @@ def registration(a, config, config_name, facts_path):
     # rule 3 for the loaded files of any list asks git about the commit, so it is asked only of a tree that passed the tree rules
     if not reasons and (untracked := ledger.code_identity.untracked_loaded(run_record.loaded_files())):
         reasons.append(f"the driver loaded {len(untracked)} files that git does not track, first {untracked[0]}")
+    if not numeric_configuration.in_effect():
+        reasons.append(NUMERIC_REASON)
     reasons += ledger.code_identity.data_reasons(facts_path, config.asset_id) + ledger.code_identity.open_reasons()
     if a.agent in agent_kinds.MODEL_AGENTS:
         reasons += serving_reasons(ledger.served(a.model, a.base_url, "HYD_ENDPOINT_FILE"), "agent", "model endpoint")

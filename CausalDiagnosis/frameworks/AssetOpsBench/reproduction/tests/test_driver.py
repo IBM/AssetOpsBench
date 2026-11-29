@@ -4,12 +4,16 @@ runners that the rig's tables_from_runs/ reads, on synthetic records. The paper-
 and test_pe_port.py."""
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from CausalDiagnosis.frameworks.AssetOpsBench.reproduction import run_folder_names, scenario_sets
 from CausalDiagnosis.frameworks.AssetOpsBench.reproduction import run_scenarios
+from CausalDiagnosis.utils import numeric_configuration
+from CausalDiagnosis.experiments.episode_runners.tests import environment_probe
 
 STUB = Path(__file__).resolve().parent / "stub_server.py"
 COUCH = "http://couch.test:5984"
@@ -65,6 +69,36 @@ def test_launchers_set_the_server_settings_and_only_fmsr_gets_the_model_route(tm
     assert run_scenarios.parse_servers([])["vibration"] is None and len(run_scenarios.parse_servers([])) == 6
     with pytest.raises(SystemExit):
         run_scenarios.parse_servers(["iot"])
+
+
+def _probe_reading(launcher):
+    """The reading of the stand-in server script in the process of its launcher, started isolated in an empty environment."""
+    done = subprocess.run([sys.executable, "-I", str(launcher)], env={}, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads(done.stdout)
+
+
+def test_a_server_of_the_reproduction_computes_under_the_numeric_configuration_without_importing_the_package(tmp_path, monkeypatch):
+    """A released server computes without importing the package that assigns the numeric configuration, so its launcher writes the
+    settings of the machine into the environment of the server before anything else, beside the settings of the run. The
+    architecture is given through the declaration's seam, and the server, a stand-in script that imports nothing of the tree
+    (environment_probe), starts in an empty environment: on arm64 nothing is set; on x86-64 it holds the three settings, runs
+    before numpy has loaded, and the numpy that it then loads finds the SIMD features of a process that holds the settings from
+    its start. The control, an import of numpy above the line that sets them, loads numpy first, and its numpy finds the features
+    of a process without them."""
+    for machine, declared in (("arm64", {}), ("x86_64", numeric_configuration.X86_64)):
+        monkeypatch.setattr(numeric_configuration, "machine", lambda machine=machine: machine)
+        folder = tmp_path / machine
+        folder.mkdir()
+        launcher = run_scenarios.write_launchers(folder, {"probe": environment_probe.__file__}, {"COUCHDB_URL": COUCH}, {})["probe"]
+        shipped = _probe_reading(launcher)
+        assert shipped["environment"] == declared, machine
+    assert shipped["numpy_before"] is False
+    assert shipped["found"] == environment_probe.from_the_start(numeric_configuration.X86_64)["found"]
+    environment_probe.numpy_first(launcher)
+    control = _probe_reading(launcher)
+    assert control["numpy_before"] is True
+    assert control["found"] == environment_probe.from_the_start({})["found"]
 
 
 def test_the_runnable_set_and_the_pilot():

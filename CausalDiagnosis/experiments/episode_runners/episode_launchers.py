@@ -7,11 +7,14 @@ the repository or outside it, with almost no environment variables, so a launche
 installed package. Each episode folder therefore gets one small launcher file
 per server that puts the fork's ``src`` on the import path itself and binds the server process to the folder's state
 file, the same binding that ``CausalDiagnosis/mcp_servers/Environment_Actions_MCP/launcher.py`` and ``CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/launcher.py`` use.
+The launcher sets the numeric configuration of the tree (``CausalDiagnosis/utils/numeric_configuration.py``) in the environment
+of the server process before anything is imported, so that the server computes under it whatever environment its client gave.
 """
 from . import servers_of_a_run
 import json
 from pathlib import Path
 from CausalDiagnosis.utils.paths import ROOT
+from CausalDiagnosis.utils import numeric_configuration
 from CausalDiagnosis.experiments.run_verification.public_record import public_value  # the form of a public record
 from . import run_folder_layout
 
@@ -24,9 +27,11 @@ paths of the machine and the credentials of the store stand in the private file 
 import time
 _STARTED = (time.time(), time.monotonic(), time.thread_time())  # the start s of the process for the thinking clock
 import json  # noqa: E402
+import os  # noqa: E402
 import sys  # noqa: E402
 if not sys.flags.isolated:
     raise SystemExit("the {server} server runs only isolated, as python -I <launcher>, so that no environment variable or user site reaches it")
+os.environ.update({numeric!r})  # the numeric configuration of the tree, set before any library that reads it loads
 from pathlib import Path  # noqa: E402
 
 sys.dont_write_bytecode = True  # a server process writes nothing beside the episode files but its own state
@@ -105,7 +110,7 @@ def write_launchers(ep_dir, servers=(servers_of_a_run.RIG_SERVER, servers_of_a_r
             private["options"][server] = hidden
         path = Path(ep_dir) / f"{server}_server.py"
         path.write_text(_LAUNCHER.format(server=server, module=LAUNCHER_MODULES[server], private=LAUNCH_PRIVATE, assets=assets,
-                                         state=STATE_FILES[server], extra=extra),
+                                         state=STATE_FILES[server], extra=extra, numeric=numeric_configuration.environment()),
                         encoding="utf-8")
         path.chmod(0o600)
         paths[server] = path.resolve()

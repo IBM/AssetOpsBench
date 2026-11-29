@@ -29,7 +29,7 @@ of the check.
 The calibration check of the selected pairs compares the served fits with a main effects fit built by the same rule, on the
 count of wrong first candidates and on the gap between the mean probability of the first candidate and the share of right ones.
 The reference takes the covariance estimator and the grouping of the start's form, so it differs from the served fits in the
-pairs alone. Both tests of the gap are printed, the two sided one as first registered and the one sided one that
+pairs alone. Both tests of the gap are printed, the two sided one and the one sided one that
 replaced it (comparison).
 
 The run order computes the table on the cluster, and the file in the repository holds its header alone until the test set runs.
@@ -135,9 +135,9 @@ def comparison(wrong, gap, reference_wrong, reference_gap):
     """The calibration check of the served fits against a main effects reference, each verdict 1 when it holds and 0 when not.
     wrong counts the first candidates that are not the start, and gap is the mean probability of the first candidate minus the
     share of first candidates that are the start, positive for a belief that is too sure. fewer_wrong: strictly fewer wrong than
-    the reference. gap_two_sided: the size of the gap at or below the size of the reference's gap, the test as first registered.
-    gap_one_sided: the gap itself at or below that size, the test that replaced it, which lets a belief that is not sure enough
-    pass, since only a belief that is too sure misleads."""
+    the reference. gap_two_sided: the size of the gap at or below the size of the reference's gap. gap_one_sided: the gap itself
+    at or below that size, the test that replaced the two sided one, which lets a belief that is not sure enough pass, since only
+    a belief that is too sure misleads."""
     return {"fewer_wrong": int(wrong < reference_wrong), "gap_two_sided": int(abs(gap) <= abs(reference_gap)),
             "gap_one_sided": int(gap <= abs(reference_gap))}
 

@@ -16,7 +16,10 @@ without its date, and the rules key of the default grade table). An episode play
 tool: the start at a fixed origin and call k at the origin plus k times think_seconds_per_cycle of the preset, and on a
 preset of the clock of generated tokens the tokens of one think_seconds_per_cycle before every call, so it replays byte for byte
 on a preset that charges thinking time. --write keeps with a label the commit its digests were
-computed on, from --commit or from a checkout with no change against its commit, and none otherwise.
+computed on, from --commit or from a checkout with no change against its commit, and none otherwise. A label also records the numeric
+configuration under which its digests were computed (utils/numeric_configuration.py), and a check that finds a digest
+changed, missing or new that it does not expect prints that configuration beside the one of the node, so that a difference
+of the configuration stands named beside the digests it moved.
 
 usage:
   python -m CausalDiagnosis.experiments.run_verification.invariant_digests --facts FACTS --label NAME --write CausalDiagnosis/experiments/run_verification/invariant_digests.json
@@ -44,6 +47,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 from CausalDiagnosis.datasets.dataset_loader import recordings as records  # noqa: E402
 from CausalDiagnosis.datasets.dataset_loader.recordings import file_sha256  # noqa: E402
 from CausalDiagnosis.utils.json_digest import digest  # noqa: E402
+from CausalDiagnosis.utils import numeric_configuration  # noqa: E402
 
 FORMAT = 1
 FAMILIES = ("config", "starts", "logs", "scripted", "texts", "models")
@@ -291,6 +295,17 @@ def load_baseline(path, facts_hash, label):
     return baselines[facts_hash][label]["digests"]
 
 
+def recorded_numeric(path, facts_hash, label):
+    """The numeric configuration that a label of the digest file at path records for the data file whose SHA-256 is facts_hash,
+    None for a label written before labels recorded it."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))["baselines"][facts_hash][label].get("numeric")
+
+
+def numeric_lines(label_record, node_record):
+    """The two lines that a check prints when its digests differ: the numeric configuration of the label and that of this node."""
+    return [f"NUMERIC_CONFIGURATION label {json.dumps(label_record)}", f"NUMERIC_CONFIGURATION node {json.dumps(node_record)}"]
+
+
 def of_families(digests, families):
     """The digests of the chosen families, the verdicts with the logs family that computes them."""
     return {k: v for k, v in digests.items() if k.split(".", 1)[0] in families or k.startswith("verdicts.") and "logs" in families}
@@ -337,11 +352,13 @@ def main(argv=None):
             state = "changed " if name in changed else "missing " if name in missing else "new "
             print(("expected " if name not in unexpected else "") + state + name)
         status = 1 if unexpected else 0
+        if unexpected:
+            print("\n".join(numeric_lines(recorded_numeric(a.check, facts_hash, a.label), numeric_configuration.record())))
     if a.write is not None:
         data = json.loads(a.write.read_text(encoding="utf-8")) if a.write.exists() else {"format": FORMAT, "baselines": {}}
         data["baselines"].setdefault(facts_hash, {})[a.label] = {
             "commit": commit, "date": datetime.date.today().isoformat(), "families": list(families),
-            "digests": digests}
+            "numeric": numeric_configuration.record(), "digests": digests}
         a.write.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
         print(f"wrote {len(digests)} digests as {a.label} under the facts hash {facts_hash[:12]} to {a.write}")
     return status

@@ -1,6 +1,6 @@
 """The command table of CausalDiagnosis/__main__.py: every program a person starts has a command, every command names a
-program, the table imports nothing before a command is chosen, and a program started through the table sees the same
-command line as one started with python -m <module>."""
+program, the table imports nothing before a command is chosen but the declaration of the numeric configuration, which the
+import root assigns, and a program started through the table sees the same command line as one started with python -m <module>."""
 import ast
 import importlib.util
 import os
@@ -86,10 +86,13 @@ def test_every_program_with_a_main_has_a_command_or_a_reason():
 
 
 def test_the_table_imports_no_module_of_the_package_before_a_command_is_chosen():
+    """Before a command is chosen the process holds the root, the table and the declaration of the numeric configuration that the
+    root assigns, which imports os and sys alone."""
     done = _run("-c", "import sys, CausalDiagnosis.__main__; "
                       "print(sorted(m for m in sys.modules if m.startswith('CausalDiagnosis')))")
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "['CausalDiagnosis', 'CausalDiagnosis.__main__']"
+    assert done.stdout.strip() == ("['CausalDiagnosis', 'CausalDiagnosis.__main__', 'CausalDiagnosis.utils', "
+                                   "'CausalDiagnosis.utils.numeric_configuration']")
 
 
 def test_a_program_sees_the_same_command_line_through_the_table_as_with_python_m():

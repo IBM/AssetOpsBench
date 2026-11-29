@@ -42,7 +42,7 @@ def run_online(a, argv, settings, runner, config, price_table, stream, reflectio
         loop.restore(read_json(run_dir / run_folders.RESULT))
         last = loop.interrupted[-1]
         ledger.append_event(run_dir, "gepa_online.py", f"resumed after round {last['after_round']}, {len(last['episodes'])} episodes of "
-                                                       f"the round cut short moved to {last['folder']}")
+                                                       f"the round cut short moved to {last['folder']}", numeric=True)
     else:
         ledger.start(run_dir, meta, argv)
     loop.run()

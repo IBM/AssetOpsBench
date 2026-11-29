@@ -1,5 +1,6 @@
 """The digest tools of the asset layer refactor: digests that see key order, the comparison of two digest maps, the
-digest file that holds hashes only, and the recomputation of a stored verdict from an episode folder."""
+digest file that holds hashes only, the numeric configuration that a label records and a check prints beside that of the node
+when the digests differ, and the recomputation of a stored verdict from an episode folder."""
 from CausalDiagnosis.utils.paths import CONFIGS, PACKAGE, preset_files
 import json
 import re
@@ -9,6 +10,7 @@ import pytest
 
 from CausalDiagnosis.experiments.run_verification import invariant_digests as asset_digests
 from CausalDiagnosis.experiments.run_verification.invariant_digests import compare, digest
+from CausalDiagnosis.utils import numeric_configuration
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import digest_families as families
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
@@ -220,6 +222,37 @@ def test_the_start_and_log_families_run_on_every_preset(monkeypatch):
     assert set(keys) == {*(f"starts.{name}.{part}" for name in names for part in ("start", "schedule", "hazard", "fix_history")),
                          *(f"logs.{name}.seeds" for name in names),
                          *(f"{family}.{name}.{policy}" for family in ("logs", "verdicts") for name in names for policy in policies)}
+
+
+def test_a_label_records_the_numeric_configuration_and_a_check_that_finds_a_difference_prints_it_beside_the_node(tmp_path, monkeypatch,
+                                                                                                           capsys):
+    """The label holds the numeric configuration under which its digests were computed. A check whose digests differ prints the
+    configuration of the label and that of this node, a label written before labels recorded one prints null, and a check
+    that finds its digests equal or changed as expected prints neither and changes no status."""
+    facts = tmp_path / "data.jsonl"
+    facts.write_text("x", encoding="utf-8")
+    scratch, digests = tmp_path / "map.json", {"config.x": "0" * 64}
+    monkeypatch.setattr(asset_digests, "compute", lambda _facts, _families: (dict(digests), {}))
+    asset_digests.main(["--facts", str(facts), "--label", "clone", "--write", str(scratch), "--commit", "none"])
+    label = next(iter(json.loads(scratch.read_text(encoding="utf-8"))["baselines"].values()))["clone"].get("numeric")
+    assert label == numeric_configuration.record()
+    node = {**numeric_configuration.record(), "processor": "another processor"}
+    monkeypatch.setattr(numeric_configuration, "record", lambda: node)
+    both = [f"NUMERIC_CONFIGURATION label {json.dumps(label)}", f"NUMERIC_CONFIGURATION node {json.dumps(node)}"]
+    capsys.readouterr()
+    for computed, expected, status in (({"config.x": "0" * 64}, (), 0), ({"config.x": "1" * 64}, ("config.x",), 0),
+                                       ({"config.x": "1" * 64}, (), 1)):
+        digests.clear()
+        digests.update(computed)
+        assert asset_digests.main(["--facts", str(facts), "--label", "clone", "--check", str(scratch), "--families", "config",
+                                   "--expect-changed", *expected]) == status
+        printed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("NUMERIC_CONFIGURATION")]
+        assert printed == (both if status else []), (computed, expected)
+    data = json.loads(scratch.read_text(encoding="utf-8"))
+    del next(iter(data["baselines"].values()))["clone"]["numeric"]
+    scratch.write_text(json.dumps(data), encoding="utf-8")
+    assert asset_digests.main(["--facts", str(facts), "--label", "clone", "--check", str(scratch), "--families", "config"]) == 1
+    assert "NUMERIC_CONFIGURATION label null" in capsys.readouterr().out
 
 
 def test_the_rows_plan_lists_the_sites_diagnoses_the_start_and_orders_each_faulty_component():

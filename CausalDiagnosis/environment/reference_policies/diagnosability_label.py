@@ -77,7 +77,8 @@ def rules_key(rules):
 
 def code_digest(asset_id, root=ENGINE_ROOT):
     """The digest of the code and the asset that write a label table, for any asset: the digest of every .py file of the
-    engine package outside the tests folders and the folders of other assets, and the canonical JSON of the asset's profile.
+    engine package outside the tests folders and the folders of other assets, with the numeric configuration of the tree
+    (files_digest), and the canonical JSON of the asset's profile.
     The digest covers the whole package and not a list of chosen files, which would have to follow every later import, so a
     table is read only by the code and the rules that wrote it, and a change of any engine file computes the tables again on
     first use."""

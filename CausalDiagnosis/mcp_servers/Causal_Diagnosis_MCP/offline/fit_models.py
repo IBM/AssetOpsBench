@@ -126,8 +126,8 @@ def facts_sha256(facts_path):
 
 def code_digest():
     """The digest of the code that writes the models file and the grade tables: every .py file of this package outside its tests
-    folders, which both record, so that a change of the server's code fits and grades again as a change of the engine labels
-    again."""
+    folders, with the numeric configuration of the tree (files_digest), which both record, so that a change of the server's code
+    fits and grades again as a change of the engine labels again."""
     return files_digest(str(PACKAGE / "mcp_servers" / "Causal_Diagnosis_MCP"), "")
 
 

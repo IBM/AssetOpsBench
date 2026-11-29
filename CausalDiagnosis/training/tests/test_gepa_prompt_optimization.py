@@ -488,10 +488,11 @@ def _llm_prompts(ep_dir):
     return [call["prompt"] for call in read_json(ep_dir / "llm_calls.json")]
 
 
-def test_the_loop_plays_the_causal_agent_with_each_block_on_its_task_message_and_no_prompt_changes(tmp_path, monkeypatch):
+def _scripted_loop(out, *options):
+    """The arguments of a loop of the causal agent with the scripted planner into out, its driver settings, its runner and
+    configuration, and a stream of three seeds of fold 1."""
     a = g.build_parser().parse_args(["--model", "scripted-causal", "--reflection-model", "fake-reflection", "--reflection-base-url",
-                                     "http://127.0.0.1:9/v1", "--config", "static", "--block", "1", "--max-episodes", "5",
-                                     "--training-fold", "1", "--out", str(tmp_path / "runs")])
+                                     "http://127.0.0.1:9/v1", "--config", "static", "--training-fold", "1", "--out", str(out), *options])
     g.with_registered_numbers(a, DEFAULT_ASSET)  # as main does, since the parser leaves the registered numbers out
     settings = g.driver_settings(a)
     facts_path, cycles, blocks = load_world()
@@ -502,6 +503,11 @@ def test_the_loop_plays_the_causal_agent_with_each_block_on_its_task_message_and
                                         backend=run_episodes.RecordingBackend(planner), scripted=planner, model=planner.model_id,
                                         causal_options=run_episodes.causal_options(settings))
     stream = start_states.training_stream(HydraulicRigEnv(cycles, blocks, config), FOLDS, 3, 1)
+    return a, settings, runner, config, stream
+
+
+def test_the_loop_plays_the_causal_agent_with_each_block_on_its_task_message_and_no_prompt_changes(tmp_path, monkeypatch):
+    a, settings, runner, config, stream = _scripted_loop(tmp_path / "runs", "--block", "1", "--max-episodes", "5")
     reflection = FakeReflection()
     before = prompt_constants()
     monkeypatch.setattr(run_episodes.start_check, "registration", lambda *args: [])  # a loop of record, the one that the registered split plays
@@ -859,6 +865,40 @@ def test_a_resumed_loop_ends_as_the_uninterrupted_loop(tmp_path):
     cut = ["call00003_seed000003", "call00004_seed000003", "call00005_seed000004"]
     assert [(i["after_round"], i["episodes"], i["folder"]) for i in record["interrupted"]] == [(1, cut, "interrupted/1")]
     assert sorted(p.name for p in (tmp_path / "cut" / "interrupted" / "1").iterdir()) == cut
+
+
+def test_a_loop_taken_up_by_a_later_job_records_the_numeric_configuration_of_that_job(tmp_path, monkeypatch):
+    """A loop that a job left in its second round and a later job takes up with --resume: the ledger holds the numeric
+    configuration of the first job from its start, and the event of the take-up holds that of the later job, whose node may be of
+    another kind, as the event of a run of run_episodes/ taken up again does. The later job's numbers here do not follow the
+    configuration, which its record states."""
+    from CausalDiagnosis.utils import numeric_configuration
+
+    players = g.run_loop.episode_player
+
+    class StopsAtTheSecondCall(players.EpisodePlayer):
+        def __call__(self, candidate, seed, call):
+            if call == 2:
+                raise Allocation("stopped at call 2")
+            return super().__call__(candidate, seed, call)
+
+    options = ("--block", "1", "--max-episodes", "2", "--resume")
+    monkeypatch.setattr(run_episodes.start_check, "registration", lambda *args: [])  # a loop of record, the one that the registered split plays
+    with _servers_in_process():
+        a, settings, runner, config, stream = _scripted_loop(tmp_path / "runs", *options)
+        with monkeypatch.context() as first_job:
+            first_job.setattr(players, "EpisodePlayer", StopsAtTheSecondCall)
+            with pytest.raises(Allocation):
+                g.run_loop.run_online(a, ["gepa_online.py"], settings, runner, config, None, stream, FakeReflection())
+        first = numeric_configuration.record()
+        monkeypatch.setitem(numeric_configuration._ASSIGNED, "in_effect", False)
+        a, settings, runner, config, stream = _scripted_loop(tmp_path / "runs", *options)
+        run_dir, loop = g.run_loop.run_online(a, ["gepa_online.py"], settings, runner, config, None, stream, FakeReflection())
+    record = read_json(run_dir / "ledger.json")
+    taken_up = [event for event in record["events"] if event["tool"] == "gepa_online.py"]
+    assert [i["after_round"] for i in loop.interrupted] == [1] and len(taken_up) == 1
+    assert taken_up[0].get("numeric") == numeric_configuration.record() and taken_up[0]["numeric"]["in_effect"] is False
+    assert record.get("numeric") == first and first["in_effect"] is True and record["status"] == "finished"
 
 
 def test_resume_takes_only_an_unfinished_loop_of_the_same_identity(tmp_path):

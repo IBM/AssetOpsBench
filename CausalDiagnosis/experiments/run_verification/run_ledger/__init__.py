@@ -1,5 +1,6 @@
 """The run ledger: ledger.json in every run folder, which records where, when and with which command, job, code, model,
-judge, data and configuration a run happened, and the SHA-256 of every file the run wrote (CausalDiagnosis/docs/experiments.md).
+judge, data, configuration and numeric configuration a run happened, and the SHA-256 of every file the run wrote
+(CausalDiagnosis/docs/experiments.md).
 
 The driver calls start() before the first episode, add_episode() after every episode and finish() after run.json, so a
 run cut short keeps a ledger with the status running and every episode it finished. After the run, a tool that changes a

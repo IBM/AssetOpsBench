@@ -1544,6 +1544,23 @@ def test_every_job_with_a_served_model_opens_with_three_checks(tmp_path):
     assert done.returncode == 0 and "OPENING_" not in done.stdout + done.stderr
 
 
+def test_the_opening_check_names_the_numeric_configuration_of_the_label_beside_that_of_the_node_when_the_digests_differ(tmp_path):
+    """When the digests of the node differ from the label of the clone, the log of the job carries the two lines that the digest
+    check prints then, the numeric configuration of the label beside that of the node, and the job plays no line. The stand-in of
+    the check prints two such lines; that the check prints them is test_invariant_digests.py's."""
+    tree, _runs, env = _lines_tree(tmp_path, freeze=True)
+    endpoint = tmp_path / "endpoint.txt"
+    endpoint.write_text("http://127.0.0.1:1/v1\njob 55 node node7 model m served_name m\n", encoding="utf-8")
+    printed = ['NUMERIC_CONFIGURATION label {"machine": "x86_64", "processor": "the processor of the label"}',
+               'NUMERIC_CONFIGURATION node {"machine": "x86_64", "processor": "the processor of the node"}']
+    _module_file(tree, DIGESTS_MODULE, "import os, sys\nif os.environ.get('FAKE_DIGESTS') == '1':\n"
+                                       f"    print({chr(10).join(printed)!r})\n    sys.exit(1)\n")
+    played = Path(env["FAKE_LOG"]) / "played"
+    done = _lines(tree, {**env, "ENDPOINT_FILE": str(endpoint), "FAKE_DIGESTS": "1"})
+    assert done.returncode == 2 and "OPENING_DIGESTS_DIFFER" in done.stderr and not played.exists()
+    assert [line for line in done.stdout.splitlines() if line.startswith("NUMERIC_CONFIGURATION")] == printed, done.stdout
+
+
 def test_a_card_that_serves_the_judge_plays_no_wall_clock_line(tmp_path):
     """A job that serves the judge on its card (CO_SERVE_JUDGE) refuses a grid file with a wall-clock line, since the judge's
     requests would share the card with an episode whose wall seconds count."""

@@ -9,6 +9,7 @@ llm_backends
 model_failures
 model_reply_room
 model_request_retry
+numeric_configuration
 outside_calls
 paths
 public_rules

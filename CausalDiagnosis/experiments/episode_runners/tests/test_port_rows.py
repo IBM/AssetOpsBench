@@ -412,7 +412,8 @@ def test_every_server_process_finds_a_port_mounted_beside_the_package(mounted, t
     plain = episode_launchers.write_launchers(tmp_path / "without", servers)
     for path in plain.values():
         text = path.read_text(encoding="utf-8")
-        assert "CausalDiagnosis.datasets" not in text and "os.environ" not in text and "models_path" not in text, path.name
+        # every launcher sets the numeric configuration of the tree, and only one with a data file sets the data variable
+        assert "CausalDiagnosis.datasets" not in text and 'os.environ.update(PRIVATE["environment"])' not in text and "models_path" not in text, path.name
 
 
 def test_a_row_with_the_mcp_reads_the_models_of_its_asset(mounted):

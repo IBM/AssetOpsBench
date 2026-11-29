@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from CausalDiagnosis.frameworks.AssetOpsBench.reproduction.scenario_file import ROOT, SRC
 from CausalDiagnosis.frameworks.AssetOpsBench.reproduction import fetch_public_servers_and_data as layer_b
+from CausalDiagnosis.utils import numeric_configuration
 from agent.plan_execute.executor import _list_tools
 from agent.runner import DEFAULT_SERVER_PATHS
 
@@ -52,10 +53,11 @@ def server_env(model, base_url, api_key):
 
 def write_launchers(folder, servers, shared, fmsr, src=SRC):
     """{name: launcher path}. A server of the tree under src starts from its entry point, whose relative imports need that
-    tree first on the path, and a --server script runs as __main__."""
+    tree first on the path, and a --server script runs as __main__. Every launcher sets the numeric configuration of the tree
+    beside the settings of the run, since a released server computes without ever importing the package that assigns it."""
     paths = {}
     for name, script in servers.items():
-        env = {**shared, **(fmsr if name == "fmsr" else {})}
+        env = {**shared, **(fmsr if name == "fmsr" else {}), **numeric_configuration.environment()}
         start = SCRIPT_START.format(script=script) if script else RELEASED_START.format(name=name)
         path = Path(folder) / f"{name}_server.py"
         path.write_text(_LAUNCHER.format(name=name, env=env, src=[str(ROOT), str(src)], start=start), encoding="utf-8")

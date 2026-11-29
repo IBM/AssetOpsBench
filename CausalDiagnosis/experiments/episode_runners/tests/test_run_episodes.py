@@ -1251,6 +1251,7 @@ def _launcher_expected(server, ranking_model, abstention, store, left_out, model
     the data file, the models file and a store with a URL stand in launch_private.json, every other option in the text, in the
     order the driver gave them before launch_options had its own function."""
     from CausalDiagnosis.experiments.episode_runners import episode_launchers, servers_of_a_run
+    from CausalDiagnosis.utils import numeric_configuration
 
     folders = episode_launchers.asset_search_path()
     assets = ("import CausalDiagnosis.datasets  # noqa: E402\n"
@@ -1272,7 +1273,7 @@ def _launcher_expected(server, ranking_model, abstention, store, left_out, model
     extra = "".join(f", {key}=PRIVATE[\"options\"][{server!r}][{key!r}]" if key in hidden else f", {key}={value!r}"
                     for key, value in options)
     text = episode_launchers._LAUNCHER.format(server=server, module=episode_launchers.LAUNCHER_MODULES[server], private=episode_launchers.LAUNCH_PRIVATE, assets=assets,
-                                   state=episode_launchers.STATE_FILES[server], extra=extra)
+                                   state=episode_launchers.STATE_FILES[server], extra=extra, numeric=numeric_configuration.environment())
     return text, hidden
 
 
