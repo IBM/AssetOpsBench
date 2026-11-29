@@ -47,6 +47,107 @@ def test_a_clean_episode_and_an_episode_without_the_ledger_give_nothing(tmp_path
     assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])
 
 
+def played(tmp_path, servers):
+    """An episode folder of the clean case whose ledger and trace.jsonl the writers of the benchmark fill as the driver plays:
+    two model calls, each a record of the trace with its start line and end line around one model request of the ledger, and a
+    plan, under the ledger named with the outside servers, or with none as on a row without one, which writes no request line."""
+    from CausalDiagnosis.utils import episode_trace, outside_calls
+
+    folder = episode(tmp_path, **{**CLEAN, "spans": [], "requests": 0, "model_calls": 2 if servers else 0})
+    calls = []
+    with outside_calls.episode(folder, servers), episode_trace.bound(folder):
+        for prompt in ("first", "second"):
+            with episode_trace.recorded(episode_trace.MODEL_CALL, calls, {"prompt": prompt}):
+                outside_calls.closed(outside_calls.opened(outside_calls.REQUEST))
+                calls[-1]["reply"] = "ok"
+        episode_trace.started(episode_trace.PLAN, 0, {"steps": []})
+        episode_trace.ended(episode_trace.PLAN, 0, {"steps": [{"tool": "read"}]})
+    return folder
+
+
+def ledger_of(folder):
+    return [json.loads(text) for text in (folder / LEDGER).read_text(encoding="utf-8").splitlines()]
+
+
+def rewrite(folder, ledger):
+    (folder / LEDGER).write_text("".join(json.dumps(line) + "\n" for line in ledger), encoding="utf-8")
+
+
+def one_trace_span_fewer(folder):
+    ledger = ledger_of(folder)
+    ledger.remove(next(line for line in reversed(ledger) if line["kind"] == "trace"))
+    rewrite(folder, ledger)
+
+
+def one_trace_line_more(folder):
+    with (folder / "trace.jsonl").open("a", encoding="utf-8") as trace:
+        trace.write(json.dumps({"record": "plan", "index": 1, "part": "start", "fields": {}}) + "\n")
+
+
+def a_trace_span_without_its_close(folder):
+    ledger = ledger_of(folder)
+    del next(line for line in ledger if line["kind"] == "trace")["close"]
+    rewrite(folder, ledger)
+
+
+def _moved_last_trace_span(folder, closes):
+    """The last trace span moved past every reading of the ledger, inside a model request opened just before it, which closes
+    just after it when closes and never closes otherwise."""
+    ledger = ledger_of(folder)
+    later = max(value for line in ledger for value in (line.get("open"), line.get("close")) if value is not None) + 10.0
+    trace = next(line for line in reversed(ledger) if line["kind"] == "trace")
+    trace.update(open=later, close=later + 1.0)
+    request = [{"kind": "request", "id": 10_000, "open": later - 1.0}] + ([{"kind": "request", "id": 10_000, "close": later + 2.0}] if closes else [])
+    rewrite(folder, ledger + request)
+
+
+def a_trace_span_inside_a_model_request(folder):
+    _moved_last_trace_span(folder, closes=True)
+
+
+def a_trace_span_after_a_model_request_that_never_closed(folder):
+    _moved_last_trace_span(folder, closes=False)
+
+
+PLANTS = {one_trace_span_fewer: "holds 5 trace spans and trace.jsonl 6 lines", one_trace_line_more: "holds 6 trace spans and trace.jsonl 7 lines",
+          a_trace_span_without_its_close: "1 of the 6 trace spans of the ledger of outside calls lack a reading",
+          a_trace_span_inside_a_model_request: "1 of the 6 trace spans of the ledger of outside calls overlap a model request",
+          a_trace_span_after_a_model_request_that_never_closed: "1 of the 6 trace spans of the ledger of outside calls overlap a model request"}
+ROWS = {"outside servers": ("causal_diagnosis",), "no outside server": ()}
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_the_trace_spans_that_the_writers_record_pass_the_trace_check(tmp_path, row):
+    """As many closed trace spans as lines of trace.jsonl and none inside a model request: the trace check and the checks of the
+    ledger give nothing, on a row with outside servers and on one without, whose ledger holds the trace spans alone."""
+    folder = played(tmp_path, ROWS[row])
+    ledger = ledger_of(folder)
+    assert len([line for line in ledger if line["kind"] == "trace"]) == len((folder / "trace.jsonl").read_text(encoding="utf-8").splitlines()) == 6
+    assert len([line for line in ledger if line["kind"] == "request"]) == (4 if ROWS[row] else 0)
+    assert checks.trace_span_checks(folder, "run/ep") == []
+    assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])
+
+
+@pytest.mark.parametrize("row", ROWS)
+@pytest.mark.parametrize("plant", PLANTS, ids=lambda plant: plant.__name__)
+def test_each_plant_on_the_trace_spans_is_refused_once_by_the_run_checks(tmp_path, row, plant):
+    """A trace span fewer in the ledger, a line more in trace.jsonl, a trace span without its close, a trace span inside a model
+    request and one after a request that never closed: the trace check names each once, and the checks of the ledger refuse it
+    among their problems, also on a row whose ledger holds the trace spans alone."""
+    folder = played(tmp_path, ROWS[row])
+    plant(folder)
+    named = checks.trace_span_checks(folder, "run/ep")
+    assert len(named) == 1 and named[0].startswith("run/ep: ") and PLANTS[plant] in named[0], named
+    problems, _warnings = checks.outside_call_checks(folder, META, "run/ep")
+    assert problems == named, problems
+
+
+def test_an_episode_without_the_ledger_has_no_trace_check(tmp_path):
+    """A row whose clock charges no wall seconds names no ledger, so its trace.jsonl is checked against nothing."""
+    folder = played(tmp_path, ())
+    (folder / LEDGER).unlink()
+    assert checks.trace_span_checks(folder, "run/ep") == [] and checks.outside_call_checks(folder, META, "run/ep") == ([], [])
+
 @pytest.mark.parametrize("case, planted, refused", [
     ("i", {**CLEAN, "calls": [("task", 7, True), ("causal_diagnosis", ADVISOR, True)]}, True),
     ("iii", {**CLEAN, "spans": [(ADVISOR, "answered"), (ADVISOR, "error_answer")]}, True),

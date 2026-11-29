@@ -158,8 +158,9 @@ def outside_call_checks(ep_dir, meta, label):
     on a row with request lines, fewer request openings than model calls in llm_calls.json, a model request that the benchmark's
     client did not send, whose time inside an outside call would leave the charge (v); a row without request lines, such as
     that of the scripted wiring check, whose backend sends no request, has no such count. The lines of the ledger bound the number
-    of spans of each outside process, not their length. The spans of the writes of the trace are no call of a server, so a ledger
-    that holds them alone is checked as an episode without the ledger."""
+    of spans of each outside process, not their length. The spans of the writes of the trace are no call of a server, so these
+    checks skip them and a ledger that holds them alone gives none of their problems or warnings; the refusals of trace_span_checks,
+    which reads those spans, come first among the problems."""
     from CausalDiagnosis.experiments.episode_runners.run_folder_layout import HIDDEN
     from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import outside_servers
     from CausalDiagnosis.mcp_servers.utils import transcript
@@ -169,10 +170,11 @@ def outside_call_checks(ep_dir, meta, label):
     ep_dir = Path(ep_dir)
     if not (ep_dir / outside_calls.NAME).is_file():
         return [], []
+    traced = trace_span_checks(ep_dir, label)
     recorded, _cursor = outside_calls.lines_since(ep_dir, 0)
     recorded = [line for line in recorded if line["kind"] != outside_calls.TRACE]
     if not recorded:
-        return [], []
+        return traced, []
     opens = [line for line in recorded if "open" in line]
     closes = {line["id"]: line for line in recorded if "close" in line}
     spans = [line for line in opens if line["kind"] == outside_calls.CALL]
@@ -180,7 +182,7 @@ def outside_call_checks(ep_dir, meta, label):
         return line.get("pid") if line.get("pid") is not None else closes.get(line["id"], {}).get("pid")
     pids = {pid_of(line) for line in opens if line["kind"] in (outside_calls.CALL, outside_calls.OPENING)}
     calls = [line for line in transcript.read(ep_dir) if line.get("kind") == "call"]
-    problems, warnings = [], []
+    problems, warnings = list(traced), []
     for pid in sorted(pid for pid in pids if pid is not None):
         written = [line for line in calls if line.get("pid") == pid]
         stepped = sum(1 for line in written if line.get("stepped"))
@@ -207,3 +209,43 @@ def outside_call_checks(ep_dir, meta, label):
     if 0 < requests < model_calls:
         warnings.append(f"{label}: {requests} model request openings against {model_calls} model calls in llm_calls.json")
     return problems, warnings
+
+
+def trace_span_checks(ep_dir, label):
+    """Problems of the spans of the writes of the trace in the ledger of outside calls of an episode folder, nothing for an
+    episode without the ledger. Where the driver names the ledger, the harness appends one closed span, both readings on one
+    line, for each line it writes to trace.jsonl, and writes the trace between the model requests, never inside one; the clock
+    credits each such span whole and the replay feeds the recorded spans in as they stand. So the folder is refused by name when
+    its ledger holds another number of trace spans than trace.jsonl holds whole lines, when a trace span lacks a reading or
+    closes before it opens, and when a trace span overlaps a model request of the same ledger, a request without its close
+    line taken as open from its opening on."""
+    import math
+
+    from CausalDiagnosis.utils import episode_trace, outside_calls
+
+    ep_dir = Path(ep_dir)
+    if not (ep_dir / outside_calls.NAME).is_file():
+        return []
+    lines, _cursor = outside_calls.lines_since(ep_dir, 0)
+    spans = [line for line in lines if line["kind"] == outside_calls.TRACE]
+    path = ep_dir / episode_trace.NAME
+    written = path.read_bytes().count(b"\n") if path.is_file() else 0  # the whole lines, as episode_trace.records reads them
+
+    def reading(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    closed = [(line["open"], line["close"]) for line in spans
+              if reading(line.get("open")) and reading(line.get("close")) and line["open"] <= line["close"]]
+    ends = {line["id"]: line["close"] for line in lines if line["kind"] == outside_calls.REQUEST and reading(line.get("close"))}
+    requests = [(line["open"], ends.get(line["id"], math.inf)) for line in lines
+                if line["kind"] == outside_calls.REQUEST and reading(line.get("open"))]
+    problems = []
+    if len(spans) != written:
+        problems.append(f"{label}: the ledger of outside calls holds {len(spans)} trace spans and {episode_trace.NAME} {written} lines, "
+                        "one span for each line")
+    if len(closed) < len(spans):
+        problems.append(f"{label}: {len(spans) - len(closed)} of the {len(spans)} trace spans of the ledger of outside calls lack a "
+                        "reading or close before they open")
+    inside = sum(1 for start, end in closed if any(start < close and opening < end for opening, close in requests))
+    if inside:
+        problems.append(f"{label}: {inside} of the {len(spans)} trace spans of the ledger of outside calls overlap a model request")
+    return problems
