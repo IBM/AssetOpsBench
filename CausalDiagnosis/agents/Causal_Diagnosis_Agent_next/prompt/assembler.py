@@ -118,9 +118,9 @@ def _tool_line(row, table, board, options, forms):
     for card in table.declaration.cards:
         if card.get("kind") == "precondition":
             parameters = card.get("parameters", {})
-            required = parameters.get("requires", {}).get(row.name)
+            required = parameters.get("requirements", {}).get(row.name)
             if required:
-                pieces.append(f"Needs {parameters['state']} " + (" or ".join(required) if isinstance(required, (list, tuple)) else _json(required)) + ".")
+                pieces.append(_requirement(parameters["state"], required))
     if options.expectations:
         own = forms.get(row.name, {})
         if "outside" in own:
@@ -137,6 +137,17 @@ def _tool_line(row, table, board, options, forms):
     if row.role == "observe" and row.series and terms.get("time_unit") and terms.get("series"):
         pieces.append(core.NOTHING_NEW.format(time_unit=terms["time_unit"], series=terms["series"], step_key="tool"))
     return " ".join(piece for piece in pieces if piece)
+
+
+def _requirement(state, required):
+    """The sentence of what a tool needs of the state of the precondition card, from its entry under requirements: a value of
+    the state for every call, or {"argument", "values"}, the value of the state that each value of one argument needs."""
+    if isinstance(required, dict) and "argument" in required:
+        needs = {}
+        for value, needed in required["values"].items():
+            needs.setdefault(needed, []).append(value)
+        return " ".join(f"With {required['argument']} {' or '.join(values)}: needs {state} {needed}." for needed, values in needs.items())
+    return f"Needs {state} " + (" or ".join(required) if isinstance(required, (list, tuple)) else str(required)) + "."
 
 
 def _commitment(table):
@@ -185,6 +196,7 @@ def rendered_blocks(table, board, options, modules):
     carried = [row.name for row in rows if "evidence" in row.fills.values()]
     identifiers = identifier_forms(table, board, modules)
     active = active_rules(table, board, options, modules)
+    series = vocabulary.terms.get("series") if any(row.series for row in rows) else None
     slots = {"noun": vocabulary.noun, "short_noun": vocabulary.short_noun, "step_key": "tool",
              "roles": "", "writes": "", "parts": "; ".join(parts), "candidate_arguments": candidate_arguments,
              "commitment": _commitment(table), "events": core.EVENTS.format(names=", ".join(table.declaration.events)) if table.declaration.events else "",
@@ -194,8 +206,9 @@ def rendered_blocks(table, board, options, modules):
              "follow": "<rank of the candidate you follow, or null>" if candidate else "null",
              "candidate_list": "[{...}, ...]" if candidate else "[]",
              "count": f" and at most {options.plan_length} entries; a longer plan is refused and you are asked again" if options.plan_length is not None else f", as many as {_limits(board, table)} pay; a plan they cannot pay is refused and you are asked again",
-             "series": ', "series": <one ' + vocabulary.terms["series"] + ">" if vocabulary.terms.get("series") and any(row.series for row in rows) else "",
-             "series_note": " Name one " + vocabulary.terms["series"] + " to bring back its rows alone." if vocabulary.terms.get("series") and any(row.series for row in rows) else "",
+             "series": ', "series": <one ' + series + ">" if series else "",
+             "series_note": " Name one " + series + " to bring back its rows alone." if series else "",
+             "held_record": "\n" + core.BOARD_HELD_RECORD.format(series=series) if series else "",
              "rules": ";\n".join(sentence for name, sentence in messages.RULE_SENTENCES if name in active),
              "plan_head": "follow or candidates", "limits": _limits(board, table)}
     output = []
@@ -266,21 +279,7 @@ def planning_turn(board, table, options, modules, retry=None, not_run=None, stoo
 def earlier_turns_turn(board, table, options, modules, left_out=0):
     """The request for the summary of earlier turns at the compaction; left_out the count of entries left out of it."""
     modules = tuple(modules)
-    keeps = ["the task"]
-    if table.facts_tool():
-        keeps.append("the public facts")
-    if table.of_role("knowledge"):
-        keeps.append("what the knowledge tools returned")
-    if any(row.write in ("repair", "state") for row in _rows(table)):
-        keeps.append("the public state")
-    if modules:
-        keeps.append("the advice")
-    if board.refuted:
-        keeps.append("the refuted answers")
-    if any(row.answer in ("records", "text") for row in _rows(table)):
-        keeps.append("the latest observation of every series")
-    keeps.append("the status")
-    body = board.render(modules) + "\n\n" + core.EARLIER.format(keeps=", ".join(keeps))
+    body = board.render(modules) + "\n\n" + core.EARLIER
     if left_out:
         body += " " + core.LEFT_OUT
     return _request("Summary of earlier turns", board, table, options, modules, body)

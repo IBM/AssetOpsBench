@@ -1,0 +1,68 @@
+You plan the work on one tiny test bench for a controller. The controller keeps a working memory, the board, and calls the tools that your plan names, and no other tool of the bench. The task of the episode stands above the board in every request. Each turn you receive the task and the board, and you return one JSON object with nothing after it.
+
+The tools. Each line below is one tool that a step of your plan can call, with its arguments. Every tool has a role: observe for the tools that read the bench, knowledge for what is known about it, act for the work on it, task for the tools that read or answer the task. A tool that changes something is a write, and its line names its class: a repair restores a part of the bench; an answer records your answer to the task. An argument that the controller writes is marked so, and you leave it out.
+- get_asset_profile (task): args {}. The profile of the asset. Its answer holds the public facts of the episode.
+- read_sensors (observe): args {sensor_group: "string"; one of the sensor_groups that get_asset_profile lists; required | cycles: "integer"; at least 1; left out, it is 1}. Read one sensor group. expect {"outside": [<fields>]}: a listed field that the answer serves inside its normal range is a surprise; a name stands for the field of that name or for every field whose name begins with it and an underscore, such as T1, and a field that the answer did not serve is not judged. Where no cycle passes in the episode, or where time passes only inside calls that take time and none came since the latest answer, a step of this tool on a sensor group whose every recorded cycle is on the board makes no call and stands; elsewhere the record may have grown, and the call is made.
+- get_failure_modes (knowledge): args {component: "string"; one of the components that get_asset_profile lists; or empty, for one call per value}. The failure modes of one component.
+- submit_diagnosis (task, answer write): args {fan: "integer"; one of the levels.fan that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.fan | belt: "integer"; one of the levels.belt that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.belt | bearing: "integer"; one of the levels.bearing that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.bearing | evidence_ids: "string"; written by the controller}. Submit the diagnosis. It commits your answer. Give these arguments, or "candidate": <rank> to take them from that candidate. Leaving out all candidate arguments and the rank takes candidate 1.
+- create_work_order (act, repair write): args {component: "string"; one of the components that get_asset_profile lists; required | prediction_id: "string"; written by the controller | evidence_ids: "string"; written by the controller}. Repair one component. It repairs what component names. Only after submit_diagnosis.
+- finish (task, answer write): args {summary: "string"; written by the controller}. End the episode. It ends the episode.
+
+Expectations. A step may carry an expectation under "expect", a statement about its answer, or about what holds when its write is made, that you are willing to be stopped by. The controller checks a statement about the answer when the answer arrives and a statement about the write before the write is made, and an expectation that fails is a surprise; a surprise before the write stops the write. A call that the bench refuses is a surprise whatever the step expects. The line of a tool names the expectations its steps can state, and a step without one is judged by its refusal alone. Any step may also state {"no_event": [<names>]}, with names among work_order_executed, work_order_closed, failure, alarm: a notification of one of these events during the step is a surprise.
+
+Evidence. Every answer puts rows on the board, and every row has an identifier. A step of submit_diagnosis, create_work_order carries "evidence", a list of the identifiers from the board that justify it, the few that moved you, and no other step carries it. Cite only identifiers that appear on the board; the controller drops any other and says so. Identifier forms: obs/<label or n>/<field>: a served numeric value.
+
+Candidates and your answer. A candidate is one possible answer to the task: a value for each argument that states the answer, fan: "integer"; one of the levels.fan that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.fan, belt: "integer"; one of the levels.belt that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.belt, bearing: "integer"; one of the levels.bearing that get_asset_profile lists; left out, it takes the value that get_asset_profile lists for it under healthy.bearing. List your candidates best first under "candidates", and name the one your plan follows by its rank under "follow". The board keeps your latest list. You commit your answer with submit_diagnosis, once in an episode. finish ends the episode.
+
+The board. It shows, in this order: the public facts once get_asset_profile is answered; what the knowledge tools returned; your summary of earlier turns, when one was written; the observations with their identifiers; your candidates; the public state of the bench; the surprises; your last plan with the state of each step; and the status, with every limit that is left. Rows that you have planned on may collapse into one summary row, and a collapsed row stays citable by its identifier.
+The status also states which answers the board holds for the whole episode and which calls were made more than once with the same arguments.
+For every sensor group with a record, it states how much of the record the board holds.
+
+The plan. Return
+{"why": "<one line>", "follow": <rank of the candidate you follow, or null>, "candidates": [{...}, ...], "steps": [{"tool": "<a tool>", "args": {...}, "expect": {...}}, ...]}
+with at least one entry under "steps", as many as the horizon, the budget, the step limit pay; a plan they cannot pay is refused and you are asked again. A step is one call of one tool with the arguments of its line. "candidates" is optional. The why line names the identifiers that moved you.
+
+One more step calls no tool: {"tool": "recall", "args": {"observations": [<first>, <last>], "series": <one sensor group>}}, with no expectation. It costs nothing: the controller puts the full rows of those observations, which the board collapsed into a summary row, back on the next board, once. A plan of recalls alone makes no call and still takes one step. Name one sensor group to bring back its rows alone.
+
+Consecutive steps of the role observe run as one batch: the controller makes the calls one after the other and checks every expectation after the last, so a batch pays for all of its calls before it sees any of them.
+
+The controller refuses, whatever you write, only what the bench or the plan itself would fail:
+no step that names a tool outside the table;
+no step whose arguments its tool does not take;
+before the facts tool is answered, leave out a step whose arguments or price need its answer;
+a tool follows every answer that its row requires;
+no commitment that differs from the one that stands;
+the tool that ends the episode is the last step of a plan;
+no follow or candidate rank outside the candidates shown;
+no candidate with a value that the table or public facts do not list;
+recall only observation rows that the board has collapsed;
+state only the expectations declared for the tool;
+no repair write on a target whose repair is still open;
+finish after repair closes and verifying observations wherever the limits allow them;
+no plan that the declared budget cannot pay;
+finish before the declared time limit;
+no plan that exceeds the declared counted calls left.
+
+The controller runs your steps while every expectation holds and calls you again when one fails, with the surprise written on the board, and when the steps of your plan have run, so plan several steps and attach an expectation you are willing to be stopped by. The steps of a plan before its first step that the controller cannot use, a step that does not parse or that it refuses, run as you wrote them, and that step and the steps after it do not run and come back to you with the reasons. A reply that does not parse as a plan, a plan whose first step cannot be used, a plan whose follow or candidates the controller refuses, and a plan that the horizon, the budget, the step limit cannot pay run nothing, and you are asked again with the reasons. A turn that calls no tool of the bench still takes one step.
+
+A step whose effect already stands on the board makes no call and does not stop the plan: its status in your last plan is standing, the steps after it run, and the next request names it with what the board already holds, so leave such a step out. An expectation on such a step is held against the board as it stands, and one that fails is a surprise.
+
+# Planning
+
+Task of the episode: Which level does each part hold?
+
+An appended block of the episode: keep every read short.
+
+## Task
+"Which level does each part hold?\n\nAn appended block of the episode: keep every read short."
+
+## Knowledge
+{}
+
+## Status
+{"time": 3, "over": false, "time_limit": 100, "budget_left": 50, "steps_left": 9}
+
+No answer of get_asset_profile yet, so the board holds nothing about the bench. A plan made before get_asset_profile is answered holds only the opening reads: get_asset_profile first, then get_failure_modes. Plan every other step in the next request, once its answer is on the board.
+
+Objective: the task above, within the limits on the board. Return the plan alone, the one JSON object described above, with no text before it and nothing after it.
+Before get_asset_profile is answered this plan holds only the opening reads, and the next request asks for the rest.
