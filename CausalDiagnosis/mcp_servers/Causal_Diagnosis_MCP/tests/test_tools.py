@@ -354,14 +354,14 @@ def test_errors_and_the_server_without_an_episode(episode, tmp_path):
         CausalTools(episode_models(START), episode.released_path, ranking_model="oracle")
 
 
-def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_combination_in_format_10():
+def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_combination_in_format_11():
     """The fits of an episode are built at launch, so models.json stores what they read: the stable cycles of every recorded
     combination, the folds of the cross fit, the development blocks, which hold no start of the test set, and the form of every
     start with the blocks each choice left out, which the rule recomputes on the facts file, with where each part of the form
     was chosen and the hash of the chosen forms, and the grouping of every start, which the rule recomputes from the stored held out
-    scores at the stored level and multiple, one row of which it computes again, with the pooled form where the start's grouped
-    covariance cannot serve. The window is the segment of the shortest recorded block. No fit mode, held out fault count or stored
-    fit is left, and the two rule texts of the file are the ones that the fit writes."""
+    scores at the stored level and multiple, one row of which it computes again, with the pooled form where the start's
+    covariances under the chosen grouping cannot serve. The window is the segment of the shortest recorded block. No fit mode,
+    held out fault count or stored fit is left, and the two rule texts of the file are the ones that the fit writes."""
     from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals import DEFAULT_ALPHA, one_sided_quantile
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import covariance_grouping as cg
@@ -372,7 +372,7 @@ def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_co
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import development_blocks, folds_of, recorded_blocks, start_sets
 
     stored = json.loads(fit.MODELS_PATH.read_text(encoding="utf-8"))
-    assert stored["format"] == fit.MODELS_FORMAT == 10 and set(stored["ranking_models"]) == set(RANKING_MODELS)
+    assert stored["format"] == fit.MODELS_FORMAT == 11 and set(stored["ranking_models"]) == set(RANKING_MODELS)
     assert set(stored) == {"format", "facts_sha256", "records", "fit", "space", "ranking_models", "default_ranking_model", "folds",
                            "blocks", "selections", "form", "code"}
     assert set(stored["fit"]) == {"rule", "fitted", "cycles", "folds", "fold_seed", "resamples", "resample_seed"}
@@ -398,9 +398,10 @@ def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_co
                                                                       "covariance": {"chosen": "development"}, "block_effect": {"chosen": "registered", "value": DEFAULT_RANKING_MODEL}}
     assert form["parts"]["grouping"]["chosen"] == "per_start" and set(form["parts"]["grouping"]["nested_gain"]) == {"starts", "mean_gain", "interval_95", "resamples", "seed"}
     listed = cg.candidates(space)
-    assert set(form["grouping"]) == {"level", "multiple", "candidates", "scores"}
+    assert set(form["grouping"]) == {"weights", "level", "multiple", "candidates", "scores"} and form["grouping"]["weights"] == list(cg.GRID)
     assert (form["grouping"]["level"], form["grouping"]["multiple"]) == (DEFAULT_ALPHA, one_sided_quantile(DEFAULT_ALPHA))
-    assert form["grouping"]["candidates"] == [None if c is None else space.components[c] for c in listed] and len(listed) == 1 + len(space.components)
+    assert form["grouping"]["candidates"] == [None if c is None else [space.components[c[0]], c[1]] for c in listed]
+    assert len(listed) == 1 + len(space.components) * len(cg.GRID)
     scores = {em.parse_combo(key): row for key, row in form["grouping"]["scores"].items()}
     assert sorted(scores) == sorted(development) and all(len(row) == len(listed) for row in scores.values())
     first = development[0]
@@ -426,9 +427,10 @@ def test_models_json_holds_the_blocks_the_folds_and_the_form_of_each_recorded_co
         assert selection["covariance_left_out"] == [em.combo_key(h) for h in own] and selection["report_pairs"] == named(chosen["pairs"])
         index, _gain, _se = cg.choose(scores, [s for s in development if s != start], form["grouping"]["multiple"])
         candidate = listed[index]
-        if candidate is not None and cg.grouped(load_models().recorded, load_models().pairs_without(start), start, candidate) is None:
-            candidate = None  # the start's own grouped covariance cannot serve, so it keeps the pooled form
-        assert selection["grouping"]["component"] == (None if candidate is None else space.components[candidate]) and "weight" not in selection["grouping"]
+        if candidate is not None and cg.grouped(load_models().recorded, load_models().pairs_without(start), start, candidate,
+                                                load_models().covariance_without(start)) is None:
+            candidate = None  # the start's own covariances under the chosen grouping cannot serve, so it keeps the pooled form
+        assert (selection["grouping"]["component"], selection["grouping"]["weight"]) == ((None, None) if candidate is None else (space.components[candidate[0]], candidate[1]))
     assert stored["selections"][em.combo_key(START)]["covariance_left_out"] == [] and len(stored["selections"][em.combo_key((3, 73, 2, 90))]["covariance_left_out"]) == 1
 
 

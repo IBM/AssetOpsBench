@@ -88,15 +88,34 @@ def test_another_asset_refuses_a_default_file_it_names_as_one_it_omits(tiny, tmp
 def test_the_window_of_the_fits_is_the_segment_of_the_shortest_recorded_block_a_test_block_included(tiny, tiny_cycles, monkeypatch):
     """The cap of the fits comes from every recorded block, as the source of the environment serves them, and not from the
     development blocks that choose the form: a test combination whose block is cut to six stable recordings, shorter than
-    every development block, gives the fits the window of three."""
+    every development block, gives the choice of the form the window of three and the choice of the grouping that window and
+    served segments of three. The fit stops when the grouping is asked, since the window is all that this test reads."""
     view = asset_view(tiny.asset_id)
     blocks, records = recorded_blocks(view, tiny_cycles)
     development = set(development_blocks(view, blocks))
     cut = min(h for h in blocks if h not in development)
     shorter = {**blocks, cut: blocks[cut][:6]}
     assert block_cap({h: shorter[h] for h in development}) > 6 and block_cap(shorter) == 6
+    seen, model_forms = {}, fit.model_forms
+
+    class Asked(Exception):
+        pass
+
+    def forms(space, blocks, development, fold_of, window):
+        seen["form"] = window
+        return model_forms(space, blocks, development, fold_of, window)
+
+    def groupings(recorded, forms, development, view, segments, multiple):
+        seen["grouping"] = (recorded.window, {len(segment) for segment in segments})
+        raise Asked
+
     monkeypatch.setattr(fit, "recorded_blocks", lambda view, facts_path=None: (shorter, records))
-    assert fit.fit(tiny_cycles, resamples=20, asset_id=tiny.asset_id)["form"]["window"] == segment_length(block_cap(shorter)) == 3
+    monkeypatch.setattr(fit, "model_forms", forms)
+    monkeypatch.setattr(fit, "select_groupings", groupings)
+    with pytest.raises(Asked):
+        fit.fit(tiny_cycles, resamples=20, asset_id=tiny.asset_id)
+    window = segment_length(block_cap(shorter))
+    assert window == 3 and seen == {"form": window, "grouping": (window, {window})}
 
 
 def test_without_readings_a_rollout_of_the_calibration_report_reads_one_segment_of_the_shortest_block(tmp_path, tiny, tiny_cycles, monkeypatch):

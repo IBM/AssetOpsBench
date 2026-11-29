@@ -20,8 +20,9 @@ def episode_plan(config, seeds, cycles, blocks, scenario_ids=None):
     anchors = scenario_set(config.asset_id)
     date0 = config.anchors.get("date0", anchors.DATE0)
     plan = []
+    scenarios = named_scenarios(anchors.load_scenarios()["scenarios"], scenario_ids)  # a missing file stops first, naming the command
     cap = block_cap(blocks)
-    for scenario in named_scenarios(anchors.load_scenarios()["scenarios"], scenario_ids):
+    for scenario in scenarios:
         anchored = anchors.anchor(scenario["date"], cycles, blocks, date0)
         episode_config = dataclasses.replace(config, start=anchors.start_of(anchored, cap), question=scenario["text"],
                                              anchors={"date0": scenario["date"], "asset_alias": anchors.ASSET_ALIAS})

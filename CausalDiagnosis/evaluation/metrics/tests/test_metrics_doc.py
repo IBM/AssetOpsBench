@@ -17,6 +17,7 @@ from CausalDiagnosis.evaluation.result_tables import paper_tables as main_tables
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 from CausalDiagnosis.evaluation.metrics import table_statistics as stats
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states, verifier
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
@@ -68,6 +69,10 @@ def counts():
     reward = inspect.signature(verifier.reward).parameters
     protocol = judge.PROTOCOLS[aggregate.PAPER_PROTOCOL]
     readings = offline_table.READINGS
+    # the prehistory is one segment of the source, half of the recordings that every combination serves, rounded down, and every
+    # row of the offline table states its length in a column of its own
+    served = block_cap({length: range(length) for length in (7, 10, 19)})
+    assert segment_length(served) == served // 2 and "prehistory" in offline_table.COLUMNS
     # the correction groups and the family sizes of the registered analysis, which the paragraph and the table of families state
     groups = {group["name"]: set(group["families"]) for group in registered.groups()}
     h1_top, h2_prime = registered.size("h1_top"), registered.size("h2_prime")
@@ -116,6 +121,7 @@ def counts():
         (f"as Table {table_of(aggregate.table_plans)} of AssetOpsBench reports them", table_of(aggregate.table_plans)),
         (f"the declared share on {len(main_tables.STRATA_SHOWN)} strata", len(main_tables.STRATA_SHOWN)),
         (f"each count of live readings of `READINGS`, {_listed(list(readings))}", readings),
+        ("The prehistory is one segment, half the recordings that every combination serves, and the rows state its length", segment_length(served)),
         (f"how many candidate root causes an answer returns ({adapter.DEFAULT_TOP_K} when left out, with no maximum)", adapter.DEFAULT_TOP_K),
         # the counts in words that stand for a design count
         (f"on all {WORDS[len(design.LADDER)]} big layers", len(design.LADDER)),

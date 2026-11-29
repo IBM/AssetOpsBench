@@ -122,7 +122,7 @@
     "healthy_control": "false alarms and unnecessary work orders of each row when the monitor's flag is false, on the start with no faulty component, as counts and with no test",
     "policy_layers": "the paired difference of pass, success and reward between each rung of the ladder and the rung below it for each reference policy, with no test",
     "judge_agreement": "Cohen's kappa of the judge's majority pass against pass, Top-1, the exact match of the faulty set and restored_clean, per row",
-    "offline_accuracy": "the Top-1 rate of the MCP offline on the test set with the five recordings of the start and no live reading, quoted beside the main table, no row and no episode",
+    "offline_accuracy": "the Top-1 rate of the MCP offline on the test set with the prehistory of the start, one segment of its block, and no live reading, quoted beside the main table, no row and no episode",
     "failure_classes": "per row the share and the count of each failure class of the verifier over the episodes played, and the share of the closing claims of recovery that the hidden state contradicts, with its interval and with no test",
     "a3": "the table A3 of aggregate.py, the first evidence for why a gym is needed, on the questions the benchmark already poses; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",
     "a7": "the table A7 of aggregate.py, the justification of scoring writes only; a supporting ablation with the Holm of its own that the entry ablations names, deciding nothing",

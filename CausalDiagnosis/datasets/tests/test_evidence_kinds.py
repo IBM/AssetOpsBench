@@ -47,7 +47,10 @@ def test_the_marker_of_a_kind_says_whether_the_readings_loop_and_the_environment
                                            loader=records.load_recordings, source=evidence.RecordingSource))
     try:
         for name, loops in (("recorded_levels", True), (MADE_UP, False)):
-            profile = register_profile(AssetProfile.from_json(dict(copy.deepcopy(tiny_data), evidence_kind=name)))
+            data = dict(copy.deepcopy(tiny_data), evidence_kind=name)
+            if not loops:  # a kind without the marker says what a reading of the asset is (profile_validation)
+                data["text"] = {**data["text"], "readings": "a reading serves one recording of the asset"}
+            profile = register_profile(AssetProfile.from_json(data))
             try:
                 cycles = records.load_cycles(write_recordings(tmp_path / f"{name}.jsonl", profile, stable=7), profile)
                 blocks = records.build_blocks(cycles)

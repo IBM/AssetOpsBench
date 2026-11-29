@@ -1,10 +1,11 @@
 """The grouping of the covariances (offline/covariance_grouping.py, episode_fit.group_tables): every hypothesis's grouped
 covariances leave its own block out, or the second block, and reproduce the centred sample covariances of fresh fits; the
-candidates are the pooled form and one per component on two assets; the pooled form gives the fits of no grouping, a component
-gives its grouped tables, those of the former weight 0, and E3 reads the grouped within covariance of the healthy combination;
-the start's block moves no grouped part while another block moves them; the guard multiple is the one-sided quantile of the
-declared level; a planted structure is recovered over seeds; a start whose grouped covariance is singular takes the pooled
-form; the score of a record is the filter's belief. No test states a value computed from the rig data."""
+candidates are the pooled form and one per component and weight of the grid on two assets, and the weight moves the score; the
+pooled form and the weight one give the fits of no grouping, the weight zero the grouped tables and every weight the mix, and E3
+reads the grouped within covariance of the healthy combination; the start's block moves no grouped part while another block
+moves them; the guard multiple is the one-sided quantile of the declared level; a planted structure is recovered over seeds; a
+start whose covariances under the chosen grouping are singular takes the pooled form; the score of a record is the filter's
+belief. No test states a value computed from the rig data."""
 import math
 from statistics import NormalDist
 
@@ -20,6 +21,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import covariance_
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_belief_at_one_cycle import SPACE
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_clean_fits import PAIRS, START, moved, needs_facts
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_effect_model import synthetic_blocks
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests.test_model_form import SMALL
 
 COMPONENT = 0
 
@@ -51,31 +53,42 @@ def test_the_grouped_covariances_leave_the_hypothesis_s_own_block_out_and_equal_
     assert not np.allclose(within[SPACE.combo_index[h]], deviations_own.T @ deviations_own / (len(deviations_own) - len(with_own)))
 
 
-def test_candidates_are_the_pooled_form_and_one_per_component(tiny):
-    """On the rig and on the tiny asset the candidates are the pooled form first, so that it wins a tie, then every component
-    once, one more than the components, and a score row holds one score per candidate."""
+def test_candidates_are_the_pooled_form_and_one_per_component_and_weight(tiny):
+    """The grid holds the thirteen weights of the per-start weight choice as models.json format 9 recorded them in
+    form.grouping.weights, so that a change of the grid, which moves the selections of models.json, changes this test. On the
+    rig and on the tiny asset the candidates are the pooled form first, so that it wins a tie, then every component at every
+    weight of the grid, and a score row holds one score per candidate, in which the scores of one component differ across the
+    weights."""
+    assert cg.GRID == (0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
     tiny_space = em.EffectSpace.from_view(asset_view(tiny.asset_id))
     assert len(tiny_space.components) != len(SPACE.components)
     for space in (SPACE, tiny_space):
-        assert cg.candidates(space) == [None, *range(len(space.components))] and len(cg.candidates(space)) == 1 + len(space.components)
+        assert cg.candidates(space) == [None, *((k, w) for k in range(len(space.components)) for w in cg.GRID)]
+        assert len(cg.candidates(space)) == 1 + len(space.components) * len(cg.GRID)
     blocks = planted_blocks(tiny_space, 0)
     start = tiny_space.combinations[0]
     row = cg.start_scores(em.RecordedBlocks(tiny_space, blocks), [], em.DEFAULT_COVARIANCE, start, [blocks[start][:6]])
     assert len(row) == len(cg.candidates(tiny_space)) and all(math.isfinite(s) for s in row)
+    weights = len(cg.GRID)
+    assert all(len(set(row[1 + k * weights:1 + (k + 1) * weights])) > 1 for k in range(len(tiny_space.components)))
 
 
-def test_the_pooled_form_gives_the_former_fits_a_component_its_grouped_tables_and_e3_reads_the_grouped_healthy_covariance():
-    """The pooled form leaves the fits of no grouping, and a component replaces both covariances of every hypothesis by its
-    grouped tables, equal to the mix of the former rule at the weight 0, the one candidate per component that the grid kept."""
+def test_the_pooled_form_and_the_weight_one_give_the_former_fits_the_weight_zero_the_grouped_tables_and_e3_reads_the_grouped_healthy_covariance():
+    """The pooled form and the weight one leave the fits of no grouping, the weight zero replaces both covariances of every
+    hypothesis by the grouped tables, and every weight of the grid gives the mix (1 - w) * grouped + w * pooled exactly."""
     recorded = em.RecordedBlocks(SPACE, blocks_of(1))
     former = em.fit_episode(recorded, PAIRS, START, 0, 0).effect
-    effect = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=None).effect
-    assert np.array_equal(effect.sigma_within, former.sigma_within) and np.array_equal(effect.sigma_block, former.sigma_block)
-    grouped = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=COMPONENT).effect
+    for grouping in (None, (COMPONENT, 1.0)):
+        effect = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=grouping).effect
+        assert np.array_equal(effect.sigma_within, former.sigma_within) and np.array_equal(effect.sigma_block, former.sigma_block)
     within, block = em.group_tables(recorded, PAIRS, START, COMPONENT)
-    weight = 0.0  # the former mix (1 - w) * grouped + w * pooled at the weight that the rule keeps
-    assert np.array_equal(grouped.sigma_within, (1 - weight) * within + weight * former.sigma_within)
-    assert np.array_equal(grouped.sigma_block, (1 - weight) * block + weight * former.sigma_block)
+    zero = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=(COMPONENT, 0.0)).effect
+    assert np.array_equal(zero.sigma_within, within) and np.array_equal(zero.sigma_block, block)
+    for weight in cg.GRID:
+        mixed = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=(COMPONENT, weight)).effect
+        assert np.array_equal(mixed.sigma_within, (1 - weight) * within + weight * former.sigma_within), weight
+        assert np.array_equal(mixed.sigma_block, (1 - weight) * block + weight * former.sigma_block), weight
+    grouped = em.fit_episode(recorded, PAIRS, START, 0, 0, grouping=(COMPONENT, 0.1)).effect
     healthy = SPACE.combo_index[SPACE.healthy_combination]
     assert not np.array_equal(grouped.sigma_within, former.sigma_within)
     assert np.array_equal(grouped.healthy_scale, np.sqrt(np.diag(grouped.sigma_within[healthy])))
@@ -166,50 +179,88 @@ def test_the_guard_multiple_is_the_one_sided_quantile_of_the_declared_level():
         assert all(earlier == 0 for earlier, later in zip(chosen, chosen[1:]) if later == 0), seed
 
 
+PLANT_SCALE = 0.1  # the noise standard deviation of every field at the first level; no score depends on it
+PLANT_RATIO = 2.0  # neighboring levels of the planted component differ by this factor in every field (the recovery test derives it)
+PLANT_CYCLES = 60  # the recordings of a block in the recovery test, so that half a block identifies the level
+PLANT_SEEDS = (0, 1, 2)
+
+
 def planted_blocks(space, seed, component=None, cycles=12):
-    """Blocks of every combination of the space around the means of a model of main effects, with diagonal noise whose scales
-    are one draw for every block, or, given a component, one draw per level of that component, each scale between 0.03 and 0.6,
-    so that the levels of the planted component differ by up to a factor of twenty in a field. The means differ by less than
-    the noise, so that no posterior is certain and the covariances decide the scores."""
+    """Blocks of every combination of the space, all of mean zero, with independent noise in every field of standard deviation
+    PLANT_SCALE in every block or, given a component, PLANT_SCALE times PLANT_RATIO to the power of the position of the block's
+    level of that component, so that neighboring levels differ by the ratio in every field."""
     rng = np.random.default_rng(seed)
     d = len(space.fields)
-    design = em.design_matrix(space, space.combinations, [])
-    beta = 0.05 * rng.normal(size=(design.shape[1], d))
-    shared = rng.uniform(0.03, 0.6, size=d)
-    by_level = {level: rng.uniform(0.03, 0.6, size=d) for level in space.levels[component]} if component is not None else {}
-    return {h: row @ beta + rng.normal(size=(cycles, d)) * (shared if component is None else by_level[h[component]])
-            for row, h in zip(design, space.combinations)}
+    scale = {h: PLANT_SCALE * (PLANT_RATIO ** space.levels[component].index(h[component]) if component is not None else 1.0)
+             for h in space.combinations}
+    return {h: rng.normal(size=(cycles, d)) * scale[h] for h in space.combinations}
 
 
-def test_planted_structure_is_recovered_over_seeds(tiny):
-    """On the tiny asset over several seeds, blocks drawn with one noise covariance choose the pooled form, and blocks whose
-    noise depends on the level of one component choose that component, every start scored on its two half blocks and the
-    choice taken with the multiple of the declared level."""
-    space = em.EffectSpace.from_view(asset_view(tiny.asset_id))
-    z, rows = one_sided_quantile(DEFAULT_ALPHA), list(space.combinations)
-    for seed in range(3):
+def test_planted_structure_is_recovered_over_seeds():
+    """On the made-up grid SMALL (three components of three levels, 27 combinations, d = 4 fields) and the fixed seeds
+    PLANT_SEEDS, blocks of one noise scale choose the pooled form and blocks whose scale follows the level of one component
+    choose that component at a weight of the grid, every start scored on its two half blocks and the choice taken with z, the
+    one-sided quantile of the declared level, over the R = 27 starts. The plant follows from the rule before any run, and so do
+    the figures below except those of the null plant, which are measured. A start's score is the log posterior of its own
+    combination among the 27, and grouping by the planted component moves it only through the level of that component. The
+    figures of the planted rows are those of the weight zero, the grouped tables alone.
+    - Level: a record of n = PLANT_CYCLES / 2 = 30 cycles separates the start's level from a neighboring one, variance ratio
+      PLANT_RATIO ** 2 = 4 in each field, by an expected log likelihood ratio of at least (n - 1) d (ln 2 - 3/8) = 37 with
+      standard deviation (2 (n - 1) d) ** 0.5 * 3/8 = 5.7, far above ln 27 = 3.3, so the grouped form keeps the start's mass on
+      its level. Twelve cycles, n = 6, give 6.4 and 2.4, too little: that is why these blocks are longer than elsewhere.
+    - Pooled form: every hypothesis takes the within covariance of the pool without its own block, the start's without its
+      second block. The pool of 26 blocks mixes the variances 1, 4 and 16 (in units of PLANT_SCALE ** 2), so a hypothesis
+      whose own block is quieter than the start's keeps a larger covariance, and its expected log likelihood moves by
+      -(n - 1) d (W - v) (v - u) / (50 W ** 2), W the pool's variance, v that of the start and u that of the hypothesis. For a
+      start at level 0, 1 or 2 the hypotheses of the other two levels gain (0.8, 4.1), (-0.4, 1.7) and (7.4, 5.9) nats, so the
+      start's pooled share falls by 4.2, 2.0 and 7.6 nats below its grouped share among the 9 of its level: the expected gains
+      when its second block lies at its own level (4 of its 6 neighbors). When that block lies at another level, the start's
+      pooled covariance moves with that level and the gain is 0.2 to 3.4.
+    - Spread: the leave one block out covariances of the 9 hypotheses of a level differ by about 0.7 d / (m - 1) = 0.4 in the
+      score (m - 1 = 7 blocks) whatever the cycles, since a record is half a block and grows with it.
+    - Over the 27 starts the gains average about 3.5 with standard deviation about 2.5, an expected gain of
+      27 ** 0.5 * 3.5 / 2.5 = 7 standard errors of the paired total against z = 1.645. The second blocks of SMALL
+      (second_block, a fixed hash) lie at the start's level of a, b and c for 21, 14 and 19 of the 27 starts, which gives about
+      7.7, 5.7 and 8.3. A component that is not planted groups blocks of all three variances and loses to the pooled form.
+      Another weight of the planted component can only raise the largest total among its weights, so the choice is expected
+      at a weight of that component, and the test asserts the component, since the rule does not fix the weight in advance.
+    - Null plant: one variance and no such move, so grouping only adds estimation noise. Hypotheses of different levels take
+      the covariances of disjoint sets of 7 or 8 blocks, which differ by the noise of so few blocks, while the pooled
+      covariances of 25 of the same 26 blocks nearly agree, so under the grouped form the log likelihoods of the hypotheses
+      scatter more across the levels and the start's log posterior falls. A weight of the grid mixes the pooled covariances
+      back in, and as the weight nears one both the loss and the standard error of its paired total shrink, so the rule alone
+      does not keep the nearest of the 39 grouped candidates below z. Measured on PLANT_SEEDS, the largest paired total of a
+      grouped candidate is that of the weight 0.9 on every seed, -0.10, 0.11 and -0.16, at -0.31, 0.43 and -0.68 standard
+      errors, all below z. The seeds are fixed, so the outcome is the same on every run."""
+    space, z = SMALL, one_sided_quantile(DEFAULT_ALPHA)
+    rows, half = list(space.combinations), PLANT_CYCLES // 2
+    for seed in PLANT_SEEDS:
         for component in (None, *range(len(space.components))):
-            blocks = planted_blocks(space, seed, component)
+            blocks = planted_blocks(space, seed, component, PLANT_CYCLES)
             recorded = em.RecordedBlocks(space, blocks)
-            half = len(blocks[rows[0]]) // 2
             scores = {h: cg.start_scores(recorded, [], em.DEFAULT_COVARIANCE, h, [blocks[h][:half], blocks[h][half:]]) for h in rows}
             index, gain, se = cg.choose(scores, rows, z)
-            assert cg.candidates(space)[index] == component, (seed, component, gain, se)
+            chosen = cg.candidates(space)[index]
+            assert (None if chosen is None else chosen[0]) == component, (seed, component, chosen, gain, se)
 
 
 def test_a_singular_grouped_covariance_takes_the_pooled_form(tiny, monkeypatch):
     """On the tiny asset, blocks whose recordings at one level of the component vary in one field alone, the others held at
-    exactly zero so that their deviations vanish without rounding, give that level a singular grouped within covariance: every start whose chosen candidate is the component takes the pooled form and the
-    selection does not raise, while the same blocks with full noise keep the component."""
+    exactly zero so that their deviations vanish without rounding, give that level a singular grouped within covariance: every
+    start whose chosen candidate is the component at the weight zero takes the pooled form and the selection does not raise,
+    while the same blocks with full noise keep it, and the smallest weight that mixes the pooled covariances in keeps the
+    component on the singular blocks as well."""
     view = asset_view(tiny.asset_id)
     space = em.EffectSpace.from_view(view)
     blocks = planted_blocks(space, 0)
     level = space.levels[COMPONENT][0]
     flat = {h: (np.concatenate([b[:, :1], np.zeros_like(b[:, 1:])], axis=1) if h[COMPONENT] == level else b) for h, b in blocks.items()}
-    monkeypatch.setattr(cg, "choose", lambda scores, rows, multiple: (1 + COMPONENT, 1.0, 0.1))
-    for given, kept in ((flat, None), (blocks, COMPONENT)):
+    listed = cg.candidates(space)
+    zero, mixed = (COMPONENT, 0.0), (COMPONENT, min(w for w in cg.GRID if w > 0))
+    for candidate, given, kept in ((zero, flat, None), (zero, blocks, zero), (mixed, flat, mixed)):
+        monkeypatch.setattr(cg, "choose", lambda scores, rows, multiple, index=listed.index(candidate): (index, 1.0, 0.1))
         recorded = em.RecordedBlocks(space, given)
         forms = {h: {"pairs": [], "covariance": em.DEFAULT_COVARIANCE} for h in recorded.combos}
-        assert all((cg.grouped(recorded, [], h, COMPONENT) is None) == (kept is None) for h in recorded.combos)
+        assert all((cg.grouped(recorded, [], h, candidate, em.DEFAULT_COVARIANCE) is None) == (kept is None) for h in recorded.combos)
         chosen, _report, _scores = cg.select_groupings(recorded, forms, [], view, [], one_sided_quantile(DEFAULT_ALPHA))
-        assert {choice["candidate"] for choice in chosen.values()} == {kept}
+        assert {choice["candidate"] for choice in chosen.values()} == {kept}, candidate

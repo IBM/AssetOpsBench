@@ -59,9 +59,10 @@ class Models:
         return self.raw["selections"][combo_key(start)]["covariance"]
 
     def grouping_without(self, start):
-        """The grouping of the start's form, the index of its component, or None for the pooled form (offline/covariance_grouping.py)."""
-        component = (self.raw["selections"][combo_key(start)].get("grouping") or {}).get("component")
-        return None if component is None else self.space.components.index(component)
+        """The grouping of the start's form, (component index, weight), or None for the pooled form (offline/covariance_grouping.py)."""
+        grouping = self.raw["selections"][combo_key(start)].get("grouping") or {}
+        component = grouping.get("component")
+        return None if component is None else (self.space.components.index(component), grouping["weight"])
 
     def without(self, start, also_without=()):
         """The fits of an episode that started in the combination, whose block none of them reads, nor the blocks of the

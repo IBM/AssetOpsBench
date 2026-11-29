@@ -315,6 +315,9 @@ def test_scripted_plan_runs_the_base_row_through_the_assetopsbench_servers(tmp_p
     prehistory = [t for t in aob_rows.replay(state).recorded_cycles() if t < 0]  # the start window, recorded before the first call
     released = read_json(ep_dir / "released.json")
     assert prehistory and [o["t"] for o in released["observations"]][:len(prehistory)] == prehistory  # the history page, served from the record
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
+    assert len(prehistory) == segment_length(block_cap(load_world()[2]))  # one segment of the source, as the source serves it
     documents = read_json(ep_dir / "aob_documents.json")
     assert {d["assetnum"] for d in documents["asset"]} == {"hyd_1", "hyd_1_cooler", "hyd_1_valve", "hyd_1_pump", "hyd_1_accumulator"}
     assert [(d["wonum"], d["status"]) for d in documents["workorder"]] == [("wo-1", "COMP")]  # closed inside its call without a clock
