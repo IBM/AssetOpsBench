@@ -70,13 +70,33 @@ def _steppable(table):
 
 
 def _objects(schema):
-    """(place, object) of every object that the generator writes: the head, an entry of the candidates, each step, its args and its expect."""
-    yield "head", schema
-    if "candidates" in schema["properties"]:
-        yield "candidates", schema["properties"]["candidates"]["items"]
-    for name, step in _variants(schema).items():
-        yield name, step
-        yield from ((f"{name}.{key}", step["properties"][key]) for key in ("args", "expect") if key in step["properties"])
+    """(place, object) of every object that the generator writes, the nested ones included, found by walking the keywords that hold
+    schemas: the head, an entry of the candidates, each step under the name of its tool, and every object below them under the place
+    that holds it and the name of its property, such as the args and the expect of a step and an argument that is an object itself."""
+    yield from _walk("head", schema)
+
+
+def _is_object(node):
+    kind = node.get("type")
+    return kind == "object" or (isinstance(kind, list) and "object" in kind) or "properties" in node
+
+
+def _walk(place, node):
+    """(place, object) of node and of every object under it, in the order of the schema; an entry of the items or of anyOf takes the
+    place of the array or of the choice, and a step form the name of its tool."""
+    if not isinstance(node, dict):
+        return
+    if _is_object(node):
+        yield place, node
+    for key, sub in (node.get("properties") or {}).items():
+        yield from _walk(key if place == "head" else f"{place}.{key}", sub)
+    if isinstance(node.get("additionalProperties"), dict):
+        yield from _walk(f"{place}.*", node["additionalProperties"])
+    if isinstance(node.get("items"), dict):
+        yield from _walk(place, node["items"])
+    for i, sub in enumerate(node.get("anyOf") or ()):
+        tool = ((sub.get("properties") or {}).get("tool") or {}).get("const") if isinstance(sub, dict) else None
+        yield from _walk(tool or f"{place}[{i}]", sub)
 
 
 def _as_listed(stated, listed):
@@ -240,6 +260,21 @@ def test_a_keyword_outside_the_allowed_set_is_found_by_the_walk():
     schema = _schema("rig")
     schema["properties"]["steps"]["items"]["anyOf"][1]["properties"]["args"]["properties"]["cycles"]["multipleOf"] = 2
     assert not _keywords(schema) <= set(reply_schema.KEYWORDS)
+
+
+def test_an_argument_that_is_an_object_itself_is_found_by_the_walk_while_it_is_open():
+    # control of the closed rule: an object planted as an argument of a step form, with an object inside it, is found at its place
+    # while it takes keys that it does not state, the inner one too, and once both are closed each of them, opened in a copy, breaks
+    # the closed rule alone
+    table, schema = _tables()["rig"], _schema("rig")
+    name, step = next((name, step) for name, step in _variants(schema).items() if step["properties"].get("args", {}).get("properties"))
+    planted = {"type": "object", "properties": {"inner": {"type": "object", "properties": {"value": {"type": "string"}}}}}
+    step["properties"]["args"]["properties"]["planted"] = planted
+    assert _rules_broken(schema, table) == [("closed", f"{name}.args.planted"), ("closed", f"{name}.args.planted.inner")]
+    planted["additionalProperties"] = False
+    assert _rules_broken(schema, table) == [("closed", f"{name}.args.planted.inner")]
+    planted["properties"]["inner"]["additionalProperties"] = False
+    _assert_closed_with_its_candidates(schema, table)
 
 
 def test_on_the_rig_each_form_follows_the_keys_of_its_row():
