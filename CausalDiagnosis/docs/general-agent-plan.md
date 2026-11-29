@@ -370,7 +370,7 @@ The tools. Each line below is one tool that a step of your plan can call, with i
 
 EXPECTATIONS
 ```text
-Expectations. A step may carry an expectation under "expect", a statement about its answer that you are willing to be stopped by. The controller checks it when the answer arrives, and an expectation that fails is a surprise. A call that the {short_noun} refuses is a surprise whatever the step expects. The line of a {step_key} names the expectations its steps can state, and a step without one is judged by its refusal alone.{events}
+Expectations. A step may carry an expectation under "expect", a statement about its answer, or about what holds when its write is made, that you are willing to be stopped by. The controller checks a statement about the answer when the answer arrives and a statement about the write before the write is made, and an expectation that fails is a surprise; a surprise before the write stops the write. A call that the {short_noun} refuses is a surprise whatever the step expects. The line of a {step_key} names the expectations its steps can state, and a step without one is judged by its refusal alone.{events}
 ```
 
 `{events}` is printed where the declaration lists events, with a space before it:
@@ -605,7 +605,7 @@ class Module:                                    # advice/ranking.py RankingModu
     def known_ids(self) -> set
     def evidence_for(self, step, row) -> list    # identifiers it adds to the evidence of a write
     async def before_turn(self, ctx) -> None
-    async def before_step(self, step, row, ctx) -> dict      # fills it writes (the warrant), notes
+    async def before_step(self, step, row, ctx) -> dict      # fills it writes (the warrant), notes, and under judgment its forms on the write, judged before the write, which a surprise stops
     async def after_batch(self, steps, answers, ctx) -> list # the judgment of its forms, one per step
     async def on_pending(self, pending, observation, ctx) -> dict | None   # its verdict on a closed repair
     def to_json(self) -> dict

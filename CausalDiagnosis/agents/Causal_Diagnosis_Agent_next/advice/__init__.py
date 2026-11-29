@@ -55,7 +55,9 @@ class Module(Protocol):
         ...
 
     async def before_step(self, step, row, ctx):
-        """The fills it writes (the warrant) and its notes, a dict."""
+        """The fills it writes (the warrant), its notes and, under judgment, the judgment of its forms on the write (a
+        commit by a ranked candidate), made before the write in the form of one judgment of after_batch, None where it
+        judges none. A judgment that fails is a surprise, and the write is not made. A dict."""
 
     async def after_batch(self, steps, answers, ctx):
         """The judgment of its forms, one per step. A standing observe step, which makes no call, comes alone with None as its
