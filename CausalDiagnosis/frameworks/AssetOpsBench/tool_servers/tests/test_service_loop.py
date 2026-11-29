@@ -1,4 +1,4 @@
-"""The service thread and the hold of a server process (servers/service_loop.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py; the clock of the
+"""The service thread and the hold of a server process (CausalDiagnosis/mcp_servers/utils/service_loop.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py; the clock of the
 thinking time in CausalDiagnosis/docs/environment.md): every call of the meter runs on the one long-lived service thread in the
 caller's context, a cancelled caller cancels its call there, and the hold lets no other request of the process work while a
 call is served, a listing flood included."""

@@ -79,7 +79,7 @@ def draw_fix_history(rng, config, hidden):
 
 
 def schedule_visit(config, created_t, members, after=None):
-    """The repairs of one visit created at one cycle (servers/public_rules/visits.py): the technician arrives at the creation
+    """The repairs of one visit created at one cycle (CausalDiagnosis/utils/public_rules/visits.py): the technician arrives at the creation
     cycle plus the longest lead time of the visit, or at the close of the repair begun before them (after), and executes the
     repairs back to back, smaller priority number first, each with its own repair downtime. members are (component, mode) pairs
     in creation order; returns (index into members, execute_t, close_t) in execution order."""
@@ -88,7 +88,7 @@ def schedule_visit(config, created_t, members, after=None):
 
 def schedule_orders(config, members, after=None):
     """The repairs of the orders of one visit that have not begun, members (component, mode, created cycle) in creation order,
-    after the close of the last repair of the visit begun (after, or None), by the visit rule of servers/public_rules/visits.py;
+    after the close of the last repair of the visit begun (after, or None), by the visit rule of CausalDiagnosis/utils/public_rules/visits.py;
     returns (index into members, execute_t, close_t) in execution order."""
     return visit_schedule([(created_t, config.lead_time(c, mode), config.durations["repair_downtime"][c], config.priority[c])
                            for c, mode, created_t in members], after)

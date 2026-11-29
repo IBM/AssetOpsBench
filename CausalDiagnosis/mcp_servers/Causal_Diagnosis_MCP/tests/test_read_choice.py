@@ -229,7 +229,7 @@ def test_the_one_read_of_a_free_row_fits_the_calls_and_the_cycles_left():
     when its call fits the calls left beside the orders of the reserved plan, the diagnosis and the finish, and its cycles
     leave the cycles of that plan before the horizon."""
     cost = tiny_costs()._replace(test_price={g: 1.0 for g in TINY.groups}, unit="calls")
-    # the reserve calls are those of finishing the plan (branches.plan_completion): its orders, the diagnosis and the finish
+    # the reserve calls are those of finishing the plan (troubleshooting_plans.plan_completion): its orders, the diagnosis and the finish
     orders, plan_cycles = 2, 4
     reserve = orders + ACT_CALLS
     calls = 1 + reserve

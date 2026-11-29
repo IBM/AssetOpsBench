@@ -5,7 +5,7 @@ state file rather than in server memory: the seed, the configuration, the data f
 refused ones included because they count toward the step cap, and the thinking time charged before each action, in cycles
 and in the seconds they came from, with the seconds carried to the next call, and beside those seconds the wall and the
 monotonic seconds between the entries of the same two calls and the wall time of each call, which no replay reads. The
-thinking time is the chess clock of servers/thinking_clock.py: the state keeps the handover, the cursor, the credited
+thinking time is the chess clock of CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py: the state keeps the handover, the cursor, the credited
 segments that still matter and the service of the last counted call, and every counted call reads the transcript lines, the
 failed model attempts and the lines of the ledger of outside calls that arrived since the call before it. Each call rebuilds
 the environment by reset(seed) and replay, which is exact because every draw comes from the generator seeded at reset and the
@@ -107,7 +107,7 @@ def new_state(seed, config, facts_path, wall_time, monotonic_time=None):
         "think_seconds_monotonic": [],
         "think_seconds_wall": [],
         "last_call_monotonic_time": monotonic_time,
-        # the chess clock (servers/thinking_clock.py): the handover H, the cursor u, the byte offsets of the transcript and of the
+        # the chess clock (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py): the handover H, the cursor u, the byte offsets of the transcript and of the
         # ledger of failed model attempts read so far, the segments of B that end after the cursor, the servers whose first
         # start is credited, the service of the counted call in flight, the processes refused by their ready line, and the totals
         "handover_wall": None,
@@ -402,7 +402,7 @@ def step(state, env, action, entered, folder, generated=None):
     """Apply one action to the stored episode after the thinking time since the previous call, the one rule of the action
     server and of the metering layer of the AssetOpsBench rows. The clock first reads what arrived since the call before
     (catch_up), and a call of an episode never handed over or of a process refused by its ready line is refused by name. The
-    seconds charged are those of the chess clock, |[u, e] \\ B| for the call entering at e (servers/thinking_clock.py), or in
+    seconds charged are those of the chess clock, |[u, e] \\ B| for the call entering at e (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py), or in
     the generated_tokens mode the tokens generated since the previous call, the total of the ledger generated less the total
     read before, times seconds_per_token; they go through think_cycles, then env.step, and the action, its cycles, the seconds
     charged and the seconds carried are kept in the state for replay, with the tokens charged and the total read in the

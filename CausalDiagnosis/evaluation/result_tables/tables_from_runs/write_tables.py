@@ -30,7 +30,7 @@ def plan_judge_of_record(episodes, kind):
 def aggregate(runs_root, out_dir, resamples=None, alpha=None, seed=None, readme_path=None, published_root=None, cluster=None,
               index_path=None, pages=True, registered_path=None, departure=False, commit=None, *, fraction, only=None):
     """Every table of tables() as a CSV file of out_dir, the tables of record, with the results index, and with pages the two pages
-    of tables_from_runs.py and the main tables of paper_tables/, which is imported only here, so that no module of the list rendering of
+    of tables_from_runs/ and the main tables of paper_tables/, which is imported only here, so that no module of the list rendering of
     experiment_tables.py can move a table of record. The level of the tests, the resamples and the seed of the bootstrap default to those of
     the registered file. A registered root needs every number of the file that the tables read (registered.check), and its tables are
     refused under other resamples or another seed unless departure names the choice, which INDEX.json then states in words. commit

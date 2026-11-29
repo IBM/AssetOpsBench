@@ -345,7 +345,7 @@ class Board:
         return sorted({o["component"] for o in self.orders.values() if o["status"] != "closed" or o["prediction_id"] in keys} | set(new))
 
     def rules(self):
-        """The public values of the rule of finishing a repair (servers/public_rules/repair_completion.py) on this board."""
+        """The public values of the rule of finishing a repair (CausalDiagnosis/utils/public_rules/repair_completion.py) on this board."""
         durations = asset_rules.durations_of(self.profile)
         return Rules(lead_time=durations["lead_time"], repair_downtime=durations["repair_downtime"],
                      priority=(self.profile.get("processes") or {}).get("priority") or {}, order_price=asset_rules.order_prices(self.profile),
@@ -369,7 +369,7 @@ class Board:
 
     def note_step(self, kind, data):
         """A call of the environment: an accepted standard order keeps the run of orders open, joining the visit of the order before
-        it or opening the next one, and every other call ends it, a refused one included (servers/public_rules/visits.py). The
+        it or opening the next one, and every other call ends it, a refused one included (CausalDiagnosis/utils/public_rules/visits.py). The
         calls of the diagnostics server, the thinking between calls and a no_call step are no calls of the environment."""
         if keeps_run(kind):
             return

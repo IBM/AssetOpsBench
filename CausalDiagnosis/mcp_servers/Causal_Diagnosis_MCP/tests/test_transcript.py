@@ -1,4 +1,4 @@
-"""The transcript of an episode at the diagnostics server (servers/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): every listing
+"""The transcript of an episode at the diagnostics server (CausalDiagnosis/mcp_servers/utils/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): every listing
 and every answer enters it, with the hash and the text of the answer and the hash of the released evidence that the call read.
 The server only reads the released evidence, so no other file of a server keeps what it answered. No test states a value
 computed from the rig data."""

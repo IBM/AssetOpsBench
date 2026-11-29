@@ -5,7 +5,7 @@ can arrive before it. The line carries the launcher's stamp s (its first stateme
 clock, the monotonic clock and the main thread's thread time, and the facts of the process that decide whether its readings
 can be trusted: the interpreter flags, a trace or profile function, tracing of allocations, a customize module, the
 environment variables that slow the interpreter, the thread count and the SHA-256 of the launcher. The first start of each
-server is credited from these readings (servers/thinking_clock.py), and a counted call of a process whose line shows a
+server is credited from these readings (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py), and a counted call of a process whose line shows a
 problem is refused (problem)."""
 import os
 import sys

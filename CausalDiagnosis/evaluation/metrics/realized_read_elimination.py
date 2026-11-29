@@ -7,7 +7,7 @@ released before it, minus N(b) of that belief after the update with the read's o
 number of hypotheses of E21, so the replay runs to the cycle the read ends with and without those readings. Its cost is
 the cost of E21 as the episode charged it: one call on the base row, and on the priced rows the price of the released
 read event plus the cycles the read played times the expected production loss per cycle
-(decision.expected_downtime_rate) of the belief the read met when the agent chose it, before its own update. The replay
+(decision_rule.expected_downtime_rate) of the belief the read met when the agent chose it, before its own update. The replay
 runs the server's filter under the joint_block ranking model without the resampled fits of E6, which leave the masses of
 the main fit unchanged, so the measure is a yardstick of the server's model of the asset and not of the agent's belief.
 
@@ -58,7 +58,7 @@ class Yardstick:
         return self._backends[played]
 
     def view(self, released):
-        """The view of the asset that the server builds from the released rules (adapter.CausalTools._released)."""
+        """The view of the asset that the server builds from the released rules (causal_tools.CausalTools._released)."""
         return profile_view(released["rules"])
 
     def _served(self, episode):

@@ -1,4 +1,4 @@
-"""The transcript of an episode on the AssetOpsBench rows (servers/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): the metering
+"""The transcript of an episode on the AssetOpsBench rows (CausalDiagnosis/mcp_servers/utils/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): the metering
 layer writes the line of every call it answers inside the lock of the state file, with the hash of the whole text the agent
 reads, and the wrapper of the server writes the tool listings and the calls that fail before the layer answers. Both surfaces
 serve a call under the clock of the action server's episode module, which a replay sets. No test states a value computed from

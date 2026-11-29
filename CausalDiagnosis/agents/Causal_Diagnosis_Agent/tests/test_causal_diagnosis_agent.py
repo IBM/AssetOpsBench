@@ -1080,7 +1080,7 @@ def test_the_batch_reserves_the_verifying_read_the_agent_reserves_whatever_it_wa
 def test_the_batch_reserves_the_verifying_read_of_every_repair_the_agent_waits_on(config_name):
     """Told equals done: the agent's plan check verifies the components of its open orders and of its
     closed repairs whose verifying reading is still to come beside the new ones (Board.repaired), and the reserve of the server's
-    batch prices the read over the same set (adapter.repaired_components, from the released events). Equal while two orders are
+    batch prices the read over the same set (causal_tools.repaired_components, from the released events). Equal while two orders are
     open, after both closed, and after a reading that verifies one of the two repairs; pricing the new components alone, as
     before, keeps less."""
     import itertools
@@ -3973,7 +3973,7 @@ def _names(node):
 
 def test_every_place_that_counts_the_tail_of_a_repair_calls_the_one_rule():
     """Guard against a second copy: each place that needs what finishing a repair costs reaches it through Board.completion (or
-    a function of plan.py that calls it) and names none of the unit prices, durations or visit rules itself, and the wait step of
+    a function of plan/repair_budget.py that calls it) and names none of the unit prices, durations or visit rules itself, and the wait step of
     the plan check counts its calls with Board.wait_calls. A new place of the tail has to be named here."""
     package = Path(__file__).resolve().parents[1]
     for name, functions in TAIL_PLACES.items():

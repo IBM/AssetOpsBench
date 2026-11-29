@@ -1,4 +1,4 @@
-"""The rules of the clock mode generation_time beside the chess clock (servers/thinking_clock.py), which measures the
+"""The rules of the clock mode generation_time beside the chess clock (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py), which measures the
 seconds charged: their conversion into cycles of thinking, the one rule that the token clock (token_clock.py) applies to its
 own seconds as well, whether a mode charges wall seconds at all, and the monotonic seconds between two calls that the state
 file keeps beside them (monotonic_gap), which no replay reads."""

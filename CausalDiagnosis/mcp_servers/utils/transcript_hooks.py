@@ -1,5 +1,5 @@
 """The transcript of an episode at the two handlers through which the MCP package serves a client: the tool listing and the
-tool call (servers/transcript.py).
+tool call (CausalDiagnosis/mcp_servers/utils/transcript.py).
 
 A server of an episode is wrapped once, when it is built. The wrapper sees what goes back to the client, after the package
 has turned the result of a tool into text and after its own checks, so the text that is hashed is the text the client

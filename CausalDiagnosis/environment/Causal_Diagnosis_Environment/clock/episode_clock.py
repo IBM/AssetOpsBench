@@ -138,7 +138,7 @@ class RigClock:
 
     def create_order(self, component, prediction_id, evidence_ids, mode="standard", visit=None):
         """An order of the agent in the visit given, the visit of the order before it in a run of standard orders
-        (servers/public_rules/visits.py), or in a visit of its own. The repairs of the visit that have begun keep their cycles and
+        (CausalDiagnosis/utils/public_rules/visits.py), or in a visit of its own. The repairs of the visit that have begun keep their cycles and
         the others are scheduled again after them."""
         number = sum(1 for o in self.orders if o.source == "agent") + 1
         if visit is None:

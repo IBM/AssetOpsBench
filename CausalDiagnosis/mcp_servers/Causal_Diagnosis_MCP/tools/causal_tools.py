@@ -548,7 +548,7 @@ class CausalTools:
                            cycles_left)
 
     def _reads_of_rule(self, view, post, order, cost, released, serving, read, losses):
-        """read_batch, the reads that the rule names one after another (elimination.reads_in_turn): read, the read of the rule,
+        """read_batch, the reads that the rule names one after another (read_choice.reads_in_turn): read, the read of the rule,
         first, then each read that the rule names on what the reads before it leave the row to serve and to spend, the group of a
         row that prices nothing by rule_group over the expected losses. On nested groups the first read leaves every group closed,
         so the batch is that read. Under the fixed cut of the ablation of the stop rule the batch is the one read."""

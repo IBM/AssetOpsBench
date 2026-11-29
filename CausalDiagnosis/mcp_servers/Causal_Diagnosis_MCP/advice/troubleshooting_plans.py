@@ -42,7 +42,7 @@ VisitStep = namedtuple("VisitStep", "component lead_time repair_downtime close_o
 
 def visit_schedule(view, components, mode="standard"):
     """The repairs of one visit whose orders are created now one after another, by the visit rule of the environment
-    (servers/public_rules/visits.py): the technician arrives after the longest lead time, and the repairs follow back to back
+    (CausalDiagnosis/utils/public_rules/visits.py): the technician arrives after the longest lead time, and the repairs follow back to back
     in priority order, ties in the given order. Returns the steps with the cycle after creation at which each closes."""
     components = list(components)
     plan = schedule_of_visit([(0, view.lead_time(c, mode), view.repair_downtime(c), view.priority(c)) for c in components])
@@ -50,7 +50,7 @@ def visit_schedule(view, components, mode="standard"):
 
 
 def completion_rules(view):
-    """The public values of the rule of finishing a repair (servers/public_rules/repair_completion.py) on the row of the view:
+    """The public values of the rule of finishing a repair (CausalDiagnosis/utils/public_rules/repair_completion.py) on the row of the view:
     a row that reads a record serves the cycles before the clock, so its verifying read comes one cycle after the close, takes no
     time; a cycle runs after a close on the rig and, on such a row, where its tool table lists the clock. Where the table lists no
     wait, the verifying read is a forward read that plays the cycles to the close at the declared read duration, or none where that

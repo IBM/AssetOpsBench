@@ -6,7 +6,7 @@ readings, the verdict of the post repair check recomputed offline with its false
 confirmations, the production lost and the failures in the cycles the clock charged to thinking, and the ranking metrics at the
 hidden combination of the moment of each answer.
 
-Every measure reads files that the servers and the verifier write: the transcript of the episode (servers/transcript.py), the
+Every measure reads files that the servers and the verifier write: the transcript of the episode (CausalDiagnosis/mcp_servers/utils/transcript.py), the
 hidden log, released.json, predictions.json and the verdict. None reads trajectory.json or any other record of a runner, so a
 measure does not depend on what the measured agent's runner chose to record. The calls of an episode are the call lines of the
 transcript in the order the servers answered them. A call took a step of the environment exactly when its line says so, and

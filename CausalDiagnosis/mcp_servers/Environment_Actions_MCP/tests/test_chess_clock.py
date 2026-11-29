@@ -1,4 +1,4 @@
-"""The chess clock of the thinking time on the action server (servers/thinking_clock.py, CausalDiagnosis/docs/environment.md):
+"""The chess clock of the thinking time on the action server (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py, CausalDiagnosis/docs/environment.md):
 the charge of a counted call is the monotonic time since the cursor less the credited segments, the cursor moves by the credit
 of a service alone, the first start of each server and every failed model attempt are credited, a call before the handover
 and a call of a process whose ready line shows a problem are refused, and the identity of the charges holds on random plays.

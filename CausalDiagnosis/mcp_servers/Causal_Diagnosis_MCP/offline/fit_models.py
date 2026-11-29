@@ -11,7 +11,7 @@ the grid, the declared error level and the multiple of the guard that chose it. 
 part of the form was chosen and a hash of the chosen forms. The fits of an episode leave out the block of its start, so the
 server builds them at launch from these cycles and the form of the start, in one fit per hypothesis that also leaves out the
 hypothesis's own block or the second block. The same file serves every episode. The fit reads the fault rule of the starts
-once, through asset_model.development_blocks, to tell the test set from the development blocks. No tool reads it.
+once, through asset_view.development_blocks, to tell the test set from the development blocks. No tool reads it.
 
 usage: python -m CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models [--resamples N] [--seed S] [--out PATH]
        python -m CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models --asset-id ID --out PATH [options] fits another registered asset on the data

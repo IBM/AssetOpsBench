@@ -69,7 +69,7 @@ def newest_per_summary(ids):
 
 def assert_compact_shortens(compact, summary):
     """The compact reply against the summary reply of the same evidence and options: compact leaves out e10_rule and the
-    keys of adapter.COMPACT_LEFT_OUT, holds the one assumption text A_COMPACT and no edge cutting score, and gives each
+    keys of tools.COMPACT_LEFT_OUT, holds the one assumption text A_COMPACT and no edge cutting score, and gives each
     candidate newest_per_summary of its identifiers in summary. Every other field is that of summary."""
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import A_COMPACT, COMPACT_LEFT_OUT
 

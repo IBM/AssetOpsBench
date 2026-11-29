@@ -58,7 +58,7 @@ def merged_spans(spans):
 
 def thinking_split(episode):
     """The seconds an episode in the generation_time mode was charged for thinking, the sum of think_seconds of the state
-    file, which the chess clock charges on the monotonic clock (servers/thinking_clock.py), and of these: generation_seconds,
+    file, which the chess clock charges on the monotonic clock (CausalDiagnosis/environment/Causal_Diagnosis_Environment/clock/thinking_clock.py), and of these: generation_seconds,
     the wall seconds of its model calls (started_at and ended_at of llm_calls.json, overlapping calls counted once) inside
     the span from the handover to its last call, less the failed model attempts with their waits (failed_model_seconds of the
     state file), which a call's span holds and the clock credits, and never below zero; wall_minus_monotonic_seconds, the wall gap between the entries of two calls

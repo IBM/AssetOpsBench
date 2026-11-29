@@ -68,7 +68,7 @@ def profile_level(profile, component, level):
 
 def visit_closes(profile, members):
     """{component: close cycle} of the orders of one visit, members (component, created cycle, close of a repair begun or None) in
-    creation order, as the environment schedules the visit from what the profile publishes (servers/public_rules/visits.py): the
+    creation order, as the environment schedules the visit from what the profile publishes (CausalDiagnosis/utils/public_rules/visits.py): the
     repairs begun keep their close, and the technician starts the others at the latest creation cycle plus lead time among them,
     after the repairs begun, one after the other, the smaller priority number of the processes block first and ties in the order
     given. A profile without priorities repairs in the order given."""

@@ -57,7 +57,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.scripted_wiring_check impor
 DRIVERS = Path(__file__).resolve().parents[1]
 STATIC = DRIVERS / "explorer" / "static"
 BENCH, DEMO = "bench_1", "demo_1"
-# the rows each fixture plays: (name, extra arguments of run_episodes.py)
+# the rows each fixture plays: (name, extra arguments of run_episodes/)
 PLAYS = [("bench_priced", ["--config", "static", "--asset", BENCH]),
          ("bench_base", ["--config", "base", "--asset", BENCH]),
          ("bench_aob_base", ["--config", "base", "--asset", BENCH, "--servers", "aob"]),

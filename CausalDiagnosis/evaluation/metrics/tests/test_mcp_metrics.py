@@ -1,6 +1,6 @@
 """CausalDiagnosis/evaluation/metrics/mcp_metrics.py, the measures of the CausalDiagnosis MCP (CausalDiagnosis/docs/metrics.md): each measure
 on hand-made episode folders whose values are made up here and checked by hand, the transcript of each folder written by the
-writer of the servers (servers/transcript.py), the cells of a row of the table MCP, and episodes played through the real servers
+writer of the servers (CausalDiagnosis/mcp_servers/utils/transcript.py), the cells of a row of the table MCP, and episodes played through the real servers
 in process, on which the measures agree with the log. No test states a value computed from the rig data."""
 import asyncio
 import importlib.util

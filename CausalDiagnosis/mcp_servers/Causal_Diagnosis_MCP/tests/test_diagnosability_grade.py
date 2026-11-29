@@ -369,7 +369,7 @@ def test_a_forced_table_keeps_the_grades_that_another_process_writes_meanwhile(t
     key = gr.rules_key(rules, budget)
     header = {"budget": budget, "rollouts": 1, "samples": 1, "seed": 0, "rule": gr.RULE_TEXT}
     path = tmp_path / "grades.json"
-    # the file names the data file of the models that grade.main loads, as every grades file does
+    # the file names the data file of the models that diagnosability_grade.main loads, as every grades file does
     path.write_text(json.dumps({"format": gr.GRADES_FORMAT, "facts_sha256": load_models().raw["facts_sha256"],
                                 "tables": {key: {"rules_key": key, **header, "grades": {}}, "other": {"rules_key": "other", **header, "grades": {}}}}))
     read_first, written, caller, real_stored = threading.Event(), threading.Event(), threading.current_thread(), gr._stored

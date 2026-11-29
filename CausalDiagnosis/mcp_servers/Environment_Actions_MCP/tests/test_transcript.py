@@ -1,4 +1,4 @@
-"""The transcript of an episode (servers/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): the numbering of its lines under one lock,
+"""The transcript of an episode (CausalDiagnosis/mcp_servers/utils/transcript.py, CausalDiagnosis/mcp_servers/utils/transcript_hooks.py): the numbering of its lines under one lock,
 the reader that refuses a torn or edited file, the start of a new episode, which keeps no raw answer of the one before it, the
 wrapper at the two handlers of the MCP package, and the lines of the action server, each with the hash of the text its client
 received. No test states a value computed from the rig data."""

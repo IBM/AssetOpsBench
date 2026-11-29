@@ -66,7 +66,7 @@ class EffectDiagnostics:
     calibrated = True
 
     def __init__(self, models, block=True, resampled=True):
-        """models are the fits of one episode (adapter.Models.without); block False is the literal likelihood of the ranking
+        """models are the fits of one episode (fitted_models.Models.without); block False is the literal likelihood of the ranking
         model joint; resampled carries the refitted mean tables of E6 within the work bound of the filter."""
         self.models, self.block, self.resampled = models, block, resampled
 

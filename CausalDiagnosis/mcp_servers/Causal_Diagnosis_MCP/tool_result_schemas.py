@@ -335,7 +335,7 @@ class InterventionEffect(ToolResult):
     risk_after: float
     direction: str
     dead_band: Optional[float]
-    resampled_fits: int  # the fits the range of E6 is taken over; below conformal.fits_for_level(alpha) the direction is undetermined
+    resampled_fits: int  # the fits the range of E6 is taken over; below conformal_intervals.fits_for_level(alpha) the direction is undetermined
 
 
 class ChannelCheck(BaseModel):

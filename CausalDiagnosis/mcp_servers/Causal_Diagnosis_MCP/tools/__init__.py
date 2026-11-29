@@ -3,11 +3,11 @@ that episode (version 7, CausalDiagnosis/docs/causal-diagnosis-mcp.md), testable
 
 No belief is stored between calls: every call replays the released evidence from cycle 0 through the filter, so that a
 server process started per tool call, as the Plan-Execute runner does, answers exactly as a long lived one would. The
-asset enters through the view that asset_model.profile_view builds from the released rules. The only files the tools
+asset enters through the view that asset_view.profile_view builds from the released rules. The only files the tools
 write are predictions.json beside the released evidence, where estimate_intervention_effect and the troubleshooting plans
 of rank_root_causes store their predictions and verify_outcome reads them back, and the empty lock file beside it, which
 every store holds while it adds a record. The server that serves the tools appends
-every answer to the transcript of the episode (servers/transcript.py). Every threshold in a result traces to a
+every answer to the transcript of the episode (CausalDiagnosis/mcp_servers/utils/transcript.py). Every threshold in a result traces to a
 price, a duration, a downtime rate, the declared error level, the declared confirmation mass or the declared
 confirmation ratio, and the assumptions of the result say how. The wall time of
 every ranking goes to the server's log on stderr, where the job's log keeps it. Where the clock of an episode counts the

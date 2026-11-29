@@ -116,7 +116,7 @@ def read_batch(ahead, cost, decision, budget_left, cycles_left, reserve_price, r
     """E22: the ordered reads of one batch, with no count of its own: the budget, the horizon and the step cap end it beside
     the reserve, and cap, the batch_cap of the decision threshold card, bounds it only where a card sets one. calls_left, the
     calls the step cap leaves, has no default, so no caller can drop the step cap from the fit. reserve_price,
-    reserve_cycles and reserve_calls are the price, the cycles to a restored rig and the calls (branches.plan_completion: the
+    reserve_cycles and reserve_calls are the price, the cycles to a restored rig and the calls (troubleshooting_plans.plan_completion: the
     diagnosis, the orders, the waits, the verifying read and finish) of the repair plans the batch must leave affordable before
     the horizon and the step cap, the top branch's and, under the card's reserve_plans 2, the cheapest plan of another combination of the credible set.
     A further read is tested against batch_outcomes(alpha) of the draws of the head read, alpha the error level of the call, with
