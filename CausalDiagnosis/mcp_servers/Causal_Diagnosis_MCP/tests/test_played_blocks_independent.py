@@ -1462,7 +1462,7 @@ def session_records(tmp, released_versions, plant):
     hook = tmp / "hook.py"
     hook.write_text(HOOK.replace("@RECORDS@", repr(str(records))).replace("@PLANT@", repr(plant)), encoding="utf-8")
     (folder / "released.json").write_text(released_versions[0], encoding="utf-8")
-    launcher = write_launchers(folder, servers=(CAUSAL_SERVER,), left_out=DEV_START, models_path=fitted_models.models_path())[CAUSAL_SERVER]
+    launcher = write_launchers(folder, servers=(CAUSAL_SERVER,), left_out=DEV_START, models_path=fitted_models.models_file())[CAUSAL_SERVER]
     text = launcher.read_text(encoding="utf-8")
     launcher.write_text(text.replace(LAUNCH_LINE, f"exec(compile(open({str(hook)!r}).read(), {str(hook)!r}, 'exec'))\n{LAUNCH_LINE}"), encoding="utf-8")
 

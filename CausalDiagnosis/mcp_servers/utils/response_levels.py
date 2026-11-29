@@ -41,3 +41,15 @@ def first_step(folder, server, tool, text, key="answer_sha256"):
 def marked(answer, step):
     """A repeated answer: the same answer, opened by the key unchanged, so that its text stays one JSON object."""
     return {"unchanged": UNCHANGED.format(step), **answer}
+
+
+def repeat_marked(folder, server, tool, answer, key="answer_sha256", ensure_ascii=True):
+    """A shorter answer as a server returns it: the answer and its text, opened by the key unchanged where an earlier call of the
+    tool in the episode returned the same text (first_step), and that text without the key, whose hash the transcript keeps
+    under key."""
+    text = text_of(answer, ensure_ascii)
+    step = first_step(folder, server, tool, text, key)
+    if step is None:
+        return answer, text, text
+    answer = marked(answer, step)
+    return answer, text_of(answer, ensure_ascii), text

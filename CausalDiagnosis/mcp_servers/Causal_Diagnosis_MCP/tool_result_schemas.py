@@ -368,7 +368,7 @@ class OutcomeVerification(ToolResult):
     predicted_mass: Optional[float]
     # whether the belief now confirms the predicted combination, the mass it puts on it, its most probable combination with that
     # mass, and the likelihood ratio of the readings that verify the repair for the predicted combination against its strongest rival
-    # (None where a mass is zero); None where no repair was verified, and absent from an answer of an earlier version
+    # (None where a mass is zero); None where no repair was verified, and absent from an answer that holds none of these fields
     confirmed: Optional[bool] = None
     predicted_posterior: Optional[float] = None
     belief_top_combination: Optional[Dict[str, int]] = None

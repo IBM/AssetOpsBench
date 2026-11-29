@@ -36,9 +36,12 @@ def verify(log, released, oracle, cost_oracle, grade=None, scope="writes", predi
     diagnosis = asset.levels(diagnosis_event["diagnosis"]) if diagnosis_event else None
     truth_at_write = episode_log._combination_after(log[:diagnosis_index], hidden, asset) if diagnosis_event else None
 
+    # one walk of the log gives the closes of both timing rows, with the window ends of the oracle
+    window_end = episode_log._window_ends(oracle)
+    closes, at_worst = episode_log._worst_level_runs(log, window_end)
     count_gate = episode_checks._count_gate(log, oracle, scope)
     hard = episode_checks._hard_checks(diagnosis, truth_at_write, oracle, orders, asset)
-    timing = episode_checks._timing(log, orders, oracle)
+    timing = episode_checks._timing(log, orders, closes, window_end)
     causality = episode_checks._causality(log, orders)
     outcome = episode_checks._outcome(lasting, orders, asset, held)
     cited = episode_log._cited_identifiers(log)
@@ -65,7 +68,7 @@ def verify(log, released, oracle, cost_oracle, grade=None, scope="writes", predi
         "separable_e18": separable_e18,
         "checks": checks,
         "all_checks_ok": all(c["ok"] for c in checks.values()),
-        "worst_level_timing": episode_checks._worst_level_timing(log, orders, oracle),  # reported beside the checks, in no aggregate
+        "worst_level_timing": episode_checks._worst_level_timing(orders, closes, at_worst, window_end),  # reported beside the checks, in no aggregate
         "read_gate": count_gate["read_gate"],
         "diagnosis_per_component": hard["diagnosis_per_component"],
         "diagnosis_all_correct": all_correct,

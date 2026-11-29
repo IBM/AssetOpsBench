@@ -127,62 +127,51 @@ def build_server(released_path=None, ranking_model=DEFAULT_RANKING_MODEL, absten
     mcp = FastMCP("causal_diagnosis", instructions=worded["instructions"], log_level="WARNING")
     folder = None if released_path is None else Path(released_path).parent
 
-    def answered(tool, response_format, call, shorten):
+    def answered(tool, response_format, call):
         """The answer of a tool at the level response_format names: the result of CausalTools as it is at raw and for an error,
-        else its shorter level as JSON text without indentation beside the same structured content, opened by the key unchanged
-        where an earlier call of the episode returned the same text. The level is checked before the tool runs, since a ranking
-        and an estimate store predictions. A shorter answer leaves its raw level, the text FastMCP writes of the result, to the
-        transcript of the episode, which keeps it beside the line of the call (transcript.keep_raw)."""
+        else its shorter level (shorter). The level is checked before the tool runs, since a ranking and an estimate store
+        predictions."""
         level = response_levels.level_of(response_format)
         if level is None:
             return ErrorResult(error=response_levels.level_error())
         result = call()
         if level == "raw" or isinstance(result, ErrorResult):
             return result
+        return shorter(tool, result, level)
+
+    def shorter(tool, result, level):
+        """The shorter level of a result as JSON text without indentation beside the same structured content, opened by the key
+        unchanged where an earlier call of the episode returned the same text. It leaves the raw level, the text FastMCP writes
+        of the result, to the transcript of the episode, which keeps it beside the line of the call (transcript.keep_raw)."""
         transcript.keep_raw(pydantic_core.to_json(result, fallback=str, indent=2).decode())
-        answer = shorten(result.model_dump(mode="json"), level)
-        step = response_levels.first_step(folder, mcp.name, tool, response_levels.text_of(answer))
-        if step is not None:
-            answer = response_levels.marked(answer, step)
+        # released_view is the view of the last read of the released evidence, the read of the call that gave the result
+        shortened = answer_levels.at_level(tool, result.model_dump(mode="json"), tools.released_view(), level)
+        answer, text, _ = response_levels.repeat_marked(folder, mcp.name, tool, shortened)
         # FastMCP wraps the structured content of a tool whose answer is a union under the key result
-        return CallToolResult(content=[TextContent(type="text", text=response_levels.text_of(answer))], structuredContent={"result": answer})
+        return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent={"result": answer})
 
     @mcp.tool(title="Get Episode Evidence", annotations=READ_ONLY, description=worded["get_episode_evidence"])
     def get_episode_evidence(sensor_group: str, response_format: str = response_levels.DEFAULT_LEVEL) -> Union[
             EpisodeEvidence, EvidenceDetailed, EvidenceConcise, Headline, ErrorResult]:
-        return answered("get_episode_evidence", response_format, lambda: tools.get_episode_evidence(sensor_group),
-                        lambda full, level: answer_levels.evidence(full, tools.released_view(), level))
+        return answered("get_episode_evidence", response_format, lambda: tools.get_episode_evidence(sensor_group))
 
     @mcp.tool(title="Rank Root Causes", annotations=READ_ONLY, description=worded["rank_root_causes"])
     def rank_root_causes(top_k: int = DEFAULT_TOP_K, branch_detail: str = DEFAULT_BRANCH_DETAIL, response_format: str = response_levels.DEFAULT_LEVEL) -> Union[
             RootCauses, RankingDetailed, RankingConcise, RankingHeadline, ErrorResult]:
-        return answered("rank_root_causes", response_format, lambda: tools.rank_root_causes(top_k, branch_detail),
-                        lambda full, level: answer_levels.ranking(full, tools.released_view(), level))
+        return answered("rank_root_causes", response_format, lambda: tools.rank_root_causes(top_k, branch_detail))
 
     @mcp.tool(title="Estimate Intervention Effect", annotations=READ_ONLY, description=worded["estimate_intervention_effect"])
     def estimate_intervention_effect(action: str, response_format: str = response_levels.DEFAULT_LEVEL) -> Union[
             InterventionEffect, EffectDetailed, EffectConcise, Headline, ErrorResult]:
-        return answered("estimate_intervention_effect", response_format, lambda: tools.estimate_intervention_effect(action),
-                        lambda full, level: answer_levels.effect(full, tools.released_view(), level))
+        return answered("estimate_intervention_effect", response_format, lambda: tools.estimate_intervention_effect(action))
 
     @mcp.tool(title="Verify Outcome", annotations=READ_ONLY, description=worded["verify_outcome"])
     def verify_outcome(prediction_id: str, response_format: str = response_levels.DEFAULT_LEVEL) -> Union[
             OutcomeVerification, VerificationDetailed, VerificationConcise, Headline, ErrorResult]:
-        return answered("verify_outcome", response_format, lambda: tools.verify_outcome(prediction_id), answer_levels.verification)
-
-    # FastMCP hands a CallToolResult that a tool returns to the protocol as it is, so a caller in process, such as a test harness
-    # of an agent, gets of a shorter level the pair (content, structured content) that every answer of a tool with an output
-    # schema gives; the protocol handler keeps the method FastMCP bound when it was built
-    serve_call = mcp.call_tool
-
-    async def call_tool(name, arguments):
-        result = await serve_call(name, arguments)
-        return (result.content, result.structuredContent) if isinstance(result, CallToolResult) else result
-
-    mcp.call_tool = call_tool
+        return answered("verify_outcome", response_format, lambda: tools.verify_outcome(prediction_id))
 
     # the transcript of the episode keeps every answer of this server, text included, which no other file of a server holds
-    return transcribed(mcp, None if released_path is None else Path(released_path).parent, mcp.name, keep_text=True)
+    return transcribed(mcp, folder, mcp.name, keep_text=True)
 
 
 def main(released_path=None, ranking_model=DEFAULT_RANKING_MODEL, abstention_rule="decision", abstention_cut=DEFAULT_ABSTENTION_CUT,

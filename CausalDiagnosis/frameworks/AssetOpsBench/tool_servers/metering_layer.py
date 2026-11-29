@@ -366,10 +366,9 @@ class Meter:
             return Reply(json.dumps({"error": response_levels.level_error()}, indent=2, ensure_ascii=False), True)
         if level == "raw":
             return Reply(json.dumps(view, indent=2, ensure_ascii=False))
-        answer = profile_levels.profile(view, level)
-        body = response_levels.text_of(answer, ensure_ascii=False)
-        step = response_levels.first_step(getattr(session, "folder", None), TASK_SERVER, PROFILE_TOOL, body, key="body_sha256")
-        return Reply(body if step is None else response_levels.text_of(response_levels.marked(answer, step), ensure_ascii=False), body=body)
+        _, text, body = response_levels.repeat_marked(getattr(session, "folder", None), TASK_SERVER, PROFILE_TOOL, profile_levels.profile(view, level),
+                                                      key="body_sha256", ensure_ascii=False)
+        return Reply(text, body=body)
 
     # ----- parts -----
     async def _step(self, session, action, sync=True):

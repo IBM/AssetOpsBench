@@ -3,6 +3,7 @@ here the tiny asset of the asset layer: each command takes --asset-id, reads the
 writes only the files it is given, and a command of another asset refuses the files of the default asset. No value of a
 fit, a grade or the report is checked."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -42,6 +43,45 @@ def test_another_asset_refuses_the_files_of_the_default_asset(tiny, capsys, comm
     with pytest.raises(SystemExit):
         command(["--asset-id", tiny.asset_id, *given])
     assert f"needs its own {kept}," in capsys.readouterr().err
+
+
+# the file options of each command line that keep a default file, with that file as the module holds it at the call
+FILE_OPTIONS = {fit.main: {"--out": lambda: fit.MODELS_PATH},
+                grade.main: {"--models": lambda: fit.MODELS_PATH, "--out": lambda: grade.GRADES_PATH},
+                calibration.main: {"--models": lambda: fit.MODELS_PATH, "--out": lambda: calibration.RESULTS_DIR}}
+NAMED_DEFAULTS = [(command, option) for command, options in FILE_OPTIONS.items() for option in options]
+
+
+def through_its_parent(path):
+    """The same file named through the parent of its folder, a path that equals the default file once resolved."""
+    path = Path(path)
+    return path.parent / ".." / path.parent.name / path.name
+
+
+# the first step of each command line after the refusal of its file options, which a refused command never reaches
+WORK = {fit.main: (fit, "write_models"), grade.main: (grade, "default_rules"), calibration.main: (calibration, "run")}
+
+
+class PastTheRefusal(Exception):
+    """A command of another asset that went on past the refusal of its file options, toward the default file."""
+
+
+@pytest.mark.parametrize("named", [None, Path, through_its_parent], ids=("omitted", "as_it_is", "through_its_parent"))
+@pytest.mark.parametrize("command, option", NAMED_DEFAULTS, ids=[f"{command.__module__.rsplit('.', 1)[1]}{option}" for command, option in NAMED_DEFAULTS])
+def test_another_asset_refuses_a_default_file_it_names_as_one_it_omits(tiny, tmp_path, capsys, monkeypatch, command, option, named):
+    """A command of another asset that names the default file of an option, as it is or through another path, is refused as the
+    command that omits the option is (named None), while every other file option names a file of the test. A command that is
+    not refused stops at its first step with PastTheRefusal, so it never reads or writes the default file."""
+    module, step = WORK[command]
+
+    def past(*args, **kwargs):
+        raise PastTheRefusal(f"{module.__name__} went on to {step} with {option} {'omitted' if named is None else 'named'}")
+    monkeypatch.setattr(module, step, past)
+    others = [part for other in FILE_OPTIONS[command] if other != option for part in (other, str(tmp_path / other.strip("-")))]
+    given = [] if named is None else [option, str(named(FILE_OPTIONS[command][option]()))]
+    with pytest.raises(SystemExit):
+        command(["--asset-id", tiny.asset_id, *others, *given])
+    assert f"needs its own {option}," in capsys.readouterr().err
 
 
 def test_ensure_models_fits_the_asset_it_is_asked_for(tmp_path, tiny, tiny_cycles):

@@ -99,6 +99,7 @@ class CausalTools:
         # on every row, so that each keeps the default above
         self.e10_margin, self.batch_cap, self.reserve_plans = e10_margin, batch_cap, reserve_plans
         self._belief_key, self._belief_backend, self._pad_seconds = None, None, None
+        self._last_read = None  # the released evidence as the last call read it, whose view the shorter levels name groups by
 
     # ----- the episode and the belief -----
     def _released(self, note=True):
@@ -117,13 +118,14 @@ class CausalTools:
         # released.json names its asset beside the rules (write_released), so the view is the profile of that asset, the
         # default asset when the file names none
         rules = dict(raw["rules"], asset_id=raw["asset_id"]) if "asset_id" in raw else raw["rules"]
-        return episode_reading.Released(raw, profile_view(rules), parse_released(raw), raw["status"], raw["events"])
+        self._last_read = episode_reading.Released(raw, profile_view(rules), parse_released(raw), raw["status"], raw["events"])
+        return self._last_read
 
     def released_view(self):
-        """The view of the asset of the released evidence, from which a shorter level of an answer names the sensor groups. It
-        notes no hash, since the line of the call names the evidence the tool read, and the rules it reads hold for the whole
-        episode."""
-        return self._released(note=False).view
+        """The view of the asset of the released evidence, from which a shorter level of an answer names the sensor groups: that
+        of the evidence the last call read, so that the shorter level of an answer reads released.json no second time, and a read
+        that notes no hash before any call has read it, since the line of the call names the evidence the tool read."""
+        return (self._released(note=False) if self._last_read is None else self._last_read).view
 
     def _belief_model(self, released):
         """The model the filter reads: the fits without the start's block and without the blocks that the released readings come

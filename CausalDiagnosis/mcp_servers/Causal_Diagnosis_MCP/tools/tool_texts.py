@@ -84,7 +84,7 @@ A_COMPACT = ("branch_detail compact leaves out attribution, level_probability, s
 A_SIX_DIGITS = "values are the released ones, at six significant digits"
 A_BANDS = "the normal range of a channel mean is the public normal range of the asset profile, served by the action server, not a fitted threshold"
 
-# The key of each assumption text in the shorter levels of an answer (response_format.py). A fixed text has its own key, and
+# The key of each assumption text in the shorter levels of an answer (tools/answer_levels.py). A fixed text has its own key, and
 # its sentence stands in the raw level and in CausalDiagnosis/docs/causal-diagnosis-mcp.md. A text that holds numbers of the call
 # is keyed by the words every form of it starts with, and the raw level gives it with those numbers. Any other text, a note on an
 # open work order, on a work order before a diagnosis or on the end of the episode, stays as it is, since it tells what the

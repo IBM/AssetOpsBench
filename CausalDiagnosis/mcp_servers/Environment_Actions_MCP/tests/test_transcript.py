@@ -19,7 +19,7 @@ from mcp.server.fastmcp import FastMCP  # noqa: E402
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig  # noqa: E402
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import HEALTHY, default_facts_path  # noqa: E402
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract  # noqa: E402  after the skip guard of this module
-from CausalDiagnosis.mcp_servers.utils import transcript  # noqa: E402
+from CausalDiagnosis.mcp_servers.utils import response_levels, transcript  # noqa: E402
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as episode  # noqa: E402
 from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_server  # noqa: E402
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked  # noqa: E402
@@ -239,3 +239,32 @@ def test_an_atomic_write_leaves_no_temporary_file_when_it_fails_and_gives_the_mo
     umask = os.umask(0)
     os.umask(umask)
     assert path.stat().st_mode & 0o777 == 0o666 & ~umask
+
+
+@pytest.mark.parametrize("key, ensure_ascii", [("answer_sha256", True), ("body_sha256", False)])
+def test_a_repeated_shorter_answer_is_marked_by_the_first_call_whose_text_the_transcript_holds_under_its_key(tmp_path, key, ensure_ascii):
+    """response_levels.repeat_marked, which the diagnostics server and the metering layer share: an answer opens with unchanged and
+    the step of the first call of the same server and tool whose text, written as the caller writes it, the transcript holds
+    under the caller's key; a call of another tool, a hash under the other key or a text written the other way marks nothing,
+    and the text without the key is the text of the answer."""
+    answer = {"field": "naïve", "value": 1}  # a value outside ASCII, which the two ways of writing a text tell apart
+    text = response_levels.text_of(answer, ensure_ascii)
+    other_way = response_levels.text_of(answer, not ensure_ascii)
+    assert text != other_way
+    transcript.begin(tmp_path)
+    assert response_levels.repeat_marked(tmp_path, "s", "t", answer, key, ensure_ascii) == (answer, text, text)
+
+    def call(tool, written, under):
+        transcript.answered(tmp_path, "s", tool, {}, written if under == "answer_sha256" else "another text", False,
+                            **({"body_sha256": transcript.text_sha256(written)} if under == "body_sha256" else {}))
+
+    call("other", text, key)  # step 1: another tool
+    call("t", text, "body_sha256" if key == "answer_sha256" else "answer_sha256")  # step 2: the other key
+    call("t", other_way, key)  # step 3: the text written the other way
+    assert response_levels.repeat_marked(tmp_path, "s", "t", answer, key, ensure_ascii) == (answer, text, text)
+    call("t", text, key)  # step 4
+    call("t", text, key)  # step 5, a later repeat, which names step 4 no less
+    marked, marked_text, body = response_levels.repeat_marked(tmp_path, "s", "t", answer, key, ensure_ascii)
+    assert marked == {"unchanged": response_levels.UNCHANGED.format(4), **answer} and next(iter(marked)) == "unchanged"
+    assert marked_text == response_levels.text_of(marked, ensure_ascii) and body == text
+    assert response_levels.repeat_marked(None, "s", "t", answer, key, ensure_ascii) == (answer, text, text)  # no episode folder

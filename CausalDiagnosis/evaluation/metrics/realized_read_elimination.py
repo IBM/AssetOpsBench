@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 
 from CausalDiagnosis.utils import json_files  # noqa: E402,F401  puts src/ on the import path, as for every driver of this folder
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import cost_unit  # noqa: E402
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import models_path  # noqa: E402  after an earlier import that stays below the statements, to keep the import order
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import models_file  # noqa: E402  after an earlier import that stays below the statements, to keep the import order
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models  # noqa: E402
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics  # noqa: E402  after an earlier import that stays below the statements, to keep the import order
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view  # noqa: E402
@@ -81,7 +81,7 @@ class Yardstick:
 def yardstick(path=None, left_out=None):
     """The yardstick of the models file at path, built once per file and start; without a path the models file of the default
     asset as fit_models holds it at the call, which the tests point at a copy."""
-    return _yardstick(Path(models_path() if path is None else path), None if left_out is None else tuple(left_out))
+    return _yardstick(models_file(path), None if left_out is None else tuple(left_out))
 
 
 @lru_cache(maxsize=None)

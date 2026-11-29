@@ -17,7 +17,7 @@ def oracle(env):
     close is processed before the failure check of that cycle, while an order that is open but not closed by then does
     not. window_end is the deadline of the failure card on the first run of the component at its worst level. A later
     run, which opens when the component comes back to its worst level, has a window end of its own, and the timing check
-    of the verifier reads the window end of the run that is open at each close (verifier._run_windows)."""
+    of the verifier reads the window end of the run that is open at each close (verifier.episode_log._worst_level_runs)."""
     config, clock = env.config, env.clock
     end = env.time if env.done else config.horizon
     levels = dict(zip(config.components, env.initial))

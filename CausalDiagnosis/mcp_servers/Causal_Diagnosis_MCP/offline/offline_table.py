@@ -44,6 +44,7 @@ from pathlib import Path
 import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import replaced_atomically
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics
@@ -72,7 +73,7 @@ def groups_in_turn(view):
 
 def released(index, cycle, fields):
     """The summaries of a recorded cycle as the environment releases them, at six significant digits."""
-    return {f: float(f"{cycle[index[f]]:.6g}") for f in fields}
+    return {f: released_value(cycle[index[f]]) for f in fields}
 
 
 def first_candidate(post):

@@ -27,12 +27,12 @@ def released_from_env(env):
     }
 
 
-def _run_windows(log, oracle):
-    """{order id: (close cycle, window)} for every close of a work order in the log (_worst_level_runs)."""
-    return _worst_level_runs(log, oracle)[0]
+def _window_ends(oracle):
+    """{component: the oracle's window end of its first run at the worst level} of every work order of the oracle."""
+    return {o["component"]: o.get("window_end") for o in oracle["work_orders"]}
 
 
-def _worst_level_runs(log, oracle):
+def _worst_level_runs(log, window_end):
     """(closes, at_worst): closes is {order id: (close cycle, window)} for every close of a work order in the log, and at_worst
     the components that stand at their worst level at the start or reach it at an event of the log. The window is the one of the run at the
     worst level of the order's component that is open at the close, and the horizon when the component is not at its worst
@@ -49,7 +49,6 @@ def _worst_level_runs(log, oracle):
     patience = (config.get("failure") or {}).get("patience", 0)
     degradation = get_profile(config.get("asset_id") or DEFAULT_ASSET, engine=False).degradation
     worst = {c: levels[-1] for c, levels in degradation.items()}
-    first = {o["component"]: o.get("window_end") for o in oracle["work_orders"]}
     started, failed, window = set(), set(), {}
 
     def open_run(component, t):
@@ -57,7 +56,7 @@ def _worst_level_runs(log, oracle):
             end = horizon
         else:
             end = t + patience - 1 if horizon is None else min(t + patience - 1, horizon)
-        window[component] = end if component in started else first.get(component, end)
+        window[component] = end if component in started else window_end.get(component, end)
         started.add(component)
 
     current = asset.levels(log[0]["hidden"])

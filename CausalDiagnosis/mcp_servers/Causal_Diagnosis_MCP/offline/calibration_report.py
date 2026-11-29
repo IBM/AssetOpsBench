@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import replaced_atomically
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics
@@ -34,7 +35,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_vi
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals import DEFAULT_ALPHA, predict_summaries
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.discriminant_urn_ranking import urn_probabilities
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import Reading
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import REFIT, facts_sha256, refuse_default_files
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import REFIT, facts_sha256, models_file, refuse_default_files
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_at_one_cycle import RANKING_MODELS, Posterior
 
 RESULTS_DIR = RESULTS
@@ -81,7 +82,7 @@ def score_healthy_block(episode, models, view, alpha, tallies):
         tally = tallies.setdefault(group, {"inconsistent": 0, "scored": 0, "shares": []})
         fields = view.group_fields(group)
         for cycle in models.blocks[healthy]:
-            checks, _combined, _p, consistent = model.outcome_check(prediction, {f: float(f"{cycle[index[f]]:.6g}") for f in fields})
+            checks, _combined, _p, consistent = model.outcome_check(prediction, {f: released_value(cycle[index[f]]) for f in fields})
             tally["inconsistent"] += int(not consistent)
             tally["scored"] += 1
             tally["shares"].append(float(np.mean([low <= observed <= high for _f, _m, observed, low, high, _s in checks])))
@@ -115,7 +116,7 @@ def evaluate(models, view, blocks, readings=READINGS, rollouts=ROLLOUTS, seed=SE
         for _ in range(rollouts):
             served = block[segments[int(rng.integers(len(segments)))]]
             drawn = served[rng.permutation(len(served))[:readings]]
-            reads = [Reading(n + 1, n + 1, group, {f: float(f"{cycle[space.field_index[f]]:.6g}") for f in fields}) for n, cycle in enumerate(drawn)]
+            reads = [Reading(n + 1, n + 1, group, {f: released_value(cycle[space.field_index[f]]) for f in fields}) for n, cycle in enumerate(drawn)]
             for n in range(1, len(drawn) + 1):
                 inside = np.abs(drawn[n - 1] - mu) <= quantiles * episode.sigma
                 coverage[n].append(float(inside.mean()))
@@ -214,7 +215,7 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--out", type=Path, default=RESULTS_DIR)
     args = parser.parse_args(argv)
-    refuse_default_files(parser, args, models=None, out=RESULTS_DIR)
+    refuse_default_files(parser, args, models=models_file(), out=RESULTS_DIR)
     path = run(args.out, args.readings, args.rollouts, args.seed, asset_id=args.asset_id, models_path=args.models, starts=args.starts)
     print(f"wrote {path} ({args.starts} starts, {args.readings} readings, {args.rollouts} rollouts per combination, seed {args.seed}); nothing "
           f"from it enters code, tests or docs")

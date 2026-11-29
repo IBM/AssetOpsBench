@@ -31,11 +31,17 @@ def segment_positions(index):
     return [(index + k) % BLOCK_CAP for k in range(SEGMENT)]
 
 
+def released_value(value):
+    """A value as a reading releases it, at six significant digits: the one rounding of the release, which every reader that
+    matches or replays a recorded cycle against the released values applies too."""
+    return float(f"{value:.6g}")
+
+
 def served_values(cycle, channels, profile):
     """What a reading returns for one recorded cycle: the served statistics of the profile for every channel, under the
     public field names of the profile and at six significant digits."""
     summaries = records.group_features(cycle, channels, profile, tuple(f"_{s}" for s in profile.statistics["served"]))
-    return {records.public_name(k, profile): float(f"{v:.6g}") for k, v in sorted(summaries.items())}
+    return {records.public_name(k, profile): released_value(v) for k, v in sorted(summaries.items())}
 
 
 def world_table(store, objects, compute):

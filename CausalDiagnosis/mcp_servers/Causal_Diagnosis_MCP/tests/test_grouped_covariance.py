@@ -1,6 +1,6 @@
 """The grouping of the covariances (offline/covariance_grouping.py, episode_fit.group_tables): every hypothesis's grouped
 covariances leave its own block out, or the second block, and reproduce the centred sample covariances of fresh fits; the pooled
-form and the weight one give the fits of the version before the grouping, and E3 reads the grouped within covariance of the
+form and the weight one give the pooled fits, those of no grouping, and E3 reads the grouped within covariance of the
 healthy combination; the start's block moves no grouped part while another block moves them; the rule takes the pooled form on
 a tie and within one standard error and the best candidate beyond it; the score of a record is the filter's belief. No test states a
 value computed from the rig data."""

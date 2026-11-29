@@ -10,8 +10,10 @@ from CausalDiagnosis.utils.paths import PACKAGE
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -659,6 +661,40 @@ def test_finish_keeps_a_data_entry_without_a_path(tmp_path):
     path.write_text(json.dumps(record), encoding="utf-8")
     closed = ledger.finish(run_dir)
     assert closed["status"] == "finished" and closed["events"] == []
+
+
+# starts the ledger of a run in a process of its own, as a driver does: argv[1] the run folder, argv[2] the run.json fields
+LEDGER_START = ("import json, sys; from pathlib import Path; from CausalDiagnosis.experiments.run_verification import run_ledger as ledger; "
+                "ledger.start(Path(sys.argv[1]), json.loads(sys.argv[2]), ['--config', 'static'])")
+
+
+def test_a_run_started_with_table_copies_records_the_path_and_the_hash_of_each_copy_it_read(tmp_path, table_copies):
+    """A process that starts a run with the variable that dataset_packages.TABLE_COPIES names, as every process that a test session
+    starts has it, reads each generated table at its copy, and the ledger records the table it read: the public ledger its SHA-256
+    and its path by the public path rule, the private record of the start the path itself. The defaults are those that the session
+    maps to its own copies; each copy here holds bytes of its own, so a record of the default file in place of its copy differs in
+    its hash as in its path. The control: data_files made to record the default path in place of the path the run read fails here."""
+    from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports
+
+    copies = {}
+    for n, default in enumerate(sorted(json.loads(os.environ[ports.TABLE_COPIES]))):
+        copy = tmp_path / "copies" / str(n) / Path(default).name
+        copy.parent.mkdir(parents=True)
+        copy.write_text(json.dumps({"copy_of": Path(default).name, "n": n}), encoding="utf-8")
+        copies[default] = str(copy)
+    facts = tmp_path / "facts.jsonl"
+    facts.write_text("{}\n", encoding="utf-8")
+    run_dir = tmp_path / "runs" / "static_scripted_20261103-120000"
+    run_dir.mkdir(parents=True)
+    started = subprocess.run([sys.executable, "-c", LEDGER_START, str(run_dir), json.dumps(_meta(facts))], cwd=ledger.run_data.ROOT,
+                             env={**os.environ, ports.TABLE_COPIES: json.dumps(copies)}, capture_output=True, text=True, timeout=300)
+    assert started.returncode == 0, started.stdout + started.stderr
+    public = ledger.load(run_dir)["data"]
+    private = public_record.read_private(run_dir)["starts"][-1]["data"]
+    tables = {name: path for name, path in private.items() if name not in ledger.ledger_file.RECORDED_DATA}
+    assert tables and set(tables.values()) <= set(copies.values()) and len(set(tables.values())) == len(tables), private
+    for name, path in tables.items():
+        assert public[name] == {"path": public_record.public_path(path), "sha256": _sha(path)}, name
 
 
 def test_the_tables_check_of_the_record_check_runs_as_a_module_and_names_its_last_error_line(monkeypatch):

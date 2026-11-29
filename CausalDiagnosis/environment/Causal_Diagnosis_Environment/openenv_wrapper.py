@@ -5,8 +5,8 @@ Simulation mode, this module: every agent facing tool is an action that goes thr
 step, takes its time on the clock, lands in the log and ends the episode when the environment says so, and the terminal
 observation carries the verifier's reward. Production mode: the same actions are the MCP tools of the action
 server CausalDiagnosis.mcp_servers.Environment_Actions_MCP (RFC 003 of OpenEnv, every action is a tool), served over MCP to a client that brings
-its own agent, where no reward, step count or done flag exists. The tool names are the action types of the
-environment in both modes. The action server advertises flat typed parameters for the Plan-Execute argument
+its own agent, where no reward exists and every answer carries the steps left and whether the episode is
+over. The tool names are the action types of the environment in both modes. The action server advertises flat typed parameters for the Plan-Execute argument
 filler, so there submit_diagnosis takes the four levels and declare_insufficient_evidence the separating test as
 flat parameters, while the OpenEnv action carries the environment's own argument dict
 (CausalDiagnosis/docs/environment-actions-mcp.md).

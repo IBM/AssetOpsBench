@@ -48,7 +48,7 @@ def scored_combination_text(verdict):
 def confirmation_text(verdict):
     """Whether the belief after the verifying reading confirms the predicted combination, with the mass it puts there and, when it
     does not, its most probable combination with that mass and, where the verifying readings favor its strongest rival, that
-    ratio; nothing for a verdict that carries no confirmation, as one of a monitor prediction or of an earlier version does."""
+    ratio; nothing for a verdict that carries no confirmation, as one of a monitor prediction or one that holds no such field does."""
     confirmed = verdict.get("confirmed")
     if confirmed is None:
         return ""

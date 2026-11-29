@@ -144,9 +144,15 @@ def models_problems(path, asset_id=None, facts_path=None):
     return [] if stored.get("code") == code_digest() else [f"{Path(path).name} was fitted by other code"]
 
 
+def models_file(path=None):
+    """The models file at path, MODELS_PATH as this module holds it at the call when path is None, which the tests point at a
+    copy."""
+    return Path(MODELS_PATH if path is None else path)
+
+
 def write_models(path=None, asset_id=None, **options):
     out = {**fit(default_facts_path(asset_id), asset_id=asset_id, **options), "code": code_digest()}
-    write_json_atomically(MODELS_PATH if path is None else path, out)
+    write_json_atomically(models_file(path), out)
     return out
 
 
@@ -157,7 +163,7 @@ that no stale
     file is served and none is replaced unseen. facts_path is the data file to fit on and to compare
     with, the data file of that asset when None, so the file of another asset is fitted for that asset when it is named.
     Without a path the file is MODELS_PATH as the module holds it at the call, which the tests point at a copy."""
-    path = MODELS_PATH if path is None else path
+    path = models_file(path)
     facts_path = default_facts_path(asset_id) if facts_path is None else facts_path
     stored = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if stored.get("format") == MODELS_FORMAT:
@@ -200,8 +206,11 @@ def unfit_reasons(asset_id=None, recorded=()):
 
 def refuse_default_files(parser, args, **defaults):
     """Refuse a command line of another asset than the default whose options keep a default file, since models.json and
-    grades.json beside this file and the results folder of the rig serve the default asset alone."""
-    kept = [f"--{option}" for option, default in defaults.items() if getattr(args, option) == default]
+    grades.json beside this file and the results folder of the rig serve the default asset alone. An option keeps the default
+    file when it is omitted or names that file by any path."""
+    given = {option: getattr(args, option) for option in defaults}
+    kept = [f"--{option}" for option, default in defaults.items()
+            if given[option] is None or Path(given[option]).resolve() == Path(default).resolve()]
     if not is_default_asset(args.asset_id) and kept:
         parser.error(f"--asset-id {args.asset_id} needs its own {' and '.join(kept)}, since the default files serve the default asset")
 

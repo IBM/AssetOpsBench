@@ -801,9 +801,9 @@ class HydraulicRigEnv:
             return self._refuse(action, "mode must be standard or emergency", think)
         if mode == "emergency" and not self.config.emergency_on():
             return self._refuse(action, "the emergency mode is off in this episode", think)
-        if self.clock.order_open_on(component):
-            close = next(o.close_t for o in self.clock.open_orders() if o.component == component)
-            return self._refuse(action, f"a work order on the {component} is open; it closes at cycle {close}", think)
+        open_order = next((o for o in self.clock.open_orders() if o.component == component), None)
+        if open_order is not None:
+            return self._refuse(action, f"a work order on the {component} is open; it closes at cycle {open_order.close_t}", think)
         visit = self._joinable if joins(self._joinable is not None, mode) else None
         visit_charge = 0 if visit is not None else self.config.prices["visit"]
         price = self.config.order_price(component, mode) + visit_charge

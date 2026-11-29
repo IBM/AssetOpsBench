@@ -25,6 +25,7 @@ from unittest import mock
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import CallToolResult
 
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS, RIG_SERVER, contract_tools
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import COLUMNS, HIDDEN, HIDDEN_FILES
@@ -391,7 +392,8 @@ class InProcessServers:
         rig = Path(path).name.startswith("hydraulic_rig")
         server = self.rig if rig else self.diagnostics()
         result = await server.call_tool(tool, args)
-        content = result[0] if isinstance(result, tuple) else result
+        # a shorter level of the diagnostics server comes as the CallToolResult its tool returned, another answer as FastMCP's pair
+        content = result.content if isinstance(result, CallToolResult) else result[0] if isinstance(result, tuple) else result
         text = "\n".join(getattr(c, "text", str(c)) for c in content)
         if tool == "rank_root_causes":
             ranking = self.forced_read_first(json.loads(text))

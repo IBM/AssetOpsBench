@@ -44,6 +44,7 @@ import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked, refuse_writing, write_json_atomically
 from CausalDiagnosis.datasets.dataset_loader.dataset_packages import table_path
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_view, default_facts_path, profile_view, recorded_blocks, require_same_data, served_pairs
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import cost_unit, has_clock
@@ -52,7 +53,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.troubleshooting_pla
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import costs, decide
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.effect_model import combo_key
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import record_read
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import REFIT, code_digest, facts_sha256, refuse_default_files
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import REFIT, code_digest, facts_sha256, models_file, refuse_default_files
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_at_one_cycle import Posterior
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import left_of
 
@@ -96,7 +97,7 @@ def served_of(space, recording, summaries):
     """(fields, values) of one recording for the summaries shown of it that the effect space knows, in its field order and
     at the six significant digits that the environment serves."""
     fields = tuple(f for f in space.fields if f in summaries)
-    return fields, np.array([float(f"{recording[space.field_index[f]]:.6g}") for f in fields])
+    return fields, np.array([released_value(recording[space.field_index[f]]) for f in fields])
 
 
 def record_reads(view, prehistory, budget):
@@ -347,7 +348,7 @@ def main(argv=None):
     parser.add_argument("--force", action="store_true", help="recompute the table even when grades.json holds one for these rules")
     parser.add_argument("--out", type=Path, default=GRADES_PATH)
     args = parser.parse_args(argv)
-    refuse_default_files(parser, args, models=None, out=GRADES_PATH)
+    refuse_default_files(parser, args, models=models_file(), out=GRADES_PATH)
     rules = default_rules(args.asset_id)
     budget = budget_of(rules) if args.budget is None else args.budget
     models = load_models(args.models)

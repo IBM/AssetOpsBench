@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pydantic_core
 import pytest
+from mcp.types import CallToolResult
 
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import build_blocks, default_facts_path, load_cycles
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP import tool_result_schemas as schemas
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.main import build_server
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import CausalTools, answer_levels, tool_texts
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests import answer_level_rules as rules
@@ -33,8 +35,7 @@ AFTER_REPAIR = [("rank_root_causes", {}), ("get_episode_evidence", {"sensor_grou
                 ("verify_outcome", {"prediction_id": "pred/9"})]
 CALLS = FIRST + SECOND + AFTER_REPAIR
 SHORTER = {"get_episode_evidence": answer_levels.evidence, "rank_root_causes": answer_levels.ranking,
-           "estimate_intervention_effect": answer_levels.effect,
-           "verify_outcome": lambda full, view, level: answer_levels.verification(full, level)}
+           "estimate_intervention_effect": answer_levels.effect, "verify_outcome": answer_levels.verification}
 
 
 def direct(tools, tool, args):
@@ -194,6 +195,50 @@ def test_the_detailed_evidence_lacks_only_the_anomaly_score_of_a_raw_item(twins,
             rules.assert_keeps_every_value(answer_levels.evidence(full, view, "detailed"), full, view)
 
 
+def test_a_detailed_ranking_keeps_the_first_top_channels_of_each_component_of_the_attribution(twins):
+    """The rules hold the attribution of a detailed ranking to the first TOP_CHANNELS channels of each component, on a raw ranking
+    that holds a component with more channels than that. The control: a level that keeps one channel more and a level that keeps
+    one channel fewer fail the rules."""
+    top = answer_levels.TOP_CHANNELS
+    rankings = [(result.model_dump(mode="json"), view) for (tool, _args), (result, view) in zip(CALLS, twins["own"]) if tool == "rank_root_causes"]
+    full, view = next(((full, view) for full, view in rankings if any(len(a["channels"]) > top for a in full.get("attribution") or [])),
+                      (None, None))
+    assert full is not None, "no ranking of the twins holds a component with more than TOP_CHANNELS channels, so no level is told apart"
+    detailed = answer_levels.ranking(full, view, "detailed")
+    rules.assert_keeps_every_value(detailed, full, view)
+    for kept in (top + 1, top - 1):
+        planted = dict(detailed, attribution=[dict(a, channels=a["channels"][:kept]) for a in full["attribution"]])
+        with pytest.raises(AssertionError):
+            rules.assert_keeps_every_value(planted, full, view)
+
+
+# every concise schema with its raw model, the fields the concise level of answer_levels leaves out of the raw answer and the
+# fields it adds: ranking drops RANKING_DETAIL_ONLY and, from a candidate and a branch, CANDIDATE_REPEATS and BRANCH_REPEATS;
+# evidence writes its table (readings, fields, not_listed) in place of items; effect drops predicted and verification channels
+# (their replaced keys); _shortened adds evidence_rule, and readings where a level names them; marked adds unchanged
+CONCISE_SCHEMAS = [
+    (schemas.RankingConcise, schemas.RootCauses, set(answer_levels.RANKING_DETAIL_ONLY), {"unchanged", "readings", "evidence_rule"}),
+    (schemas.ConciseCandidate, schemas.Candidate, set(answer_levels.CANDIDATE_REPEATS), set()),
+    (schemas.ConciseBranch, schemas.Branch, set(answer_levels.BRANCH_REPEATS), set()),
+    (schemas.EvidenceConcise, schemas.EpisodeEvidence, {"items"}, {"unchanged", "readings", "evidence_rule", "fields", "not_listed"}),
+    (schemas.EffectConcise, schemas.InterventionEffect, {"predicted"}, {"unchanged", "readings", "evidence_rule"}),
+    (schemas.VerificationConcise, schemas.OutcomeVerification, {"channels"}, {"unchanged", "evidence_rule"}),
+]
+
+
+@pytest.mark.parametrize("concise, raw, left_out, added", CONCISE_SCHEMAS, ids=[concise.__name__ for concise, *_ in CONCISE_SCHEMAS])
+def test_a_concise_schema_holds_the_fields_of_its_raw_model_but_those_it_leaves_out_and_adds(concise, raw, left_out, added):
+    """A concise schema lists the fields of its raw model by hand, so a field added to the raw model and not to the concise schema,
+    or to both by hand, fails here unless the concise level leaves it out."""
+    assert set(concise.model_fields) == (set(raw.model_fields) - left_out) | added
+
+
+def test_the_table_of_concise_schemas_holds_every_concise_schema():
+    """A concise schema added to tool_result_schemas and left out of CONCISE_SCHEMAS fails here, so the test above reaches it."""
+    concise = {cls for name, cls in vars(schemas).items() if isinstance(cls, type) and "Concise" in name and cls.__module__ == schemas.__name__}
+    assert concise == {concise for concise, *_ in CONCISE_SCHEMAS}
+
+
 def test_the_headline_is_one_line_with_the_first_candidate_and_the_advice(twins):
     """The headline of a ranking names the first candidate with its mass and the advice and carries the flag, the separating test
     and the cycle of the belief, which evaluation/metrics/mcp_metrics.py reads of the last ranking before a decision; that of the
@@ -276,9 +321,9 @@ def test_a_level_of_another_name_is_an_error_answer_before_the_tool_runs(tmp_pat
 def test_every_shorter_level_of_every_tool_is_one_json_object_for_a_client_and_in_process(tmp_path):
     """headline, concise and detailed of each of the four tools reach a client as one JSON object, and so does the answer that a
     caller in process reads off FastMCP's call_tool, as the test harness of the CausalDiagnosis agent reads it: the text of the
-    content of the pair (content, structured content). A repeated call keeps one JSON object, opened by the key unchanged that
-    names the step of the first call that returned the rest, whether the repeat comes through the protocol or in process. The
-    control: handing the CallToolResult of a shorter level to a caller in process as it is gives a text that is no JSON."""
+    content of the CallToolResult that the tool returned, which FastMCP hands on as it is, beside its structured content. A
+    repeated call keeps one JSON object, opened by the key unchanged that names the step of the first call that returned the
+    rest, whether the repeat comes through the protocol or in process."""
     cycles = load_cycles(default_facts_path())
     episode = FixtureEpisode(tmp_path, cycles, build_blocks(cycles), START, seed=0)
     episode.read("tier1")
@@ -288,10 +333,10 @@ def test_every_shorter_level_of_every_tool_is_one_json_object_for_a_client_and_i
 
     def in_process(tool, args):
         result = asyncio.run(build_server(episode.released_path, left_out=START).call_tool(tool, args))
-        content = result[0] if isinstance(result, tuple) else result  # as the test harness of the agent reads an answer
-        text = "\n".join(getattr(block, "text", str(block)) for block in content)
+        assert isinstance(result, CallToolResult), (tool, type(result))  # a shorter level, as the tool returned it
+        text = "\n".join(getattr(block, "text", str(block)) for block in result.content)
         assert text.startswith('{"') and isinstance(json.loads(text), dict), (tool, text[:40])
-        return text, result[1]["result"]  # the pair that every tool with an output schema gives a caller in process
+        return text, result.structuredContent["result"]  # FastMCP wraps the structured content of a union under the key result
 
     def parsed(text, structured, where):
         assert text.startswith('{"') and json.loads(text) == structured and isinstance(structured, dict), (where, text[:40])

@@ -77,17 +77,15 @@ def _hard_checks(diagnosis, truth_at_write, oracle, orders, asset):
             "work_orders_oracle": oracle_set, "work_orders_ok": orders_ok}
 
 
-def _timing(log, orders, oracle):
+def _timing(log, orders, closes, window_end):
     """Every work order on a component that degrades during the episode, by a scheduled drop or by a hazard drop, closes
     no later than the window end of the run at the worst level that is open at its close. A run is a stretch of cycles at
     the worst level, and its window end is the cycle at which the failure card would fail the component on it, the one
     deadline of the card and of this check, since the card counts the cycles of each run from zero. A close is processed
     before the failure check of its cycle, so a repair that closes at the window end and restores the component still
-    prevents the failure, while an order that is open but not closed by then does not. _run_windows gives the window end
-    of every close, and the row of an order that never closed shows the oracle's window end."""
+    prevents the failure, while an order that is open but not closed by then does not. closes, of episode_log._worst_level_runs,
+    gives the window end of every close, and the row of an order that never closed shows the oracle's window end."""
     degrading = {e["component"] for e in log if e["event"] in ("scheduled_drop", "hazard_drop")}
-    closes = episode_log._run_windows(log, oracle)
-    window_end = {o["component"]: o.get("window_end") for o in oracle["work_orders"]}
     rows = [_timing_row(order, closes, window_end) for order in orders if order["component"] in degrading]
     return {"ok": all(r["ok"] for r in rows), "orders": rows}
 
@@ -100,15 +98,13 @@ def _timing_row(order, closes, window_end):
             "ok": close_t is not None and (end_t is None or close_t <= end_t)}
 
 
-def _worst_level_timing(log, orders, oracle):
+def _worst_level_timing(orders, closes, at_worst, window_end):
     """The row of _timing for every work order on a component that stands at its worst level, the last level of its degradation
     order in the asset file, at the start of the episode or at an event of the log, whether or not a drop degrades it during the
     episode, so that an order on a component at its worst level from the start meets the window end that the oracle gives it: the
     cycle at which the failure card would fail the component, its patience after the run opens. An order needs the lead time and
     the repair downtime that the asset declares before it closes. The rows are reported beside the checks and enter neither
     pass, nor all_checks_ok, nor a score, since the timing check and the plans of the reference policies read _timing alone."""
-    closes, at_worst = episode_log._worst_level_runs(log, oracle)
-    window_end = {o["component"]: o.get("window_end") for o in oracle["work_orders"]}
     rows = [_timing_row(order, closes, window_end) for order in orders if order["component"] in at_worst]
     return {"ok": all(r["ok"] for r in rows), "orders": rows}
 

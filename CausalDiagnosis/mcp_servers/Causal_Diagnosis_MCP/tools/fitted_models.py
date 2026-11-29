@@ -1,12 +1,12 @@
 import json
 from functools import lru_cache
-from pathlib import Path
 import numpy as np
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import data_variable
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals import Calibration
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.discriminant_urn_ranking import fit_discriminant_urn
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.effect_model import EffectSpace, PoolData, RecordedBlocks, combo_key, fit_episode, parse_combo
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import MODELS_FORMAT, models_path
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import MODELS_FORMAT, models_file
 
 
 class Models:
@@ -42,7 +42,7 @@ class Models:
                 table = {}
                 for combo, block in self.blocks.items():
                     for row in block[:, columns]:
-                        table.setdefault(tuple(float(f"{v:.6g}") for v in row), set()).add(combo)
+                        table.setdefault(tuple(released_value(v) for v in row), set()).add(combo)
                 self._lookups[fields] = table
             for combo in sorted(self._lookups[fields].get(tuple(float(values[f]) for f in fields), ())):
                 if combo not in found:
@@ -105,13 +105,13 @@ class EpisodeModels:
 def load_models(path=None):
     """The models file at path, parsed once per process; without a path the models file of the default asset as fit_models
     holds it at the call, which the tests point at a copy."""
-    return _parsed_models(Path(models_path() if path is None else path))
+    return _parsed_models(models_file(path))
 
 
 @lru_cache(maxsize=1)
 def _parsed_models(path):
-    if not Path(path).exists():
-        raise FileNotFoundError(f"{Path(path).name} is generated from the recordings of an asset and is not part of the repository: run "
+    if not path.exists():
+        raise FileNotFoundError(f"{path.name} is generated from the recordings of an asset and is not part of the repository: run "
                                 f"`python -m CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models`, which fits it on the data file of the asset, its release file or the file that "
                                 f"{data_variable()} names when it is set")
-    return Models(json.loads(Path(path).read_text(encoding="utf-8")))
+    return Models(json.loads(path.read_text(encoding="utf-8")))

@@ -276,3 +276,19 @@ async def test_an_order_at_another_site_keeps_a_refusal_of_another_cause(base):
     meter, engine, store, sessions = base
     reply = await meter.call("wo", "generate_work_order", {"description": "replace", "asset_num": "hyd_1_cooler", "site_id": "SiteX"})
     assert json.loads(reply.text) == {"error": engine_stub.ORDER_BEFORE_WRITE_REASON}
+
+
+@pytest.mark.parametrize("row", ["base", "priced"])
+async def test_an_order_at_another_site_is_refused_with_the_site_on_the_engine_of_the_rows(world, row):
+    """The site refusal on the engine of the rows (harness.memory_engine_episode) in place of the stub: the engine refuses an order
+    at another site as an unknown component in its own words, which the layer reads as the site, so a change of those words fails
+    here, where the stub keeps a copy of them."""
+    meter, engine, store, sessions = harness.memory_engine_episode(world, row)
+    asset = f"{ASSET['asset_id']}_{COMPONENTS[0]}"
+    with bound(store, harness.NAMES):
+        sessions.step({"type": "submit_diagnosis", "diagnosis": dict(zip(COMPONENTS, engine.initial)), "evidence_ids": []})
+        steps = len(sessions.actions)
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": asset, "site_id": "SiteX"})
+    assert harness.answer(reply, row) == {"error": meter.config.site_refusal("SiteX")}
+    assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
+    assert store.all_docs(harness.NAMES.workorder) == []

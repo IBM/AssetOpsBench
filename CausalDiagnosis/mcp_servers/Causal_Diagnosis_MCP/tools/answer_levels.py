@@ -126,10 +126,6 @@ def _cell(item):
     return repr(item["value"])
 
 
-def _outside(cell):
-    return cell is not None and cell.endswith((" low", " high"))
-
-
 def _long_table(items):
     """(the readings in release order, one entry per field by name with its unit, rate and normal range once and its values
     across the readings, None where a reading holds no such field)."""
@@ -157,12 +153,14 @@ def _by_first_group(columns, fields):
 
 def evidence(full, view, level):
     columns, fields = _long_table(full["items"])
-    outside = [entry for entry in fields if any(_outside(cell) for cell in entry["values"])]
+    off_range = [item for item in full["items"] if item["in_normal_range"] is False]
+    outside_fields = {item["field"] for item in off_range}
+    outside = [entry for entry in fields if entry["field"] in outside_fields]
     if level == "headline":
         groups = ", ".join(f"{g} {k}" for g, k in _by_first_group(columns, outside).items())
         return {"headline": f"{len(columns)} readings, {len(outside)} fields outside their normal range" + (f" ({groups})" if groups else "")
                             + f", {len(full['work_orders_closed'])} work orders closed"}
-    cited = {f"obs/{column['n']}/{entry['field']}" for entry in outside for column, cell in zip(columns, entry["values"]) if _outside(cell)}
+    cited = {f"obs/{item['n']}/{item['field']}" for item in off_range}
     kept = kept_ids(full["evidence_ids"], preferred=cited)
     if level == "detailed":
         return _shortened(full, kept, tool_texts.EVIDENCE_TABLE_RULE, replaced={"items": {"readings": columns, "fields": fields}})
@@ -182,13 +180,13 @@ def effect(full, view, level):
 
 def at_level(tool, full, view, level):
     """The answer of a tool of the CausalDiagnosis MCP at a shorter level, from the model of its raw answer and the view of the
-    asset, as main.answered writes it before the key unchanged: for a reader that shows a recorded raw answer at every level."""
-    if tool == "verify_outcome":
-        return verification(full, level)
-    return {"get_episode_evidence": evidence, "rank_root_causes": ranking, "estimate_intervention_effect": effect}[tool](full, view, level)
+    asset, as main.shorter writes it before the key unchanged: for a reader that shows a recorded raw answer at every level."""
+    return {"get_episode_evidence": evidence, "rank_root_causes": ranking, "estimate_intervention_effect": effect,
+            "verify_outcome": verification}[tool](full, view, level)
 
 
-def verification(full, level):
+def verification(full, view, level):
+    """view is not read, since a verification names no field of the asset; it gives the four tools one signature."""
     if level == "headline":
         return {"headline": full["message"]}
     if level == "concise":
