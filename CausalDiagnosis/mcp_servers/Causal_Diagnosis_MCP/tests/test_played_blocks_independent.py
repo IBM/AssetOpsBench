@@ -1631,7 +1631,20 @@ def rank_report(timing, variant, boundary):
 
 def inconclusive_unless_caught(planted_p, plant):
     """Skips the timing test, with the reason, when the plant timed in the same blocks shows no trend at ALPHA: the load of the
-    machine then leaves the run no power to see a leak, so it carries no verdict, which a failure would report as a leak."""
+    machine then leaves the run no power to see a leak, so it carries no verdict, which a failure would report as a leak.
+
+    Why a timing test can skip under load, and why no change of the test makes it decide there: its power rests on the trend
+    that the plant adds over the blocks left out against the spread of the times within a block, and the load of the machine
+    sets that spread, since other work on the cores, their caches and their memory slows the same call by more or less from
+    call to call, on the wall clock and in process time alike. The work of a call outside the padded window runs on the calling
+    thread alone, so its process time is already the time of that thread, and neither another clock nor fewer numpy threads
+    narrow the spread. The planted lazy E6 draw changes that work by little with each block left out: its cost follows a pool
+    that loses one block of many, and the redraws of the resampler, which follow the pools of the blocks left out in their
+    order, make it not even monotone, so that its trend is small beside the spread, under load always and on a quiet machine in
+    some runs. The blocks a run needs grow with the square of the spread, so drawing enough of them under load would make one
+    run take many times longer and still leave its power to the load of the moment. The plants at the wall clock move the time
+    of a build or a call by far more than the spread under load and keep their power there. A verdict of the work outside the
+    padded window thus needs a quiet machine, and there it may take more than one run."""
     if planted_p > ALPHA:
         pytest.skip(f"inconclusive: {plant} was not caught (rank p {planted_p:.4g} above ALPHA {ALPHA}), so this run carries no verdict")
 
@@ -1883,3 +1896,33 @@ def test_no_state_of_the_belief_fits_is_built_after_their_build_during_a_verific
     assert all(found[key][0] and found[key][1] for key in planted), ("the planted lazy E6 draw was not caught at every size, so the "
                                                                     "clean verdict is inconclusive", {key: found[key][0] for key in planted})
     assert all(found[key] == (0, []) for key in found if key[1] == "server"), {key: found[key] for key in found if key[1] == "server"}
+
+
+def test_no_state_of_the_belief_fits_is_built_after_their_build_during_an_estimate(world, models, tmp_path):
+    """The estimate of the timing test of the work outside the padded window, on the same episode, by a fresh CausalTools at every
+    number of blocks left out in TIMING_SIZES: the planted variant, whose replay draws the E6 tables after the padded build, trips
+    both checks at every size, without which a clean verdict carries no information and the test fails; then the server draws no
+    E6 table of the belief's fits outside CausalTools._timed_build, and no object of those fits changes or appears between the end
+    of its build and the end of the call. Unlike the timing test, it reads no clock, so it decides at any load."""
+    cycles, blocks = world
+    episode = FixtureEpisode(tmp_path / "episode", cycles, blocks, DEV_START, seed=0)
+    for group in ("tier1", "tier3", "tier1"):
+        episode.read(group)
+    released = episode.released_path.read_text(encoding="utf-8")
+    fits = start_only(models, DEV_START)
+    others = never_played(blocks)
+    skip = set(graph([models, fits], set())[0])
+    found = {}
+    for variant in ("lazy_e6", "server"):
+        for k in TIMING_SIZES:
+            folder = tmp_path / f"{variant}_{k}"
+            folder.mkdir()
+            (folder / "released.json").write_text(released, encoding="utf-8")
+            found[(variant, k)] = built_after_the_build(fits, folder / "released.json", [DEV_START, *others[:k - 1]], variant,
+                                                        lambda tools: tools.estimate_intervention_effect("monitor"), skip)
+            print(f"estimate, {variant}, {k} blocks left out: {found[(variant, k)][0]} E6 tables drawn after a build, "
+                  f"{len(found[(variant, k)][1])} objects changed or new")
+    planted = [key for key in found if key[0] == "lazy_e6"]
+    assert all(found[key][0] and found[key][1] for key in planted), (("the planted lazy E6 draw was not caught at every size, so the "
+                                                                     "clean verdict is inconclusive"), {key: found[key][0] for key in planted})
+    assert all(found[key] == (0, []) for key in found if key[0] == "server"), {key: found[key] for key in found if key[0] == "server"}
