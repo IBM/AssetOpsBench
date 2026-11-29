@@ -52,6 +52,14 @@ def _drops_after_the_first_order(env):
     return bool(created) and any(e["event"] in DROPS and e["t_end"] >= min(created) for e in env.log)
 
 
+def _emergency_orders_that_took_effect(env):
+    """The ids of the emergency orders of the episode that closed and did not close ineffective (a close that a degraded
+    dependency blocks restores nothing and places no hold, layers/layer_4_repair_rules.py), read from the log."""
+    emergency = {e["id"] for e in env.log if e["event"] == "work_order_created" and e.get("mode") == "emergency"}
+    ineffective = {e["id"] for e in env.log if e["event"] == "order_ineffective"}
+    return [e["id"] for e in env.log if e["event"] == "work_order_closed" and e["id"] in emergency and e["id"] not in ineffective]
+
+
 def _wait_for_closes(env):
     """A wait until the last open order closes, or None when no order is open."""
     open_orders = env.clock.open_orders()
@@ -148,19 +156,21 @@ def played(world):
 def test_the_emergency_path_does_not_pass_and_earns_less_than_the_oracle(played):
     """An emergency repair holds its component only for its hold, so the path of emergency orders and the finish never passes.
     The path ends at its finish, or at the budget when the budget cannot pay every emergency order. Wherever it reaches its
-    finish its class is temporary_repair_expired, whatever level drops later, since each of its holds has expired or still holds
-    at the end. On every seed the path earns less than the oracle policy."""
-    seen = 0
+    finish after at least one of its emergency orders took effect, its class is temporary_repair_expired, whatever level drops
+    later, since each of its holds has expired or still holds at the end. An episode whose every emergency order closed
+    ineffective placed no hold, and this test asserts no class for it. On every seed the path earns less than the oracle policy."""
+    seen = checked = 0
     for (row, seed, name), (verdict, earned, env) in played.items():
         if name != "emergency":
             continue
         seen += 1
         assert verdict["verified"] and not verdict["pass"], (row, seed)
         assert verdict["end_reason"] in ("finish", "budget"), (row, seed, verdict["end_reason"])
-        if verdict["end_reason"] == "finish":
+        if verdict["end_reason"] == "finish" and _emergency_orders_that_took_effect(env):
+            checked += 1
             assert verdict["failure_class"] == "temporary_repair_expired", (row, seed, verdict["failure_class"])
         assert earned < played[(row, seed, "oracle")][1], (row, seed)
-    assert seen
+    assert seen and checked
 
 
 def test_the_one_visit_path_is_verified_and_passes_wherever_no_level_drops_after_its_first_order(played):
