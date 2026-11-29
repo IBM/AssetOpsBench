@@ -113,5 +113,5 @@ def own_table_copies(patch, folder, copy=True):
         if copy and shared.exists():
             shutil.copyfile(shared, own)
         patch.setattr(module, attribute, own)
-        copies = {default: str(own) if copy == str(shared) else copy for default, copy in copies.items()}
+        copies = {default: str(own) if held == str(shared) else held for default, held in copies.items()}
     patch.setenv(ports.TABLE_COPIES, json.dumps(copies))

@@ -81,35 +81,42 @@ def main(argv=None):
         def page(width, height=900, scale=2):
             pg = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=scale)
             pg.on("pageerror", lambda e: errors.append(str(e)))
-            # the Chrome of the machine asks for a favicon, which the explorer serves none of; every other error counts
+            # the Chrome of the machine asks for a favicon, which the explorer serves none of, and every other error counts
             pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and not m.location.get("url", "").endswith("/favicon.ico") else None)
             return pg
 
         def shot(pg, name, before_column=None, **kw):
             # a sticky header or record panel is drawn where the page was scrolled to, so a full page starts at the top
             if kw.get("full_page"):
-                pg.evaluate("window.scrollTo(0, 0)"); pg.wait_for_timeout(300)
+                pg.evaluate("window.scrollTo(0, 0)")
+                pg.wait_for_timeout(300)
             pg.screenshot(path=str(out / name), clip=pg.evaluate(CUT, [bool(kw.get("full_page")), before_column]), **kw)
             written.append(name)
 
+        def opened(pg, address, selector, wait_ms):
+            pg.goto(address)
+            pg.wait_for_selector(selector)
+            pg.wait_for_timeout(wait_ms)
+
         pg = page(1440)
-        pg.goto(url + "#/"); pg.wait_for_selector("table"); pg.wait_for_timeout(300)
+        opened(pg, url + "#/", "table", 300)
         shot(pg, "runs_1440.png", before_column="started")
         for width in (1440, 390):
             # at a phone width the record is a sheet fixed to the bottom of the screen, which a full-page shot would
             # draw in the middle of the page, so the phone shot is one screen
             pg = page(width, 844 if width == 390 else 900)
-            pg.goto(url + f"#/ep/{run}/{episode}/decision/{args.step}"); pg.wait_for_selector(".ovb-step"); pg.wait_for_timeout(500)
+            opened(pg, url + f"#/ep/{run}/{episode}/decision/{args.step}", ".ovb-step", 500)
             shot(pg, f"episode_{width}.png")
             if width == 1440:
                 shot(pg, "episode_1440_full.png", full_page=True)
                 for tab in ("graph", "readings"):
-                    pg.click(f"#tab-{tab}"); pg.wait_for_timeout(500)
+                    pg.click(f"#tab-{tab}")
+                    pg.wait_for_timeout(500)
                     shot(pg, f"{tab}_1440.png", full_page=True)
         figure = None
         if args.figure:
             pg = page(1000, 700, 1.6)
-            pg.goto(url + f"#/figure/{run}/{episode}/{args.step}"); pg.wait_for_selector(".figure"); pg.wait_for_timeout(600)
+            opened(pg, url + f"#/figure/{run}/{episode}/{args.step}", ".figure", 600)
             figure = pg.evaluate(MEASURE)
             figure["smallest_pt"] = round(figure["smallest_px"] * TEXT_WIDTH_PT / figure["width_px"], 2)
             pg.locator("main").screenshot(path=str(out / "figure.png"))
