@@ -27,14 +27,18 @@ _STARTS = {}  # (kind, index) -> the fields of its start line, in the bound epis
 
 @contextmanager
 def bound(folder):
-    """Bind the folder of the episode the driver plays, for the time of the episode."""
+    """Bind the folder of the episode the driver plays, for the time of the episode. Bindings nest: a binding inside another has
+    start lines of its own, and its end gives back the folder and the start lines of the one around it."""
     global _FOLDER
     before, _FOLDER = _FOLDER, folder
+    saved = dict(_STARTS)
+    _STARTS.clear()
     try:
         yield
     finally:
         _FOLDER = before
         _STARTS.clear()
+        _STARTS.update(saved)
 
 
 def _append(kind, index, part, fields):

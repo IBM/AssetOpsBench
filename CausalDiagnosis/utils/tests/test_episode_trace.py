@@ -1,7 +1,9 @@
 """The trace of an episode (CausalDiagnosis.utils.episode_trace): a record takes a start line and an end line that holds what it
 gained or changed, also inside a nested value, the merge of the two is the record that the end file holds, and nothing is written
-outside an episode."""
+outside an episode; a binding inside another has start lines of its own and gives back those of the one around it."""
+import copy
 import json
+import random
 
 import pytest
 
@@ -56,3 +58,191 @@ def test_outside_an_episode_nothing_is_written_and_a_line_that_a_kill_cut_short_
         trace.write('{"record": "plan", "index": 0, "part": "end", "fields": {"steps": [{"status": "do')
     assert episode_trace.records(tmp_path) == {"plan": [{"index": 1, "plan": {"steps": [{"kind": "read"}]}, "steps": []}],
                                                "model_call": [{"kind": "tokenize", "prompt": "count me", "error": "HTTPStatusError: 500"}]}
+
+
+KINDS = (episode_trace.MODEL_CALL, episode_trace.PLAN)
+SEEDS = range(60)
+
+
+class InnerRaised(Exception):
+    """The exception of an inner block that raises."""
+
+
+def _value(rng, depth=0):
+    """A field value: a number, a string or None, and below two levels also a list or a dict of such values."""
+    choice = rng.randrange(5 if depth < 2 else 3)
+    if choice == 0:
+        return rng.randrange(100)
+    if choice == 1:
+        return "".join(rng.choice("abc") for _ in range(rng.randrange(1, 4)))
+    if choice == 2:
+        return None
+    if choice == 3:
+        return [_value(rng, depth + 1) for _ in range(rng.randrange(3))]
+    return {f"n{i}": _value(rng, depth + 1) for i in range(rng.randrange(3))}
+
+
+def _changes(rng, fields):
+    """What a record does between its start and its end, as data: a field left alone, set to another value, changed in place
+    inside (an item appended to a list, a key put into a dict), and fields added."""
+    changes = []
+    for key, value in fields.items():
+        action = rng.choice(("alone", "set", "inside"))
+        if action == "set":
+            changes.append(("set", key, _value(rng)))
+        elif action == "inside" and isinstance(value, list):
+            changes.append(("append", key, _value(rng, 2)))
+        elif action == "inside" and isinstance(value, dict):
+            changes.append(("put", key, f"n{rng.randrange(4)}", _value(rng, 2)))
+    for added in range(rng.randrange(3)):
+        changes.append(("set", f"added{added}", _value(rng)))
+    return changes
+
+
+def _change(record, change):
+    if change[0] == "set":
+        record[change[1]] = copy.deepcopy(change[2])
+    elif change[0] == "append":
+        record[change[1]].append(copy.deepcopy(change[2]))
+    else:
+        record[change[1]][change[2]] = copy.deepcopy(change[3])
+
+
+def _records(rng, keys=None):
+    """Generated records of both kinds, (kind, index, start fields, changes), with the kinds and indexes keys or new ones, and the
+    order of their start lines and of their end lines."""
+    if keys is None:
+        keys = [(kind, index) for kind in KINDS for index in range(rng.randrange(1, 4))]
+    records = []
+    for kind, index in keys:
+        fields = {f"f{i}": _value(rng) for i in range(rng.randrange(1, 5))}
+        records.append((kind, index, fields, _changes(rng, fields)))
+    starts, ends = list(range(len(records))), list(range(len(records)))
+    rng.shuffle(starts)
+    rng.shuffle(ends)
+    return {"records": records, "starts": starts, "ends": ends, "inner": [], "raises": False}
+
+
+def _inner(rng, node, raises=False):
+    """Add to node an inner binding whose records take the kinds and indexes of the records of node."""
+    child = _records(rng, [(kind, index) for kind, index, _, _ in node["records"]])
+    child["raises"] = raises
+    node["inner"].append(child)
+    return child
+
+
+def _play(folder, node, around=(), nested=True):
+    """Play the records of node in a binding of folder: an end line for each record of the binding around it, with its kind, its
+    index and its start fields and no start line of its own, then the start lines of its records, its inner bindings when nested,
+    and their end lines. A node that raises raises after its start lines and the end lines of its first half, and the exception
+    reaches the caller."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with episode_trace.bound(folder):
+        for kind, index, fields, _ in around:
+            episode_trace.ended(kind, index, copy.deepcopy(fields))
+        live = {}
+        for at in node["starts"]:
+            kind, index, fields, _ = node["records"][at]
+            live[at] = copy.deepcopy(fields)
+            episode_trace.started(kind, index, live[at])
+        for place, child in enumerate(node["inner"] if nested else ()):
+            try:
+                _play(folder.parent / f"{folder.name}-{place}", child, node["records"])
+            except InnerRaised:
+                assert child["raises"]
+        for count, at in enumerate(node["ends"]):
+            if node["raises"] and count == len(node["ends"]) // 2:
+                raise InnerRaised(folder.name)
+            kind, index, _, changes = node["records"][at]
+            for change in changes:
+                _change(live[at], change)
+            episode_trace.ended(kind, index, live[at])
+
+
+def _folders(node, name="0", around=()):
+    """(name, node, the records of the binding around it) of node and of every binding inside it."""
+    yield name, node, around
+    for place, child in enumerate(node["inner"]):
+        yield from _folders(child, f"{name}-{place}", node["records"])
+
+
+def _trace(folder):
+    path = folder / episode_trace.NAME
+    return path.read_bytes() if path.exists() else b""
+
+
+def _assert_each_binding_writes_its_trace_alone(tmp_path, root, seed):
+    """The trace of every binding of the nested play equals byte for byte the trace of its records played alone, without the
+    bindings inside it, with the same end lines first."""
+    try:
+        _play(tmp_path / "nested" / "0", root)
+    except InnerRaised:
+        assert root["raises"]
+    for name, node, around in _folders(root):
+        alone = tmp_path / "alone" / name
+        try:
+            _play(alone, node, around, nested=False)
+        except InnerRaised:
+            assert node["raises"]
+        assert _trace(tmp_path / "nested" / name) == _trace(alone), f"seed {seed}, binding {name}"
+        assert _trace(alone), f"seed {seed}, binding {name}"
+
+
+def _seeded_cases(tmp_path, build):
+    for seed in SEEDS:
+        rng = random.Random(seed)
+        root = _records(rng)
+        build(rng, root)
+        case = tmp_path / f"seed{seed}"
+        case.mkdir()
+        _assert_each_binding_writes_its_trace_alone(case, root, seed)
+
+
+def test_a_binding_inside_another_writes_the_trace_of_its_records_alone_and_leaves_the_trace_around_it_unchanged(tmp_path):
+    """Generated records of both kinds, flat and nested, changed, added to and left alone between start and end: an inner binding
+    opened and closed between the start lines and the end lines of the outer records leaves the outer trace byte equal to the
+    trace without it, and its own trace is that of its records played alone, although they take the kinds and indexes of the
+    outer records and begin with an end line of each outer record that has no start line in the inner binding."""
+    _seeded_cases(tmp_path, lambda rng, root: _inner(rng, root))
+
+
+def test_an_inner_binding_that_raises_gives_the_exception_to_its_caller_and_leaves_the_trace_around_it_unchanged(tmp_path):
+    """The inner block raises with start lines of its own still waiting for their end lines: the exception reaches the caller,
+    the outer trace is the trace without the inner binding, and the inner trace is that of its records played alone."""
+    _seeded_cases(tmp_path, lambda rng, root: _inner(rng, root, raises=True))
+    with episode_trace.bound(tmp_path / "caller"):
+        with pytest.raises(InnerRaised):
+            with episode_trace.bound(tmp_path / "raising"):
+                raise InnerRaised("reaches the caller")
+
+
+def test_two_levels_of_nesting_and_two_inner_bindings_one_after_the_other(tmp_path):
+    """A binding inside a binding inside another, and two inner bindings one after the other in the same outer binding, the
+    second of them raising: every binding writes the trace of its records alone."""
+    def build(rng, root):
+        middle = _inner(rng, root)
+        _inner(rng, middle)
+        _inner(rng, root, raises=bool(rng.randrange(2)))
+        _inner(rng, root, raises=True)
+    _seeded_cases(tmp_path, build)
+
+
+def test_after_the_outermost_binding_nothing_is_bound_and_no_start_field_is_left(tmp_path):
+    """Start lines left without their end lines in an outer and in an inner binding, and an inner block that raises: once the
+    outermost binding has closed, no folder is bound and no start field stands, so a record outside an episode writes nothing."""
+    with episode_trace.bound(tmp_path / "outer"):
+        episode_trace.started(episode_trace.MODEL_CALL, 0, {"prompt": "outer"})
+        with pytest.raises(InnerRaised):
+            with episode_trace.bound(tmp_path / "inner"):
+                episode_trace.started(episode_trace.PLAN, 0, {"plan": "inner"})
+                raise InnerRaised("inner")
+        with episode_trace.bound(tmp_path / "second"):
+            episode_trace.started(episode_trace.MODEL_CALL, 0, {"prompt": "second"})
+    assert episode_trace._FOLDER is None and episode_trace._STARTS == {}
+    written = sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*"))
+    calls = []
+    with episode_trace.recorded(episode_trace.MODEL_CALL, calls, {"prompt": "outside"}):
+        calls[-1]["reply"] = "ok"
+    assert calls == [{"prompt": "outside", "reply": "ok"}]
+    assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == written
+    assert episode_trace._STARTS == {}
