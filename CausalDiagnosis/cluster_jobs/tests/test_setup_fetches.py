@@ -5,7 +5,9 @@ the queue, the image of a framework pulled in the setup and the data check befor
 the stand-ins of test_cluster_jobs.py, and every fetch of Python against a local server that breaks off, stalls or fails; no
 network, no Slurm and no image take part."""
 from CausalDiagnosis.utils.paths import CLUSTER_JOBS, PACKAGE, ROOT
+import ast
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -510,7 +512,7 @@ def test_the_opening_call_prints_the_cycles_at_the_thinking_rate_of_every_asset(
 # ----- no documented command writes a tracked file of the clone it runs from -----
 
 # a stand-in of the offline table that writes as the module does, through the shared atomic writer, which the test places in the
-# tree, so that the documented line meets a runs root that no earlier job made
+# tree with the modules it imports, so that the documented line meets a runs root that no earlier job made
 OFFLINE_STAND_IN = """import argparse
 from pathlib import Path
 from CausalDiagnosis.utils.atomic_writes_and_locks import replaced_atomically
@@ -526,6 +528,32 @@ SBATCH_RUNS_THE_JOB = """args=("$@"); i=0
 while [ "$i" -lt "${#args[@]}" ]; do case "${args[$i]}" in *.sbatch|*.sh) break ;; esac; i=$((i + 1)); done
 bash "${args[@]:$i}" >> "$FAKE_LOG/job.out" 2>&1
 echo "4242;cluster" """
+
+
+def _module_with_its_imports(tree, module):
+    """Writes the file of module into tree as it is, and with it every module of the repository that a written file imports, found
+    from the import statements of the file (absolute or relative, at any depth), so that the stand-in tree holds what the module
+    loads and the test names none of it. The package files above them stay the empty ones of _module_file."""
+    def file_of(name):
+        return ROOT / (name.replace(".", "/") + ".py")
+
+    left, written = [module], set()
+    while left:
+        name = left.pop()
+        if name in written:
+            continue
+        written.add(name)
+        text = file_of(name).read_text(encoding="utf-8")
+        _module_file(tree, name, text)
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                found = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = importlib.util.resolve_name("." * node.level + (node.module or ""), name.rpartition(".")[0])
+                found = [base, *(f"{base}.{alias.name}" for alias in node.names)]
+            else:
+                continue
+            left += [found_name for found_name in found if file_of(found_name).is_file()]
 
 
 def _documented_offline_lines():
@@ -550,8 +578,7 @@ def test_the_documented_offline_table_leaves_the_clone_equal_to_its_commit(tmp_p
     assert published == "CausalDiagnosis/results/offline_mcp.csv"
     tree, root, fake, env = _tree(tmp_path, ("cpu_job.sbatch",))
     _module_file(tree, offline_table.__name__, OFFLINE_STAND_IN.format(default=str(tree / published)))
-    writer = "CausalDiagnosis.utils.atomic_writes_and_locks"
-    _module_file(tree, writer, (ROOT / (writer.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+    _module_with_its_imports(tree, "CausalDiagnosis.utils.atomic_writes_and_locks")
     (tree / published).parent.mkdir(parents=True, exist_ok=True)
     (tree / published).write_text("prehistory,readings\n", encoding="utf-8")
     (tree / ".gitignore").write_text("*.calls\n", encoding="utf-8")  # the records of the stand-ins of the data check
