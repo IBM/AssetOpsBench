@@ -26,7 +26,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config imp
 from CausalDiagnosis.utils import frameworks
 
 
-STATISTICS = ("mean", "std")  # the summaries a reading serves per channel
+STATISTICS = ("mean", "std")  # the summaries the model code fits, which fit_models.unfit_reasons asks an asset to serve
 PUBLIC_RULE_KEYS = ("prices", "durations", "downtime_rate", "budget", "horizon", "max_steps", "clock_mode")
 PRIVATE_KEYS = ("fault_rule", "allowed", "start", "seed")  # never part of a view, whatever a caller hands in
 LIVE_WINDOW = SEGMENT  # the width of the live window that the environment serves, the window of the window means
@@ -125,11 +125,12 @@ class ProfileView:
         return self._profile().level_code(component, level)
 
     def band(self, summary_field):
-        """The public normal range of a channel mean from the released rules, keyed by the summary field or by the
-        channel field; None for a standard deviation, which has no public normal range, and without released rules."""
+        """The public normal range of the plain statistic of a channel, the served statistic that the asset file lists
+        first, from the released rules, keyed by the summary field or by the channel field; None for another statistic,
+        which has no public normal range, and without released rules."""
         bands = self.rules.get("normal_ranges") or {}
         band = bands.get(summary_field)
-        if band is None and statistic_of(summary_field) == "mean":
+        if band is None and statistic_of(summary_field) == self._profile().plain_statistic():
             band = bands.get(channel_field(summary_field))
         return band
 
@@ -166,7 +167,7 @@ def _asset_rules(profile):
     config = profile.default_config().to_json()
     rules = {key: config[key] for key in PUBLIC_RULE_KEYS}
     rules["sensor_groups"] = {g: [profile.field_name(s) for s in sensors] for g, sensors in config["sensor_groups"].items()}
-    rules["statistics"] = list(STATISTICS)
+    rules["statistics"] = list(profile.statistics["served"])
     return rules, processes_block(config)
 
 
@@ -188,7 +189,7 @@ def profile_view(rules=None):
     given = released.get("processes") or {}
     processes = {key: given[key] if key in given else default_processes[key] for key in PROCESS_FIELDS}
     source = {key: "released" if key in given else "defaults" for key in PROCESS_FIELDS}
-    statistics = tuple(public.get("statistics") or STATISTICS)
+    statistics = tuple(public.get("statistics") or defaults["statistics"])
     channels = sorted({f for fields in public["sensor_groups"].values() for f in fields})
     summary_fields = tuple(sorted(f"{channel}_{stat}" for channel in channels for stat in statistics))
     return ProfileView(asset_id=profile.asset_id, components=components, levels=levels, healthy=healthy,
@@ -257,10 +258,11 @@ def served_pairs():
 
 
 def _facts_names(cycle, profile):
-    """Public summary field -> the feature name of the facts file, Pressure_PS1_mean for PS1_Pressure_bar_100Hz_mean."""
+    """Public summary field -> the feature name of the facts file for every statistic the asset serves, Pressure_PS1_mean for
+    PS1_Pressure_bar_100Hz_mean."""
     names = {}
     for name in records.group_features(cycle, tuple(profile.channels), profile):
-        if name.endswith(tuple(f"_{s}" for s in STATISTICS)):
+        if name.endswith(tuple(f"_{s}" for s in profile.statistics["served"])):
             names[records.public_name(name, profile)] = name
     return names
 
