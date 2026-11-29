@@ -6,8 +6,11 @@ sequence, it contains no language model call, and it is scored by verifier/ from
 never from the answer text. Observations are text so that a language model policy reads what an agent of the
 action server reads: reset returns the briefing followed by the asset profile as JSON, and every step returns the
 answer envelope of the action as JSON. The reward is 0 until the terminal step and then the verifier's reward; the
-cost of each step is reported in info and never subtracted from the reward, so that the outcome term stays the
-signal. A verifier that could not run gives no reward: the tuple then carries 0.0 with
+prices that each step paid, the change in env.prices_paid across the step, are reported in info and never subtracted
+from the reward, so that the outcome term stays the signal. The downtime of the hidden condition, the failure penalties
+and the misdiagnosis price go to the hidden ledger of the environment and never into the cost of a step in info, since a
+policy that saw them, or a reward shaped from them, would train on hidden state; they reach a trainer through the verdict
+of the terminal step. A verifier that could not run gives no reward: the tuple then carries 0.0 with
 truncated set and info["reward"] is None, so that a trainer can drop the episode instead of scoring it zero.
 
 The wrapper plays the development starts of the asset by default (development_split.development_starts), so a trainer
@@ -114,7 +117,8 @@ class HydraulicRigGym(_EnvBase):
     environment and returns the answer envelope as JSON, the reward, the terminated and truncated flags and info.
     terminated marks an end by the state of the episode (finish, budget, failure), truncated an end by the horizon
     or the step cap, or an end whose verifier could not run (reward 0.0 in the tuple, None in info). info carries
-    the cost and the time of every step, the environment steps so far under steps, and, on the terminal step, the end reason, the verifier's verdict, its
+    the cost of every step, which is the prices that the step paid alone, the time, the environment steps so far under steps,
+    and, on the terminal step, the end reason, the verifier's verdict, whose cost holds the hidden charges as well, its
     reward and the oracle's cost; info is for the trainer and never part of what the policy reads.
 
     The attribute observation keeps the answer dict the environment returned last, so that an in-process policy
@@ -179,10 +183,12 @@ class HydraulicRigGym(_EnvBase):
 
     def step(self, action):
         """Apply one action and return (observation_text, reward, terminated, truncated, info)."""
-        self.observation, cost, done, _info = self.env.step(parse_action(action))
+        paid = self.env.prices_paid
+        # the environment's own step cost holds the hidden charges as well, so info takes the prices of the step alone
+        self.observation, _charged, done, _info = self.env.step(parse_action(action))
         self.steps += 1
         text = json.dumps(self.observation)
-        info = {"cost": cost, "time": self.env.time, "steps": self.steps}
+        info = {"cost": self.env.prices_paid - paid, "time": self.env.time, "steps": self.steps}
         if not done:
             return text, 0.0, False, False, info
         reason = end_reason(self.env.log)
