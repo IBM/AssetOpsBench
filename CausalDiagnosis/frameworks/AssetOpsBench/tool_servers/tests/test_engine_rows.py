@@ -14,6 +14,7 @@ import servers.iot.main as iot_server
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, default_facts_path
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import state_seeds
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract, episode_start_and_replay as rows
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound
@@ -36,9 +37,78 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import 
 
 CE = "CE_CoolingEfficiency_percent_1Hz"
 ASSET = {"site_name": "MAIN", "asset_id": "hyd_1"}
-HISTORY_SEED = 2  # a start whose fix history on the repair rules preset holds past orders on two components
-HORIZON_SEED = 4  # a start that runs to the horizon on every clock row, where the strict failure rule ends most starts of the deterioration row early
-RETURN_SEED = 3  # a start on the repair rules preset with one degraded component, whose emergency repair expires back to its start
+
+
+def _first_seed(world, rows, premise):
+    """The smallest seed whose episode holds the premise of a test on the presets of rows, among the seeds that enter every
+    start state of those presets once (state_seeds), so that a test reaches the start it needs by what it needs and not by a
+    seed number."""
+    cycles, blocks = world
+    seeds = sorted({s for row in rows for per_start in state_seeds(HydraulicRigEnv(cycles, blocks, harness.preset_config(row))).values()
+                    for s in per_start})
+    found = next((seed for seed in seeds if premise(seed)), None)
+    assert found is not None, f"no start state of the presets of {list(rows)} holds the premise of the test"
+    return found
+
+
+def _repair_in_emergency(env, config):
+    """Diagnose the start, order the emergency repair of its degraded component and read through the horizon."""
+    start = tuple(env.initial)
+    component = next(c for c, level in zip(COMPONENTS, start) if level != HEALTHY[c])
+    env.step({"type": "submit_diagnosis", "diagnosis": dict(zip(COMPONENTS, start)), "evidence_ids": []})
+    env.step({"type": "create_work_order", "component": component, "mode": "emergency", "prediction_id": "", "evidence_ids": []})
+    env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=config.horizon)
+
+
+@pytest.fixture(scope="module")
+def history_seed(world):
+    """A start whose fix history on the repair rules preset holds past orders on two components, the first of them its
+    component's one past order."""
+    cycles, blocks = world
+
+    def past_orders_on_two_components(seed):
+        env = RecordedRigEnv(cycles, blocks, harness.preset_config("repair_rules"))
+        env.reset(seed)
+        history = env.fix_history
+        return len({e["component"] for e in history}) >= 2 and [e for e in history if e["component"] == history[0]["component"]] == history[:1]
+    return _first_seed(world, ["repair_rules"], past_orders_on_two_components)
+
+
+@pytest.fixture(scope="module")
+def horizon_seed(world):
+    """A start that runs to the horizon on every clock row, where the strict failure rule ends most starts of the deterioration
+    row early: a read that thinks through the horizon plays every cycle of it."""
+    cycles, blocks = world
+
+    def runs_to_the_horizon(seed):
+        for row in ROWS:
+            config = harness.preset_config(row)
+            env = RecordedRigEnv(cycles, blocks, config)
+            env.reset(seed)
+            env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=config.horizon)
+            if env.time != (config.horizon if config.has_clock() else 0):
+                return False
+        return True
+    return _first_seed(world, ROWS, runs_to_the_horizon)
+
+
+@pytest.fixture(scope="module")
+def return_seed(world):
+    """A start on the repair rules preset with one degraded component, whose emergency repair expires back to its start
+    combination before the rig plays past a wrap of the live window."""
+    cycles, blocks = world
+    config = harness.preset_config("repair_rules")
+
+    def returns_to_its_start_and_wraps(seed):
+        env = RecordedRigEnv(cycles, blocks, config)
+        env.reset(seed)
+        start, live = tuple(env.initial), env.clock._window["cycles"]
+        if sum(level != HEALTHY[c] for c, level in zip(COMPONENTS, start)) != 1:
+            return False
+        _repair_in_emergency(env, config)
+        at_start = [t for t in env.recorded_cycles() if t >= 0 and env.clock.combination_at(t) == start]
+        return [combination == start for _t, combination in env.clock.history] == [True, False, True] and len(at_start) > len(live) + 1
+    return _first_seed(world, ["repair_rules"], returns_to_its_start_and_wraps)
 
 
 def cycles_of(reply):
@@ -108,7 +178,7 @@ async def test_on_the_advanced_real_time_clock_a_window_plays_the_cycles_it_reac
 
 
 @pytest.mark.parametrize("row", ROWS)
-def test_the_prehistory_and_the_live_cycles_never_share_a_recording(world, row):
+def test_the_prehistory_and_the_live_cycles_never_share_a_recording(world, row, horizon_seed):
     cycles, blocks = world
     config = harness.preset_config(row)
     for seed in range(40):
@@ -123,7 +193,7 @@ def test_the_prehistory_and_the_live_cycles_never_share_a_recording(world, row):
         served = set(history) | set(live)
         assert len(set(history)) == segment_length(cap) and len(served) == 2 * segment_length(cap) and served <= set(blocks[env.initial][:cap])
     env = RecordedRigEnv(cycles, blocks, config)
-    env.reset(HORIZON_SEED)
+    env.reset(horizon_seed)
     history = {env._recorded[t][0] for t in env.recorded_cycles()}
     env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=config.horizon)
     played = [env._recorded[t] for t in env.recorded_cycles() if t >= 0]
@@ -131,21 +201,18 @@ def test_the_prehistory_and_the_live_cycles_never_share_a_recording(world, row):
     assert not history & {index for index, _ in played}
 
 
-def test_a_return_to_the_start_combination_continues_its_live_window_and_replays_no_prehistory_recording(world):
+def test_a_return_to_the_start_combination_continues_its_live_window_and_replays_no_prehistory_recording(world, return_seed):
     """When the emergency repair of the degraded component expires, the rig is back at its start combination,
     and the start window continues its live recordings where the rig left them, the repeats marked once they wrap, so
     no recording of the prehistory comes back on the timeline."""
     cycles, blocks = world
     config = harness.preset_config("repair_rules")
     env = RecordedRigEnv(cycles, blocks, config)
-    env.reset(RETURN_SEED)
+    env.reset(return_seed)
     start, window = tuple(env.initial), env.clock._window
     history = {env._recorded[t][0] for t in env.recorded_cycles()}
     live = [window["cycles"][(window["offset"] + k) % len(window["cycles"])] for k in range(len(window["cycles"]))]
-    component = next(c for c, level in zip(COMPONENTS, start) if level != HEALTHY[c])
-    env.step({"type": "submit_diagnosis", "diagnosis": dict(zip(COMPONENTS, start)), "evidence_ids": []})
-    env.step({"type": "create_work_order", "component": component, "mode": "emergency", "prediction_id": "", "evidence_ids": []})
-    env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=config.horizon)
+    _repair_in_emergency(env, config)
     assert [combination == start for _t, combination in env.clock.history] == [True, False, True]
     at_start = [env._recorded[t] for t in env.recorded_cycles() if t >= 0 and env.clock.combination_at(t) == start]
     assert len(at_start) > len(live) + 1  # the rig played past a wrap of the live window after its return
@@ -153,12 +220,12 @@ def test_a_return_to_the_start_combination_continues_its_live_window_and_replays
     assert at_start == [(live[k % len(live)], k >= len(live)) for k in range(len(at_start))]
 
 
-def test_finish_on_a_clock_row_settles_the_open_order_and_records_the_cycles_of_the_span(world):
+def test_finish_on_a_clock_row_settles_the_open_order_and_records_the_cycles_of_the_span(world, horizon_seed):
     """The finish settle through the engine of the rows: finish runs the clock to the close of the open order, and every
     cycle of that span joins the record except the cycles the repair stops the rig."""
     cycles, blocks = world
     env = RecordedRigEnv(cycles, blocks, harness.preset_config("advanced_real_time"))
-    env.reset(HORIZON_SEED)
+    env.reset(horizon_seed)
     component = next(c for c, level in zip(COMPONENTS, env.initial) if level != HEALTHY[c])
     env.step({"type": "submit_diagnosis", "diagnosis": dict(zip(COMPONENTS, env.initial)), "evidence_ids": []})
     envelope, *_ = env.step({"type": "create_work_order", "component": component, "prediction_id": "", "evidence_ids": []})
@@ -170,11 +237,11 @@ def test_finish_on_a_clock_row_settles_the_open_order_and_records_the_cycles_of_
 
 
 @pytest.mark.parametrize("row", ["base", "repair_rules"])
-async def test_the_work_order_history_lists_exactly_the_fix_history_of_the_engine(world, row):
+async def test_the_work_order_history_lists_exactly_the_fix_history_of_the_engine(world, row, history_seed):
     """wo's list_workorders carries the fix history card, so the producer writes every past order of the engine's
     history closed at its closing cycle, and the read logs the orders it shows as the rig's get_fix_history does. The base
     row has no history card, so its database holds no order and the read stays a free read."""
-    meter, engine, store, sessions = make(world, row, seed=HISTORY_SEED)
+    meter, engine, store, sessions = make(world, row, seed=history_seed)
     with bound(store, NAMES):
         reply = await meter.call("wo", "list_workorders", {"site_id": "MAIN", "page_size": 0})
     orders = harness.answer(reply, row)["work_orders"]
@@ -186,10 +253,10 @@ async def test_the_work_order_history_lists_exactly_the_fix_history_of_the_engin
     assert (last["event"], last.get("history")) == (("fix_history", engine.fix_history) if row == "repair_rules" else ("aob_read", None))
 
 
-async def test_a_filtered_work_order_read_releases_only_the_past_orders_it_shows_and_their_wonum_cites_the_engine_order(world):
+async def test_a_filtered_work_order_read_releases_only_the_past_orders_it_shows_and_their_wonum_cites_the_engine_order(world, history_seed):
     """A read that shows one component's past orders releases those alone, and a diagnosis citing wo/<wonum> of a past
     order reaches the engine as its hist/<n>, the identifier the verifier accepts once the history was released."""
-    meter, engine, store, sessions = make(world, "repair_rules", seed=HISTORY_SEED)
+    meter, engine, store, sessions = make(world, "repair_rules", seed=history_seed)
     first = engine.fix_history[0]
     with bound(store, NAMES):
         await meter.call("wo", "list_workorders", {"site_id": "MAIN", "asset_num": f"hyd_1_{first['component']}"})

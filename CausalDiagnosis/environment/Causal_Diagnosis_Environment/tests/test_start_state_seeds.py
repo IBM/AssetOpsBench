@@ -219,10 +219,14 @@ def test_reset_equals_the_anchored_episode_of_the_counted_state(world, tiny, tin
     """reset(s) plays the episode that the configuration anchored at the state start_of(s) plays for the same seed, the first
     envelope and every entry of the oracle's log alike but the configuration that the log names: the count draws nothing, so the
     generator of the episode makes its first draw at the degradation schedule, as in an anchored episode. On every row of the
-    ladder, whose top holds the schedule and the hazard, and on the tiny asset, for seeds of round 0, of a replicate and past the
-    period of the count."""
+    ladder, on the scheduled configuration, whose degradation schedule draws, so that a draw of the generator before it would
+    change the episode, and on the tiny asset, for seeds of round 0, of a replicate and past the period of the count."""
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config
+
     cycles, blocks = world
     rows = [(cycles, blocks, layers.compose({"layers": list(layers.LADDER[1:k])})) for k in range(1, len(layers.LADDER) + 1)]
+    scheduled, drawn = load_config("scheduled")[1], []
+    rows.append((cycles, blocks, scheduled))
     tiny_cycles = records.load_cycles(tiny_recordings, tiny)
     rows.append((tiny_cycles, records.build_blocks(tiny_cycles), tiny.default_config()))
     for row_cycles, row_blocks, config in rows:
@@ -231,7 +235,13 @@ def test_reset_equals_the_anchored_episode_of_the_counted_state(world, tiny, tin
         for seed in (0, count - 1, count, sampler.REPLICATES * count + 1, count * _most_states(env) + 2):
             combo, _window, entry = env.start_of(seed)
             anchored = HydraulicRigEnv(row_cycles, row_blocks, dataclasses.replace(config, start={"combination": list(combo), "entry_offset": entry}))
+            if config is scheduled:  # the generator draws the schedule after the start alike, counted or anchored
+                env.reset(seed)
+                anchored.reset(seed)
+                assert env.clock.schedule == anchored.clock.schedule, seed
+                drawn.append(bool(env.clock.schedule))
             assert _played(env, seed) == _played(anchored, seed), (config.layers if hasattr(config, "layers") else config.asset_id, seed)
+    assert any(drawn)  # the scheduled row drew a schedule, so a draw of the generator before it would change the episode
 
 
 def test_a_seed_enters_the_same_start_on_every_row_of_the_ladder(world):

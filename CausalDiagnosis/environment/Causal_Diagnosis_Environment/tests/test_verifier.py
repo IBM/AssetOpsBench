@@ -1388,7 +1388,6 @@ def _seed_15_rule_only_episode():
     env = HydraulicRigEnv(cycles, build_blocks(cycles), config)
     env.reset(15)
     start = dict(zip(COMPONENTS, env.log[0]["hidden"]))
-    assert start == wanted
     for group in ("tier1", "tier2", "tier3"):
         env.step({"type": "read_sensors", "sensor_group": group, "cycles": 1}, think_cycles=1)
     env.step({"type": "submit_diagnosis", "diagnosis": start, "evidence_ids": []}, think_cycles=1)

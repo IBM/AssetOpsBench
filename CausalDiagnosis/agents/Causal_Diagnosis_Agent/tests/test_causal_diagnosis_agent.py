@@ -2402,6 +2402,28 @@ def bands_plans(order_first=None, wait=LONGEST_REPAIR, forward=None):
     return plans
 
 
+def _seed_of_a_start(config_name, premise):
+    """The smallest seed of the config whose start combination holds the premise of a test, among the seeds that enter each
+    start combination once (combination_seeds), and that start, found on the environment itself, so that a test reaches the
+    start it needs by what it needs and not by a seed number."""
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import combination_seeds
+    _facts, cycles, blocks = load_world()
+    _name, config = load_config(config_name)
+    env = HydraulicRigEnv(cycles, blocks, config)
+    for seed in combination_seeds(env):
+        env.reset(seed)
+        start = dict(zip(COMPONENTS, env.initial))
+        if premise(start):
+            return seed, start
+    raise AssertionError(f"no start combination of the {config_name} config holds the premise of the test")
+
+
+def _the_cooler_alone(start):
+    """A start whose one degraded component is the cooler."""
+    return [c for c in COMPONENTS if start[c] != HEALTHY[c]] == ["cooler"]
+
+
 def _play_without_server(tmp_path, plans, seed=3, config_name="static", options=None):
     """One episode of the causal agent without the diagnostics server through EpisodeRunner, as --no-diagnostics plays it, the
     rig's action server in process; plans(prompt, call, truth) answers each planning turn, truth() giving the hidden start."""
@@ -2454,12 +2476,13 @@ def test_without_the_server_the_agent_calls_no_diagnostics_tool_and_diagnoses_re
 
 
 def test_without_the_server_a_repair_the_bands_refute_is_recorded_and_the_next_plan_repairs_another_candidate(tmp_path):
-    """Seed 3 starts with the cooler at 20: the first candidate repairs the healthy pump, the reading after its close shows channel
-    means outside their normal ranges, so the normal range verification refutes the plan, the controller records the pump, stops the plan
+    """On the first start whose one fault is the cooler, the first candidate repairs the healthy pump, the reading after its close
+    shows channel means outside their normal ranges, so the normal range verification refutes the plan, the controller records the pump, stops the plan
     at that read and the model's next plan repairs the cooler, which the next reading verifies."""
-    ep_dir, row, backend = _play_without_server(tmp_path, bands_plans(order_first=lambda start: {"pump": 1}))
+    seed, start = _seed_of_a_start("static", _the_cooler_alone)
+    ep_dir, row, backend = _play_without_server(tmp_path, bands_plans(order_first=lambda start: {"pump": 1}), seed=seed)
     _assert_episode_files(ep_dir, row, server=False)
-    assert read_json(ep_dir / HIDDEN / "log.json")[0]["hidden"] == [20, 100, 0, 130]
+    assert read_json(ep_dir / HIDDEN / "log.json")[0]["hidden"] == [start[c] for c in COMPONENTS]
     plans = read_json(ep_dir / "plans.json")
     refuted = plans["board"]["refuted"]
     assert [r["components"] for r in refuted] == [["pump"]] and refuted[0]["reason"] == "the reading after the last close shows a channel mean outside its normal range"
@@ -2665,19 +2688,20 @@ def _serve_bands(monkeypatch, make_band):
 
 def test_the_band_verification_follows_the_bands_the_environment_serves_and_not_a_copy_of_its_own(tmp_path, monkeypatch):
     """The agent judges a repair on the normal ranges the profile serves, so a change of the served normal ranges changes
-    its verdicts with no change of the agent. With every normal range widened to cover any value the repair of the healthy pump on seed 3,
+    its verdicts with no change of the agent. With every normal range widened to cover any value the repair of the healthy pump on the first start whose one fault is the cooler,
     which the served normal ranges refute, verifies as consistent; with every normal range narrowed to a point no reading can hit, the repair of
     the faulty cooler, which the served normal ranges verify, is refuted. An agent that held the normal ranges itself, the old percentiles or the
     new minimum to maximum, would give the served verdicts in both cases and fail here."""
+    seed, start = _seed_of_a_start("static", _the_cooler_alone)
     _serve_bands(monkeypatch, lambda low, high: (-1e9, 1e9))
-    ep_dir, row, _backend = _play_without_server(tmp_path / "wide", bands_plans(order_first=lambda start: {"pump": 1}))
+    ep_dir, row, _backend = _play_without_server(tmp_path / "wide", bands_plans(order_first=lambda start: {"pump": 1}), seed=seed)
     plans = read_json(ep_dir / "plans.json")
-    assert read_json(ep_dir / HIDDEN / "log.json")[0]["hidden"] == [20, 100, 0, 130] and row["causal_calls"] == 0
+    assert read_json(ep_dir / HIDDEN / "log.json")[0]["hidden"] == [start[c] for c in COMPONENTS] and row["causal_calls"] == 0
     assert plans["board"]["refuted"] == [] and plans["board"]["verifications"]
     assert [v["consistent"] for v in plans["board"]["verifications"].values()][0] is True
     assert plans["board"]["reads"] and all(outside == 0 for entry in plans["board"]["reads"] for _n, _t, outside, _banded in entry["cycles_outside"])
     _serve_bands(monkeypatch, lambda low, high: (1e9, 1e9))
-    ep_dir, row, _backend = _play_without_server(tmp_path / "narrow", bands_plans())
+    ep_dir, row, _backend = _play_without_server(tmp_path / "narrow", bands_plans(), seed=seed)
     plans = read_json(ep_dir / "plans.json")
     verdicts = [v["consistent"] for v in plans["board"]["verifications"].values()]
     assert verdicts and verdicts[0] is False and [r["components"] for r in plans["board"]["refuted"]][0] == ["cooler"]
