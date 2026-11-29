@@ -21,7 +21,7 @@ import pytest
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent import controller
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.agent_options import CausalLoopOptions
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import reply_schema
-from CausalDiagnosis.cluster_jobs.tests.test_cluster_jobs import STAND_IN_SCHEMAS, _lines, _lines_tree, _module_file
+from CausalDiagnosis.cluster_jobs.tests.test_cluster_jobs import REPLY_SCHEMA_MODULE, STAND_IN_SCHEMAS, _lines, _lines_tree, _module_with_its_imports
 from CausalDiagnosis.experiments.episode_runners.run_episodes import agent_runs, runner_setup
 from CausalDiagnosis.experiments.episode_runners.run_episodes import command_line
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, RIG_SERVER, registered_servers
@@ -32,8 +32,6 @@ from CausalDiagnosis.mcp_servers.Environment_Actions_MCP.main import build_serve
 from CausalDiagnosis.utils.paths import GRIDS, PACKAGE, ROOT
 
 RUN_LINES = PACKAGE / "cluster_jobs" / "3_run" / "run_lines.sh"
-# the files of the fork that the check imports to build its requests, written into a stand-in tree as they are
-SCHEMA_FILES = ("utils/json_digest.py", "agents/Causal_Diagnosis_Agent/plan/plan_schema.py", "agents/Causal_Diagnosis_Agent/plan/reply_schema.py")
 DEAD_PORT = "http://127.0.0.1:1/v1"
 # the grid files of the folder grids, without the local ones that git ignores
 GRID_FILES = [path for path in sorted(GRIDS.glob("*.txt")) if not path.name.startswith("local_")]
@@ -217,8 +215,7 @@ def _job(tmp_path, url, with_schema=True):
     and the file that the runner writes when the job plays its lines."""
     tree, _runs, env = _lines_tree(tmp_path)
     if with_schema:
-        for name in SCHEMA_FILES:
-            _module_file(tree, "CausalDiagnosis." + name.removesuffix(".py").replace("/", "."), (PACKAGE / name).read_text(encoding="utf-8"))
+        _module_with_its_imports(tree, REPLY_SCHEMA_MODULE)
     else:
         shutil.rmtree(tree / "CausalDiagnosis" / "agents", ignore_errors=True)
     endpoint = tmp_path / "endpoint.txt"

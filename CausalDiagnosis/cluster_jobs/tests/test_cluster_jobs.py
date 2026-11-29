@@ -2,6 +2,7 @@
 them alone as a CPU job on request and hands the checks of its runs to cluster_run_checks.py. The parts of run_grid.sbatch are run in
 bash with stand-ins for python, sacct and the functions around them, so no model, no Slurm and no episode takes part."""
 from CausalDiagnosis.utils.paths import CLUSTER_JOBS, GRIDS, PACKAGE, ROOT
+import ast
 import hashlib
 import http.server
 import importlib
@@ -535,8 +536,9 @@ FETCH_MODULE = "CausalDiagnosis.datasets.hyd_1.download_and_build"
 # the ledger that a job asks for the record check and the serving check, and the digest tool of its opening check
 LEDGER_MODULE = "CausalDiagnosis.experiments.run_verification.run_ledger"
 DIGESTS_MODULE = "CausalDiagnosis.experiments.run_verification.invariant_digests"
-# the files of the fork that the opening check imports to build its requests bound to the reply schemas, written into a tree of run_lines.sh as they are
-REPLY_SCHEMA_FILES = ("utils/json_digest.py", "agents/Causal_Diagnosis_Agent/plan/plan_schema.py", "agents/Causal_Diagnosis_Agent/plan/reply_schema.py")
+# the module that the opening check imports to build its requests bound to the reply schemas, written into a tree of run_lines.sh with
+# the modules it imports
+REPLY_SCHEMA_MODULE = "CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_schema"
 # the module whose opening_plan_schemas gives the schemas that the opening check sends, and its stand-in in a tree of run_lines.sh,
 # which keeps the lines and the extra words that the check hands it in the file opening_lines of FAKE_LOG and returns STAND_IN_SCHEMAS
 OPENING_MODULE = "CausalDiagnosis.experiments.episode_runners.run_episodes.agent_runs"
@@ -574,6 +576,32 @@ def _module_file(tree, module, text=None):
 
 
 
+def _module_with_its_imports(tree, module):
+    """Writes the file of module into tree as it is, and with it every module of the repository that a written file imports, found
+    from the import statements of the file (absolute or relative, at any depth), so that the stand-in tree holds what the module
+    loads and the test names none of it. The package files above them stay the empty ones of _module_file."""
+    def file_of(name):
+        return ROOT / (name.replace(".", "/") + ".py")
+
+    left, written = [module], set()
+    while left:
+        name = left.pop()
+        if name in written:
+            continue
+        written.add(name)
+        text = file_of(name).read_text(encoding="utf-8")
+        _module_file(tree, name, text)
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                found = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = importlib.util.resolve_name("." * node.level + (node.module or ""), name.rpartition(".")[0])
+                found = [base, *(f"{base}.{alias.name}" for alias in node.names)]
+            else:
+                continue
+            left += [found_name for found_name in found if file_of(found_name).is_file()]
+
+
 def _tree(tmp_path, scripts=(), freeze=False):
     """A tree for the scripts of this folder: the folder of the scripts with env.sh (the template as it is), functions.sh and
     submit.sh, by which a script of a step folder finds the folder, the named scripts in their step folders, the lock, the
@@ -589,7 +617,7 @@ def _tree(tmp_path, scripts=(), freeze=False):
     (tree / "uv.lock").write_text(LOCK, encoding="utf-8")
     (tree / ".python-version").write_text("3.12\n", encoding="utf-8")
     (tree / "UPLOAD_MANIFEST.txt").write_text("manifest of the test tree\n", encoding="utf-8")
-    _module_file(tree, paths.__name__, Path(paths.__file__).read_text(encoding="utf-8"))
+    _module_with_its_imports(tree, paths.__name__)
     for module, text in {**DATA_STAND_INS, FETCH_MODULE: FETCH}.items():
         _module_file(tree, module, text)
     (tree / "src" / "servers").mkdir(parents=True)
@@ -876,8 +904,7 @@ def _serving_tree(tmp_path, rewrite=0):
     _stand_in(fake, "curl", 'echo "$*" >> "$FAKE_LOG/curl_calls"; case "$*" in *"/v1/models"*) echo "{\"data\": []}" ;; '
                             '*"/server_info"*) cat "${FAKE_SERVER_INFO:?}" ;; esac; exit 0')
     _stand_in(fake, "hostname", 'case "${1:-}" in -i) echo "10.1.2.3 10.1.2.4" ;; *) echo node7 ;; esac')
-    _module_file(tree, "CausalDiagnosis.experiments.cluster_runs.engine_record",
-                 (PACKAGE / "experiments" / "cluster_runs" / "engine_record.py").read_text(encoding="utf-8"))
+    _module_with_its_imports(tree, "CausalDiagnosis.experiments.cluster_runs.engine_record")
     _stand_in(fake, "squeue", "exit 0")
     _stand_in(fake, "sleep", 'exec /bin/sleep 0.1')
     after = _stand_in(tmp_path, "after.sh", AFTER)
@@ -1149,8 +1176,7 @@ def _lines_tree(tmp_path, freeze=False):
     runs = root / "runs" / ("record" if freeze else "development") / tree_id
     # the opening checks of a job with a served model: the digest tool and the digest label of the clone, and run_ledger/
     _module_file(tree, DIGESTS_MODULE, "import os, sys\nsys.exit(int(os.environ.get('FAKE_DIGESTS', '0')))\n")
-    for name in REPLY_SCHEMA_FILES:
-        _module_file(tree, "CausalDiagnosis." + name.removesuffix(".py").replace("/", "."), (PACKAGE / name).read_text(encoding="utf-8"))
+    _module_with_its_imports(tree, REPLY_SCHEMA_MODULE)
     _module_file(tree, OPENING_MODULE, OPENING_STAND_IN)
     (root / "digests").mkdir(parents=True, exist_ok=True)
     (root / "digests" / f"{tree_id}.json").write_text("{}", encoding="utf-8")

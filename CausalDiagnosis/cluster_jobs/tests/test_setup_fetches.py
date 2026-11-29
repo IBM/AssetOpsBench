@@ -5,9 +5,7 @@ the queue, the image of a framework pulled in the setup and the data check befor
 the stand-ins of test_cluster_jobs.py, and every fetch of Python against a local server that breaks off, stalls or fails; no
 network, no Slurm and no image take part."""
 from CausalDiagnosis.utils.paths import CLUSTER_JOBS, PACKAGE, ROOT
-import ast
 import hashlib
-import importlib.util
 import os
 import re
 import shutil
@@ -20,7 +18,7 @@ import urllib.request
 import pytest
 
 from CausalDiagnosis.cluster_jobs.tests.test_cluster_jobs import (APPTAINER_PULL, DOWNLOAD, HUB_LISTING, PINS, README, _in, _jobs, _module_file,
-                                                                _record, _run, _services, _sourced, _stand_in, _tree)
+                                                                _module_with_its_imports, _record, _run, _services, _sourced, _stand_in, _tree)
 from CausalDiagnosis.cluster_jobs.tests.test_setup_and_guard import _call_of, _setup, _setup_tree, _submitted, _write_logs
 from CausalDiagnosis.utils import download_retry
 from CausalDiagnosis.utils.tests.test_download_retry import BODY, PlannedServer
@@ -528,32 +526,6 @@ SBATCH_RUNS_THE_JOB = """args=("$@"); i=0
 while [ "$i" -lt "${#args[@]}" ]; do case "${args[$i]}" in *.sbatch|*.sh) break ;; esac; i=$((i + 1)); done
 bash "${args[@]:$i}" >> "$FAKE_LOG/job.out" 2>&1
 echo "4242;cluster" """
-
-
-def _module_with_its_imports(tree, module):
-    """Writes the file of module into tree as it is, and with it every module of the repository that a written file imports, found
-    from the import statements of the file (absolute or relative, at any depth), so that the stand-in tree holds what the module
-    loads and the test names none of it. The package files above them stay the empty ones of _module_file."""
-    def file_of(name):
-        return ROOT / (name.replace(".", "/") + ".py")
-
-    left, written = [module], set()
-    while left:
-        name = left.pop()
-        if name in written:
-            continue
-        written.add(name)
-        text = file_of(name).read_text(encoding="utf-8")
-        _module_file(tree, name, text)
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Import):
-                found = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                base = importlib.util.resolve_name("." * node.level + (node.module or ""), name.rpartition(".")[0])
-                found = [base, *(f"{base}.{alias.name}" for alias in node.names)]
-            else:
-                continue
-            left += [found_name for found_name in found if file_of(found_name).is_file()]
 
 
 def _documented_offline_lines():
