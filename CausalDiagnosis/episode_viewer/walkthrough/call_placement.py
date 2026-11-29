@@ -119,8 +119,10 @@ def model_call_counts(ep):
 
 def argument_markers():
     """The first line of every argument call of the released Plan-Execute executor, from the entry of each declared check without
-    a model (the scripted wiring check plays that executor)."""
-    return tuple(frameworks.code("AGENTS", name).argument_marker for name in run_episodes.SCRIPTED_AGENTS)
+    a model that carries one (the scripted wiring check plays that executor); a check that calls no model carries None and is
+    skipped, since str.startswith takes strings alone."""
+    markers = (frameworks.code("AGENTS", name).argument_marker for name in run_episodes.SCRIPTED_AGENTS)
+    return tuple(marker for marker in markers if marker is not None)
 
 
 def plan_execute_counts(ep):

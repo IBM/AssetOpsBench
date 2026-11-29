@@ -12,7 +12,6 @@ import time
 from types import SimpleNamespace
 
 from CausalDiagnosis.frameworks.AssetOpsBench.agents import upstream_agent_package  # noqa: F401  registers upstream's agent package first
-from agent.plan_execute.executor import _ARG_RESOLUTION_PROMPT
 from llm import LLMBackend
 from CausalDiagnosis.agents.utils.mcp_sessions import open_sessions
 from CausalDiagnosis.agents.utils.tool_answers import json_object
@@ -114,9 +113,9 @@ class FollowerCheck:
     """The follower as the driver asks for a check without a model: the backend of a run on its servers, refused before the run
     folder exists on servers without AssetOpsBench's or without the CausalDiagnosis MCP, and one episode with its record files."""
 
-    # the walk-through reads an argument marker off every check without a model (episode_viewer/walkthrough/call_placement.py);
-    # this check calls no model, so the marker of the released executor matches no call of its episodes
-    argument_marker = _ARG_RESOLUTION_PROMPT.splitlines()[0]
+    # the walk-through reads an argument marker off every check without a model (episode_viewer/walkthrough/call_placement.py)
+    # and skips a check that has none; this check calls no model, so no prompt of its episodes is an argument call
+    argument_marker = None
 
     def backend(self, servers, profile):
         if IOT_SERVER not in servers or CAUSAL_SERVER not in servers:
