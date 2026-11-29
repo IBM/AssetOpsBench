@@ -80,8 +80,8 @@ def refuse_writing(what):
 def files_digest(root, asset_id):
     """The SHA-256 over the relative path and the SHA-256 of every .py file under root outside the folders named tests and
     the folders of other assets, in path order, and of the declaration of the numeric configuration, computed once per process,
-    root and asset: the code digest that a generated table records of the code that wrote it. The declaration enters since every
-    table is computed under it, so that a table computed under another numeric configuration is of other code. The folder of an
+    root and asset: the code digest that a generated table records of the code that wrote it. The declaration enters so that a
+    table that code with another declaration wrote is of other code. The folder of an
     asset is a folder of root/assets that holds an asset.json, and a port adds its own, which writes no table of another asset.
     Root may also be a tuple of folders, read in its order, and the folder of an asset may also stand directly under a folder of
     root."""

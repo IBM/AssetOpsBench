@@ -100,8 +100,8 @@ def test_the_processor_is_none_where_the_system_names_none(tmp_path, monkeypatch
 
 
 def test_the_code_digest_of_every_generated_table_covers_the_declaration(tmp_path, monkeypatch):
-    """A changed declaration moves the code digest of the label tables and that of the models and the grades, so a table computed
-    under another numeric configuration is computed again on first use and by the tables job."""
+    """A changed declaration moves the code digest of the label tables and that of the models and the grades, so a table
+    that code with another declaration wrote is computed again on first use and by the tables job."""
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
     from CausalDiagnosis.environment.reference_policies import diagnosability_label as labels
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import fit_models as fit
