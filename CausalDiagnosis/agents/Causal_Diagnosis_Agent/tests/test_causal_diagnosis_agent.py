@@ -33,6 +33,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 from CausalDiagnosis.utils.json_files import read_json
 from CausalDiagnosis.experiments.episode_runners.episode_launchers import write_launchers
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, default_facts_path
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.clock.wall_clock import charges_wall_seconds, think_cycles
 
 if not Path(default_facts_path()).exists():
     pytest.skip("no data file in this clone, as ASSETS_WITHOUT_DATA=1 states", allow_module_level=True)
@@ -1131,9 +1132,16 @@ def test_the_batch_reserves_the_verifying_read_of_every_repair_the_agent_waits_o
 
 
 @pytest.mark.parametrize("config_name", ["static", "priced", "real_time"])
-def test_the_rule_that_follows_the_reads_of_the_server_passes_the_plan_check(tmp_path, config_name):
+def test_the_rule_that_follows_the_reads_of_the_server_passes_the_plan_check(tmp_path, monkeypatch, config_name):
     """Told equals done: the rule plans on the reads that the CausalDiagnosis MCP names, which no count bounds, and the repair it
-    reserves, and the plan check of the agent refuses none of its plans on the preset."""
+    reserves, and the plan check of the agent refuses none of its plans on the preset.
+
+    On a preset whose clock charges the wall seconds between calls, those seconds follow the speed of the machine, and so does the
+    number of reads the rule polls before the clock passes a cycle. There every call is charged the seconds of thinking of one cycle
+    that the clock declares (think_seconds_per_cycle) in place of the measured seconds, so the episode plays the same calls at any
+    speed; a preset whose clock charges no wall seconds runs as it is."""
+    if charges_wall_seconds(load_config(config_name)[1]):
+        monkeypatch.setattr(episode, "think_cycles", lambda config, carried, _measured: think_cycles(config, carried, config.think_seconds_per_cycle))
     planner = ScriptedPlanner(lambda prompt, call: pytest.fail("the rule only controller must not ask for a plan"))
     ep_dir, _row, _backend = _play(tmp_path, planner, {"rule_only": True}, config_name=config_name)
     plans = read_json(ep_dir / "plans.json")["plans"]
