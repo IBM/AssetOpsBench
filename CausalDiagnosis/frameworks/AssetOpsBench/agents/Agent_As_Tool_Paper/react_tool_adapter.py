@@ -95,10 +95,12 @@ def _peeled(text):
 
 def _unquoted(value):
     """A text without its outer quotes. A model writes a value in quotes in the engine's key=value form, as in work_type="CM",
-    and the engine keeps them (agents/react/agents.py, the call of a tool), so the server would read the quotes as part of the
-    value. The text is peeled layer by layer (_peeled), and then each comma item of what is left by the same rule, so that
-    evidence_ids="obs/1/a", "obs/2/b", whose outer quotes belong to different items, gives obs/1/a, obs/2/b. A value that
-    loses no quote passes unchanged."""
+    and the engine keeps them before another key (agents/react/agents.py, the call of a tool), so the server would read the
+    quotes as part of the value. Written last, the value has lost the quotes that close it to the engine's strip of the two
+    ends of the whole Action Input (agents/react/utils.py), and an opening quote that this leaves without its partner goes
+    before this reading where the rule of _orphan_quotes_off takes it (_PortTool). The text is peeled layer by layer (_peeled),
+    and then each comma item of what is left by the same rule, so that evidence_ids="obs/1/a", "obs/2/b", whose outer quotes
+    belong to different items, gives obs/1/a, obs/2/b. A value that loses no quote passes unchanged."""
     if isinstance(value, str):
         text = value.strip()
         peeled = ",".join(_peeled(item) for item in _peeled(text).split(","))
@@ -146,6 +148,41 @@ def _list_from_engine(value):
         return value
     items = [_peeled(item.strip()) for item in _peeled(value.strip()).split(",")]
     return None if _no_value(items) else items
+
+
+def _opens_alone(text):
+    core = text.strip()
+    return core[:1] == '"' and '"' not in core[1:]
+
+
+def _closes_alone(text):
+    core = text.strip()
+    return core[-1:] == '"' and '"' not in core[:-1]
+
+
+def _quote_off(text, end):
+    core = text.strip()
+    return text.replace(core, core[1:] if end == "open" else core[:-1], 1)
+
+
+def _orphan_quotes_off(text, last=False, plain=False):
+    """A text without the double quote whose partner ReActXen stripped: the engine strips the double quotes at both ends of the
+    whole Action Input (agents/react/utils.py, its readers of an action), so a value in double quotes written last reaches the
+    port without its closing quote, as site_name="MAIN" gives "MAIN, and a plain input without both ends, as "a", "b" gives
+    a", "b. A text that opens with a double quote and holds no other loses it, in any position. The value written last, and a
+    plain input, also lose the quote that opens their last comma item and is its only one, unless that quote is the whole item
+    and so ends the text, where it may close a quote that opens the text, as in "a, " of a JSON object, so a last item of spaces
+    in double quotes, which the strip leaves as that quote alone, keeps it. A plain input loses the quote that closes its first
+    comma item and is its only one. Every other quote stays, as one whose partner stands in its item."""
+    items = text.split(",")
+    if plain and _closes_alone(items[0]):
+        items[0] = _quote_off(items[0], "close")
+    text = ",".join(items)
+    if _opens_alone(text):
+        return _quote_off(text, "open")
+    if (last or plain) and text.strip()[-1:] != '"' and _opens_alone(items[-1]):
+        items[-1] = _quote_off(items[-1], "open")
+    return ",".join(items)
 
 
 def _listed(prop):
@@ -221,7 +258,24 @@ class OneLineRefusal:
 
 
 class _PortTool(OneLineRefusal, StructuredTool):
-    """The LangChain tool over one MCP tool (mcp_tool)."""
+    """The LangChain tool over one MCP tool (mcp_tool). Its text fields and arrays of text, texts, lose the orphan quotes of what
+    the engine hands them before the argument model reads it (_orphan_quotes_off): each such text of the key=value pairs or of a
+    JSON object, which the engine hands alike as a dict, with the value of the last key read as the value written last, and a
+    plain input that reaches such a first field. The rule reads a text by its shape, so a double quote that a model wrote alone
+    at the start of a text goes as one whose partner the engine stripped, and the items of an array, which the engine's strip
+    never reaches, keep their quotes."""
+
+    texts: frozenset = frozenset()
+
+    def _parse_input(self, tool_input, tool_call_id):
+        if isinstance(tool_input, str):
+            if next(iter(self.args_schema.model_fields), None) in self.texts:
+                tool_input = _orphan_quotes_off(tool_input, plain=True)
+        elif isinstance(tool_input, dict) and tool_input:
+            last = next(reversed(tool_input))
+            tool_input = {key: _orphan_quotes_off(value, last=key == last) if key in self.texts and isinstance(value, str) else value
+                          for key, value in tool_input.items()}
+        return super()._parse_input(tool_input, tool_call_id)
 
 
 def mcp_tool(name, description, schema, call: Callable[[dict], str]):
@@ -234,6 +288,7 @@ def mcp_tool(name, description, schema, call: Callable[[dict], str]):
     fields = {key: _field(prop, key in required) for key, prop in properties.items()}
     model = create_model(f"{name}_inputs", __config__=ConfigDict(protected_namespaces=()), **fields)
     first = next(iter(fields), None)
+    texts = frozenset(key for key, prop in properties.items() if _kind(prop) is str or _reads_comma_text(prop))
 
     def run(*text, **arguments):
         # a plain string input goes to the first field, the way the paper's one argument tools took it. LangChain validates it
@@ -251,4 +306,4 @@ def mcp_tool(name, description, schema, call: Callable[[dict], str]):
         except Exception as failure:
             raise _failure_on_one_line(failure)
 
-    return _PortTool(name=agent_name(name), description=description or "", args_schema=model, func=run)
+    return _PortTool(name=agent_name(name), description=description or "", args_schema=model, func=run, texts=texts)

@@ -101,20 +101,33 @@ and work order ids (88), multi-agent tasks the end-to-end ids (32), the split of
   JSON as its comma items by the same rule, so `sensors=a, b` reaches the server as the list of `a` and `b` and a single name
   as a list of one, the engine's forms for no value leave an optional array unset, and a text in brackets that is not JSON
   stays refused, as IBM's reader breaks that form before any call
-  (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/react_tool_adapter.py`). These readings hold for a
-  value written before another key. ReActXen strips every double quote from the two ends of the whole action input before
-  the port reads it, so a value written last arrives without the quotes that close it, and `note="pump" is "bad"` written
-  last reaches the server as `"pump" is "bad`. A field of any other one
-  listed type, a number, a Boolean, an object or an array whose items are not text, reads a JSON text as the server's own
-  pre-parse reads it, so the port refuses only inputs that the server also refuses, and of the inputs that the server
-  refuses only those that the port's argument model admits, such as `null` for an optional field that admits no null or a
-  list whose items have another type, reach the server and are refused there in the server's own words, as by IBM's
-  released servers. The reproduction lists
-  no CausalDiagnosis MCP, so both ports play it with IBM's code, prompts, examples and limits, as on every row of the gym
-  without the MCP. On the rows of the gym with the MCP every agent of IBM's keeps those examples and limits, the
-  CausalDiagnosisAgent that those rows add has no step limit of its own and shows examples written for the asset of the
-  run, the task server lists the change summary to neither port, and the served context is at least 49,152 tokens
-  (`CausalDiagnosis/docs/experiments.md`).
+  (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Agent_As_Tool_Paper/react_tool_adapter.py`). These readings hold for
+  a value written before another key. ReActXen strips every double quote from the two ends of the whole action input
+  before the port reads it, so a value written last arrives without the quotes that close it, as `site_name="MAIN"`
+  reaches the port as `"MAIN`. The port removes the opening quote that the strip leaves without its partner in the cases
+  the rule below names, so `site_name="MAIN"` written last reaches the server as `MAIN`, and leaves `site_name=""MAIN""`
+  written last as `""MAIN` and `note="pump" is "bad"` as `"pump" is "bad`, as the strip leaves them. A field of any
+  other one listed type, a number, a Boolean, an object or an array whose items are not text, reads a JSON text as the
+  server's own pre-parse reads it, so the port refuses only inputs that the server also refuses, and of the inputs that
+  the server refuses only those that the port's argument model admits, such as `null` for an optional field that admits
+  no null or a list whose items have another type, reach the server and are refused there in the server's own words, as
+  by IBM's released servers. In the key=value pairs, a JSON object and a plain input the port removes a double quote
+  without a partner where it opens a text and is the text's only one, in any position, where it opens the last comma
+  item of the value written last, a plain input included, and is that item's only one, as `sensors="a", "b"` written
+  last gives the list of `a` and `b`, but not where the quote is the whole item, as a last item of spaces in double
+  quotes reaches the port, and where it closes the first comma item of a plain input, so a value in one pair of double
+  quotes with no space before the closing one, and a comma text of such items, reads alike wherever it stands in the
+  input. The removal covers the arguments of the MCP tools alone, so the supervisor's request to a sub-agent keeps such
+  a quote as in IBM's release, and it reads a text by its shape, so it cannot tell a quote that the strip left from a
+  single quote that a model wrote, a leading one in the key=value pairs, a JSON object or a plain input and a closing
+  one on the first comma item of a plain input. The items of a JSON array, which the strip never reaches, keep their
+  quotes. The reading of a comma text as an array of text and the removal of the quote that the strip left are the two
+  points on which the rows depart from IBM's released code, whose servers refuse such a comma text and receive such a
+  quote. The reproduction lists no CausalDiagnosis MCP, so both ports play it with IBM's code, prompts, examples and
+  limits, as on every row of the gym without the MCP. On the rows of the gym with the MCP every agent of IBM's keeps
+  those examples and limits, the CausalDiagnosisAgent that those rows add has no step limit of its own and shows
+  examples written for the asset of the run, the task server lists the change summary to neither port, and the served
+  context is at least 49,152 tokens (`CausalDiagnosis/docs/experiments.md`).
 - Both ports run against the six MCP servers of `main-0.x`, under the names of `DEFAULT_SERVER_PATHS`. `--agents` names
   either port or both, and both play by default.
 - A stdio MCP server inherits only HOME, LOGNAME, PATH, SHELL, TERM and USER from its client. Each server therefore starts

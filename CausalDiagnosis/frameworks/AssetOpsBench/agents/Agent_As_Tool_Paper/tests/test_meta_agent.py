@@ -439,8 +439,9 @@ def test_a_text_argument_loses_its_outer_quotes_layer_by_layer(monkeypatch, unqu
                                  ({"work_type": '"EM"', "evidence_ids": ['"obs/1/a"', "'obs/2/b'"]}, "evidence_ids", "obs/1/a,obs/2/b"),
                                  (split('work_type=CM, evidence_ids=a, site_id="MAIN"'), "site_id", "MAIN")):
         assert (sent(given)[key] == expected) == unquoted, (given, key)
-    # a text without a matching outer pair passes unchanged, and the engine's forms for no value keep their reading
-    for given, key, expected in ((split('work_type="CM, evidence_ids=a'), "work_type", '"CM'),
+    # a text without a matching outer pair passes unchanged, unless a double quote opens it and it holds no other, which goes, and
+    # the engine's forms for no value keep their reading
+    for given, key, expected in ((split('work_type="CM, evidence_ids=a'), "work_type", "CM"),
                                  (split('work_type=say "hi" now, evidence_ids=a'), "work_type", 'say "hi" now'),
                                  (split('work_type=CM, evidence_ids=a, site_id=""'), "site_id", None),
                                  (split('work_type=CM, evidence_ids=a, priority=2'), "priority", 2)):
@@ -501,7 +502,7 @@ AS_WRITTEN = ('"pump" is "bad"', "'the pump's seal'", '"replace the "seal", then
 # the texts that both rules send alike
 ALIKE = (('"CM"', "CM"), ("'CM'", "CM"), ("CM", "CM"), ('"the pump\'s seal"', "the pump's seal"), ("\"'it's'\"", "'it's'"), ('"a, b"', "a, b"),
          ('"worn, then cracked"', "worn, then cracked"), ('"obs/1/a", "obs/2/b"', "obs/1/a, obs/2/b"), ('"obs/1/a", obs/2/b, "wo/3"', "obs/1/a, obs/2/b, wo/3"),
-         ('"a", "pump" is "bad", "x"', 'a, "pump" is "bad", x'), ('say "hi" now', 'say "hi" now'), ('"', '"'), ('"CM', '"CM'))
+         ('"a", "pump" is "bad", "x"', 'a, "pump" is "bad", x'), ('say "hi" now', 'say "hi" now'), ('"', ''), ('"CM', 'CM'))
 
 
 @pytest.mark.parametrize("rule", ["peeled", "before"], ids=["layer by layer", "control: the rule before the peeling"])
