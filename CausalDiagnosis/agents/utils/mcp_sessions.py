@@ -5,7 +5,9 @@ and no user site of Python reaches the server), lists its tools, and ends the pr
 output to hidden/<server>.<k>.stderr of the episode folder that holds its launcher, k the start index of that server there, and the
 block records the return code of every process it started (EpisodeSessions.returncodes, and hidden/<server>.<k>.returncode beside
 its log), which attempt_error_classes.py reads. Every agent and every call of the harness play on such a block, so no agent pays for the start of a
-server that another does not pay for, and one rule says what a tool call without an answer is.
+server that another does not pay for, and one rule says what a tool call without an answer is. A server still running when the
+client's wait after the close of its input runs out is ended by a signal to its process group, and only asyncio's child watcher
+reaps it, so the code recorded is the one the process ended with.
 
 A call has one time limit, which covers the sending too. A call past it, a call on closed sessions, a call that is still
 in flight when the block ends, a call to a server whose process is gone or that the block did not open, and a reply of the
@@ -26,8 +28,9 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import os
+import signal
 import sys
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 import time
 from pathlib import Path
 
@@ -70,6 +73,32 @@ def _record_processes():
         return process
     create._records_processes = True
     stdio._create_platform_compatible_process = create
+
+
+def _end_by_the_watcher():
+    """Replaces once the end that the MCP client gives a server still running when its wait after the close of the server's input
+    has run out: SIGTERM to the server's process group, a wait, then SIGKILL to the group, with the reaping of the child left to
+    asyncio's child watcher alone. The client's own end turns to Popen.terminate when a signal to the group fails, as one does on
+    macOS for a group whose members have all exited, and the poll of that call can reap the child before the watcher, which then
+    reports 255 in place of the code the process ended with."""
+    from mcp.client import stdio
+
+    if getattr(stdio._terminate_process_tree, "_reaps_by_the_watcher", False):
+        return
+
+    async def end(process, timeout_seconds=stdio.PROCESS_TERMINATION_TIMEOUT):
+        for number in (signal.SIGTERM, signal.SIGKILL):
+            if process.returncode is not None:
+                return
+            # the client starts every server as the leader of a session of its own, so the id of its group is its pid, which
+            # needs no question to the kernel about a child that may have exited; a signal that fails (the group is gone, or all
+            # its members have exited) tells nothing, and the wait says whether the server has ended
+            with suppress(OSError):
+                os.killpg(process.pid, number)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout_seconds)
+    end._reaps_by_the_watcher = True
+    stdio._terminate_process_tree = end
 
 
 class ToolTransportError(RuntimeError):
@@ -223,6 +252,7 @@ async def open_sessions(server_paths):
     from mcp.client.stdio import stdio_client
 
     _record_processes()
+    _end_by_the_watcher()
     report = opening = leaving = opened = None
     finished, given_up = False, []
     started, processes = _STARTED.set([]), []

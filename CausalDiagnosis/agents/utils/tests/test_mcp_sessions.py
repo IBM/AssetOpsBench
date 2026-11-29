@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import signal
+import threading
 import time
 from pathlib import Path
 
@@ -352,6 +353,92 @@ def test_the_close_and_the_mark_hold_without_os_waitid_and_a_failed_query_still_
         sessions = asyncio.run(play(folder))
         lines = (folder / "hidden" / "a.0.returncode").read_text(encoding="utf-8").split()
         assert sessions._open is False and int(lines[0]) < 0 and lines[1:] == [], error
+
+
+def hold_the_watcher(monkeypatch):
+    """Holds asyncio's child watcher, a thread that reaps each child, until the child has been reaped by another caller or has
+    been dead for three times the client's termination timeout, as a watcher thread that a loaded machine wakes late does. The
+    client's wait after the close of a server's input, its wait after a signal and its fallback wait each last at most that
+    timeout, so a reaping by the client falls inside the hold. The hold asks the kernel without reaping. Returns how each hold
+    ended: "watcher" when it ran out and the watcher reaped the child, "another" when another caller had reaped it. Where asyncio
+    reaps on the loop's own thread through a pid file descriptor, as on Linux, no watcher thread exists to hold and the test is
+    skipped."""
+    from asyncio import unix_events
+
+    from mcp.client import stdio
+
+    from CausalDiagnosis.agents.utils import mcp_sessions
+
+    if unix_events.can_use_pidfd():
+        pytest.skip("asyncio reaps a child on the loop's own thread through a pid file descriptor here, so no watcher thread wakes late")
+
+    hold_s, ends, waitpid = 3 * stdio.PROCESS_TERMINATION_TIMEOUT, [], os.waitpid
+
+    def held(pid, options):
+        if threading.current_thread() is not threading.main_thread():
+            dead_since = None
+            while True:
+                try:
+                    dead = mcp_sessions._waitid(pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+                except ChildProcessError:
+                    ends.append("another")
+                    break
+                if dead and dead_since is None:
+                    dead_since = time.monotonic()
+                if dead_since is not None and time.monotonic() - dead_since >= hold_s:
+                    ends.append("watcher")
+                    break
+                time.sleep(0.01)
+        return waitpid(pid, options)
+
+    monkeypatch.setattr(os, "waitpid", held)
+    return ends
+
+
+def test_a_server_the_teardown_ends_keeps_the_code_of_its_signal_when_the_watcher_reaps_late(tmp_path, monkeypatch):
+    """The order of a loaded machine: asyncio's child watcher wakes after the client's signal has ended a server that was busy at
+    the cut. The block records the code of the signal, marked as its teardown's, and no caller but the watcher reaps the child,
+    since a poll of the child by another caller takes its status and leaves the watcher 255. The unforced order is the test of
+    the mark above."""
+    ends = hold_the_watcher(monkeypatch)
+
+    async def cut_while_busy(cut):
+        async with open_sessions({"a": stand_in(tmp_path, "a")}) as sessions:
+            cut.reschedule(asyncio.get_running_loop().time() + 1.0)  # counted from the open of the block, not from the start of the server
+            await sessions.call("a", "blocking", {"seconds": 8.0, "path": str(tmp_path / "late.txt")})
+
+    async def play():
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(None) as cut:
+                await cut_while_busy(cut)
+
+    asyncio.run(play())
+    lines = (tmp_path / "hidden" / "a.0.returncode").read_text(encoding="utf-8").split()
+    assert int(lines[0]) < 0 and lines[1:] == [TEARDOWN] and ends == ["watcher"], (lines, ends)
+
+
+def test_a_server_killed_in_the_block_keeps_its_code_and_its_class_when_the_watcher_reaps_late(tmp_path, monkeypatch):
+    """The other order: a server killed by a signal while the block runs, whose child the watcher has not reaped when the
+    client's wait after the close has run out. The block records the code of the signal unmarked, and the evidence reads the
+    fault of the unforced test of the mark above: a fault of the server for the fork's model agents and none for any other
+    client."""
+    from CausalDiagnosis.agents.utils import mcp_sessions
+    from CausalDiagnosis.experiments.episode_runners import attempt_error_classes as failures
+
+    ends = hold_the_watcher(monkeypatch)
+
+    async def killed_in_the_block():
+        async with open_sessions({"a": stand_in(tmp_path, "a")}):
+            pid = pid_of(tmp_path, "a")
+            os.kill(pid, signal.SIGKILL)
+            while mcp_sessions._waitid(pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:  # the end reaches the kernel before the close
+                await asyncio.sleep(0.01)
+
+    asyncio.run(killed_in_the_block())
+    lines = (tmp_path / "hidden" / "a.0.returncode").read_text(encoding="utf-8").split()
+    evidence = failures.server_evidence(tmp_path)
+    assert lines == [str(-signal.SIGKILL)] and ends == ["watcher"], (lines, ends)
+    assert [failures.server_fault(evidence, model_agent) for model_agent in (True, False)] == [True, False]
 
 
 def test_a_call_from_a_worker_thread_is_answered_on_the_loop(tmp_path):
