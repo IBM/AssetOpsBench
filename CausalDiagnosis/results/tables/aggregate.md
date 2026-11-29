@@ -1,4 +1,4 @@
-# Ablation and result tables (2026-11-28)
+# Ablation and result tables (2026-11-29)
 
 Run folders under `runs`: 0; episodes read: 0. Intervals: a bootstrap of 10000 resamples drawn by recorded block, proportions included; paired differences match episodes on seed, scenario and every other factor; Holm at alpha 0.05 over the primary metric of a table.
 
@@ -589,4 +589,4 @@ No episode contributes to this table yet.
 
 No episode contributes to this table yet.
 
-The registered analysis file of these tables has the SHA-256 a84d4f1e72773f524c31488f7e52d60310e505d952b9563e8fc1034d2b00ec13.
+The registered analysis file of these tables has the SHA-256 489c513c6438fd3aab71f024e329defa96719bc4e982944e6781d49e86525c25.
