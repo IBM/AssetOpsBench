@@ -1,6 +1,7 @@
-"""The numeric configuration of the tree: the settings of the numeric libraries under which every process of the tree computes,
-declared once here for any machine and any asset, so that on every x86-64 machine with AVX2 numpy and OpenBLAS take the same
-code paths with one BLAS thread.
+"""The numeric configuration of the tree: the settings of the numeric libraries, declared once here for any machine and any
+asset, under which a process that imports the package before numpy loads and a server that a launcher file of
+episode_launchers.py or server_launchers.py starts compute, so that on every x86-64 machine with AVX2 numpy and OpenBLAS take
+the same code paths with one BLAS thread.
 
 On x86-64, numpy and OpenBLAS pick their code paths by the processor when they load, kernels with AVX-512 on one processor and
 with AVX2 on another, and OpenBLAS splits a product over as many threads as the process sees processors. Each of these choices

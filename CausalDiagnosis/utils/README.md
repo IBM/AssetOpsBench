@@ -12,7 +12,7 @@ Small helpers that every folder may use. Nothing here imports another folder of 
 | `download_retry.py` | the one retry policy of every fetch from outside the machine: a timeout that a slow link passes, retries counted only while nothing arrives, and a download that goes on from the bytes it kept |
 | `llm_backends.py` | the model client of every agent and of the judge, built on AssetOpsBench's client |
 | `frameworks.py` | the registry of the frameworks under `frameworks/`: it reads each declaration as data and loads a framework only when a run names it |
-| `numeric_configuration.py` | the numeric configuration of every process of the tree, the settings of OpenBLAS and of the dispatch of numpy on x86-64 and none on other machines, which the import root of the package assigns and the launcher files of `episode_launchers.py` and `server_launchers.py` also write into the environment of their servers |
+| `numeric_configuration.py` | the numeric configuration of the processes that import the package before numpy loads and of the servers that the launcher files of `episode_launchers.py` and `server_launchers.py` start, the settings of OpenBLAS and of the dispatch of numpy on x86-64 and none on other machines, which the import root of the package assigns and those launcher files write into the environment of their servers |
 
 ## How to use it
 

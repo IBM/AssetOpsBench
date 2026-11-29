@@ -13,7 +13,7 @@ from pathlib import Path
 
 from CausalDiagnosis.utils import numeric_configuration
 
-# the declaration of the numeric configuration, under which every process of the tree computes a generated table
+# the declaration of the numeric configuration, which the code digest of every generated table covers (files_digest)
 NUMERIC_DECLARATION = Path(numeric_configuration.__file__)
 
 
