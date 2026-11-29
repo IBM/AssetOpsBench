@@ -2,8 +2,11 @@
 (replay_check.run_record_checks.outside_call_checks), one planted case each: (i) a process named outside that wrote a stepped call
 line and (iii) an outside process with more answered spans than call lines are refused by name; (ii) an outside process with more
 call lines than spans, (iv) a call line of an action server that took no step while the episode was open and (v) fewer request
-openings than model calls are named as warnings; a clean episode and an episode without the ledger give neither."""
+openings than model calls are named as warnings; a clean episode and an episode without the ledger give neither. The writes of the
+trace, which share the ledger, are no call of a server: among the calls they change no check, and a ledger that holds them alone is
+checked as an episode without the ledger."""
 import json
+import random
 
 import pytest
 
@@ -68,3 +71,49 @@ def test_an_unstepped_call_after_the_end_is_no_warning_and_one_before_an_end_nev
     assert checks.outside_call_checks(episode(tmp_path / "a", **after_end), META, "run/ep") == ([], [])
     _problems, warnings = checks.outside_call_checks(episode(tmp_path / "b", **after_end, ended=False), META, "run/ep")
     assert len(warnings) == 1 and "took no step" in warnings[0]
+
+
+def with_trace_lines(folder, count, seed):
+    """Put count writes of the trace at seeded places among the lines of the ledger, one closed line each with an id of its own,
+    as the harness writes one for each line of trace.jsonl, which gains the lines, and before the model requests of the ledger."""
+    rng = random.Random(seed)
+    ledger = [json.loads(text) for text in (folder / LEDGER).read_text(encoding="utf-8").splitlines()]
+    for k in range(count):
+        start = rng.uniform(0.0, 40.0)
+        ledger.insert(rng.randrange(len(ledger) + 1), {"kind": "trace", "id": 1000 + k, "open": start, "close": start + 0.01})
+    (folder / LEDGER).write_text("".join(json.dumps(line) + "\n" for line in ledger), encoding="utf-8")
+    with (folder / "trace.jsonl").open("a", encoding="utf-8") as trace:
+        trace.write("".join(json.dumps({"record": "plan", "index": k, "part": "start", "fields": {}}) + "\n" for k in range(count)))
+    return folder
+
+
+@pytest.mark.parametrize("case, planted", [
+    ("clean", CLEAN),
+    ("i", {**CLEAN, "calls": [("task", 7, True), ("causal_diagnosis", ADVISOR, True)]}),
+    ("iii", {**CLEAN, "spans": [(ADVISOR, "answered"), (ADVISOR, "error_answer")]}),
+    ("ii", {**CLEAN, "calls": [*CLEAN["calls"], ("causal_diagnosis", ADVISOR, False)]}),
+    ("iv", {**CLEAN, "calls": [("task", 7, False), *CLEAN["calls"]]}),
+    ("v", {**CLEAN, "model_calls": 4}),
+])
+def test_trace_lines_among_the_calls_change_no_check(tmp_path, case, planted):
+    """The clean episode and each planted case give the same problems and warnings with writes of the trace among the lines of
+    their ledger as without them."""
+    plain = checks.outside_call_checks(episode(tmp_path / "plain", **planted), META, "run/ep")
+    for seed in range(5):
+        traced = with_trace_lines(episode(tmp_path / f"traced{seed}", **planted), 1 + seed, seed)
+        assert checks.outside_call_checks(traced, META, "run/ep") == plain, (case, seed)
+
+
+def test_a_ledger_that_holds_the_trace_alone_is_checked_as_an_episode_without_the_ledger(tmp_path):
+    """On a row without an outside server the ledger holds the writes of the trace alone. A call line of an action server that
+    took no step while the episode was open, which warning (iv) names on a ledger of calls (the control, with one request line),
+    gives nothing there, as it gives nothing on the same folder without the ledger."""
+    unstepped = {**CLEAN, "calls": [("task", 7, False), *CLEAN["calls"]], "spans": [], "requests": 0, "model_calls": 0}
+    control = episode(tmp_path / "control", **{**unstepped, "requests": 1})
+    problems, warnings = checks.outside_call_checks(control, META, "run/ep")
+    assert problems == [] and len(warnings) == 1 and "took no step" in warnings[0], (problems, warnings)
+    folder = with_trace_lines(episode(tmp_path / "alone", **unstepped), 3, 0)
+    assert {json.loads(text)["kind"] for text in (folder / LEDGER).read_text(encoding="utf-8").splitlines()} == {"trace"}
+    assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])
+    (folder / LEDGER).unlink()
+    assert checks.outside_call_checks(folder, META, "run/ep") == ([], [])

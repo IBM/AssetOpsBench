@@ -43,6 +43,28 @@ def test_a_nested_value_that_the_record_changes_in_place_enters_the_end_line(tmp
     assert episode_trace.records(tmp_path) == {"plan": plans}
 
 
+def test_the_deep_copy_of_the_start_fields_falls_inside_the_span_of_the_trace_write(tmp_path):
+    """The copy of the start fields that started keeps for ended is part of the write of the trace, so the one span of the
+    ledger that times the start line, which the thinking clock credits, holds it: a field whose deep copy reads the monotonic
+    clock and then waits is copied after the open and before the close of that span."""
+    import time
+
+    from CausalDiagnosis.utils import outside_calls
+
+    copied, wait = [], 0.002
+
+    class Clocked:
+        def __deepcopy__(self, memo):
+            copied.append(time.monotonic())
+            time.sleep(wait)
+            return self
+    with outside_calls.episode(tmp_path, ()), episode_trace.bound(tmp_path):
+        episode_trace.started(episode_trace.MODEL_CALL, 0, {"prompt": "p", "clocked": Clocked()})
+    spans = [json.loads(text) for text in (tmp_path / outside_calls.NAME).read_text(encoding="utf-8").splitlines()]
+    assert len(copied) == 1 and [span["kind"] for span in spans] == [outside_calls.TRACE], (copied, spans)
+    assert spans[0]["open"] <= copied[0] < copied[0] + wait <= spans[0]["close"], (copied, spans)
+
+
 def test_outside_an_episode_nothing_is_written_and_a_line_that_a_kill_cut_short_is_left_out(tmp_path):
     """The control: a record outside a binding enters its list and no trace. A record with an end line alone, as a failed token
     count is written at once, keeps every field, a plan with its start line alone keeps its decision, and a last line without its

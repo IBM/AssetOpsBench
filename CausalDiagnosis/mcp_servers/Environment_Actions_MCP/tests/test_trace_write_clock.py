@@ -124,6 +124,19 @@ def test_a_trace_line_before_the_handover_changes_nothing_and_one_behind_the_cur
     assert episode.load_state(path)["trace_spans"] == {}
 
 
+def test_a_trace_line_that_opens_before_the_handover_and_closes_after_it_is_not_taken(tmp_path):
+    """A write of the trace in flight at the handover belongs to the play before it: read_outside_calls does not take its span,
+    so none of its instants after the handover leaves the charge, while a write that opens after the handover is credited whole."""
+    path = started(tmp_path)
+    trace(path, 1, H - 1.0, H + 1.0)
+    trace(path, 2, H + 2.0, H + 4.0)
+    state = episode.load_state(path)
+    episode.read_outside_calls(state, path.parent)
+    assert state["trace_spans"] == {"2": [H + 2.0, H + 4.0]}
+    assert serve(path, H + 10.0) == 10.0 - 2.0
+    assert episode.load_state(path)["trace_seconds"] == 2.0
+
+
 def test_a_trace_line_cut_short_credits_nothing_and_after_the_call_credits_nothing_behind_the_cursor(tmp_path):
     """A kill inside the write of a ledger line leaves part of one line, which no read takes; a line that comes whole after the
     counted call it belonged to lies behind the cursor, so a late record charges more and never less."""
