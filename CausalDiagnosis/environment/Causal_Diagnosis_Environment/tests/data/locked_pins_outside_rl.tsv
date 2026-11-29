@@ -1,4 +1,4 @@
-# The packages of uv.lock before the package group rl, name and version, which no lock run may move
+# The packages of uv.lock outside the package group rl, name and version, which no lock run may move
 accelerate	1.14.0
 aiofile	3.12.3
 aiohappyeyeballs	2.6.1
@@ -67,6 +67,7 @@ google-auth	2.49.2
 google-genai	1.73.1
 googleapis-common-protos	1.74.0
 granite-tsfm	0.3.6
+greenlet	3.5.6
 griffelib	2.0.2
 h11	0.16.0
 hf-xet	1.2.0
@@ -132,6 +133,7 @@ markdown-it-py	4.0.0
 markupsafe	3.0.3
 matplotlib-inline	0.2.2
 mcp	1.26.0
+mdextractor	2025.4.231259
 mdurl	0.1.2
 mistune	3.3.3
 more-itertools	10.8.0
@@ -185,6 +187,7 @@ pendulum	3.2.0
 pexpect	4.9.0
 pillow	11.3.0
 platformdirs	4.9.2
+playwright	1.65.2
 pluggy	1.6.0
 proglog	0.1.12
 prometheus-client	0.24.1
