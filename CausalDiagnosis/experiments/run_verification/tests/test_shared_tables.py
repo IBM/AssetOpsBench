@@ -7,9 +7,10 @@ from pathlib import Path
 
 from CausalDiagnosis.utils.paths import ROOT
 from CausalDiagnosis.experiments.run_verification.tests.test_replay_check import scripted  # noqa: F401  the scripted runs of the session
-# the shortest orders that showed the fault: the AssetOpsBench run of the fixture scripted is made first and records the
-# label table, test_resume's runs play a configuration without a table of its own, test_fillers' runs add the labels of the
-# development starts of the preset base, and the cached run is replayed
+# a run that records the label table first, then the runs that may add a table, then the replay of the recorded run, so that
+# the replay passes only if those runs left the tables it recorded as they were: the AssetOpsBench run of the fixture scripted
+# records the label table, test_resume's runs play a configuration without a table of its own, test_fillers' runs add the
+# labels of the development starts of the preset base, and the cached run is replayed
 SEQUENCE = ("CausalDiagnosis/experiments/run_verification/tests/test_verify_results_folder.py::test_a_run_on_the_assetopsbench_servers_replays_through_its_servers_and_a_tampered_receipt_is_caught",
             "CausalDiagnosis/experiments/episode_runners/tests/test_resume.py::test_a_run_cut_at_the_boundary_of_an_episode_and_taken_up_equals_the_uninterrupted_run",
             "CausalDiagnosis/experiments/episode_runners/tests/test_fillers.py::test_a_filler_plays_the_development_starts_without_a_judge_outside_every_grid_folder",
@@ -18,6 +19,9 @@ SEQUENCE = ("CausalDiagnosis/experiments/run_verification/tests/test_verify_resu
 
 
 def test_a_run_of_the_session_replays_after_a_module_that_adds_a_label_table():
+    # the inner session inherits the environment of this one, its variable of the copies included, and the root conftest.py finds
+    # the default files without that variable, so the inner session starts from copies of the default files of the tree, not from
+    # the copies of this session
     done = subprocess.run([sys.executable, "-m", "pytest", *SEQUENCE, "-q", "-p", "no:cacheprovider", "-p", "no:randomly", "--tb=line"],
                           cwd=ROOT, capture_output=True, text=True, env=os.environ.copy(), timeout=1800)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-2000:]

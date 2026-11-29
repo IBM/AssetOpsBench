@@ -3,7 +3,10 @@
 labels.json of the environment, are read and written as copies in pytest's temporary folder, so that no test writes the files a run in the same tree
 reads, and a session that changes a default file fails at its end. The variable that dataset_packages.TABLE_COPIES names maps
 every default file to its copy for the processes that a test starts with the environment of the session, whose modules take
-their table paths through dataset_packages.table_path. No
+their table paths through dataset_packages.table_path. The default files are found in a process without that variable, so that
+a session that inherits it, as the inner session of the order test of test_shared_tables.py does, still copies the default files
+of the tree, keys the variable by them and watches them at its end; every session, whoever starts it, starts from copies of the
+default files of the tree. No
 test reaches the real uv: AssetOpsBench's runners launch a server named by its entry point with `uv run <name>` from the
 repository root, which syncs the repository's .venv to uv.lock, and the MCP client hands a server only PATH and a few other
 variables, so a stub named uv first on PATH, which refuses every launch and records it, is the guard that reaches it. A session
@@ -93,7 +96,14 @@ def table_copies(tmp_path_factory):
     from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports
 
     tables = {(module, attribute): importlib.import_module(module) for module, attribute in ports.generated_tables()}
-    defaults = {key: Path(getattr(module, key[1])) for key, module in tables.items()}
+    # a module of a table takes its path through the variable at import, so in a session that inherits the variable its path is
+    # a copy of the outer session; a process started without the variable names the default files
+    listing = ("import importlib, json; from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports; print(json.dumps("
+               "[[m, a, str(getattr(importlib.import_module(m), a))] for m, a in ports.generated_tables()]))")
+    plain = {name: value for name, value in os.environ.items() if name != ports.TABLE_COPIES}
+    found = subprocess.run([sys.executable, "-c", listing], check=True, capture_output=True, text=True, cwd=ROOT, env=plain).stdout
+    defaults = {(module, attribute): Path(path) for module, attribute, path in json.loads(found)}
+    assert defaults.keys() == tables.keys(), (sorted(defaults), sorted(tables))
     before = {key: _md5(path) for key, path in defaults.items()}
     folder = tmp_path_factory.mktemp("tables")
     with pytest.MonkeyPatch.context() as patch:
