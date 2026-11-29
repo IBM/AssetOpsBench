@@ -1,6 +1,6 @@
 """The per-tier classifiers of the greedy policy (CausalDiagnosis/environment/reference_policies/tier_classifiers.py): the linear algebra, the stratified
 folds, the cross-fit, the observation model, the information gain, the lookup keyed by served values, and the features,
-which are the served statistics alone."""
+which are the served statistics alone, and the threshold at which the policy commits."""
 import dataclasses
 import random
 from pathlib import Path
@@ -10,6 +10,7 @@ import pytest
 from CausalDiagnosis.environment.reference_policies.tier_classifiers import (COMBOS, N_FOLDS, PROFILE, SERVED_SUFFIXES, TIERS, TierClassifiers,
                                     cross_fitted_predictions, lda_fit, lda_predict, scatter, solve_spd, stratified_folds)
 from CausalDiagnosis.datasets.dataset_loader.recordings import public_name
+from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data  # noqa: F401
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, LEVELS, TIER_SENSORS, build_blocks, default_facts_path, group_features, load_cycles
 from CausalDiagnosis.environment.reference_policies.greedy_policy import ServedClassifiers, expected_information_gain
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import served_values
@@ -129,3 +130,63 @@ def test_the_classifiers_read_only_the_statistics_that_a_reading_serves():
     shuffled = {n: rng.sample([c.features[n] for c in CYCLES], len(CYCLES)) for n in withheld}
     cycles = [dataclasses.replace(c, features={**c.features, **{n: shuffled[n][k] for n in withheld}}) for k, c in enumerate(CYCLES)]
     assert TierClassifiers(cycles, BLOCKS).predicted == CLF.predicted
+
+
+def test_commit_threshold_is_the_function_of_e11_on_the_prices_of_the_episode(monkeypatch, tiny):
+    """On a row priced in money the greedy reference submits at E11 on the prices of its episode, 1 - C_t / (C_u + C_d), with C_t
+    the cheapest affordable read, C_u the cheapest work order (part and repair charge) and C_d the misdiagnosis price, read here
+    from the prices of the default row, the price table full_tier_high and the tiny asset, for every set of affordable groups.
+    In episodes of the two priced rows of the rig every read is bought below the threshold of its step, computed on the prices of
+    the episode, and a submission below it comes where no affordable group gains. On the free base row, whose cost unit is calls,
+    the rule is not evaluated."""
+    from itertools import combinations
+
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
+    from CausalDiagnosis.environment.reference_policies import greedy_policy
+    from CausalDiagnosis.environment.reference_policies.policies import run_episode
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import apply_price_table, load_config, load_price_table
+    from CausalDiagnosis.utils.public_rules.decision_threshold import one_component_threshold
+
+    priced = {"default": EpisodeConfig(), "full_tier_high": apply_price_table(EpisodeConfig(), load_price_table("full_tier_high"))}
+    for prices in [config.prices for config in priced.values()] + [tiny.default_config().prices]:
+        cheapest_order = min(prices["parts"].values()) + prices["repair_charge"]
+        for k in range(1, len(prices["read"]) + 1):
+            for affordable in combinations(sorted(prices["read"]), k):
+                c_t = min(prices["read"][g] for g in affordable)
+                assert greedy_policy.commit_threshold(prices, list(affordable)) == one_component_threshold(c_t, cheapest_order, prices["misdiagnosis"])
+    real, served, asked = greedy_policy.commit_threshold, ServedClassifiers(CLF, CYCLES), []
+
+    def spy(prices, affordable):
+        asked.append((prices, list(affordable), real(prices, affordable)))
+        return asked[-1][2]
+
+    class Watched(greedy_policy.GreedyPolicy):
+        def _investigate(self, obs):
+            before = len(asked)
+            action = super()._investigate(obs)
+            calls = asked[before:]
+            gains = [greedy_policy.expected_information_gain(self.belief, self._next_rows(self.tier_of_group[g])) for g in calls[0][1]] if calls else []
+            steps.append((max(self.belief), calls, action["type"], gains))
+            return action
+
+    monkeypatch.setattr(greedy_policy, "commit_threshold", spy)
+    for name, config in priced.items():
+        env = HydraulicRigEnv(CYCLES, BLOCKS, config)
+        for seed in range(4):
+            steps = []
+            run_episode(env, Watched(served), seed)
+            assert steps[-1][2] == "submit_diagnosis" and all(kind == "read_sensors" for _top, _calls, kind, _gains in steps[:-1]), (name, seed)
+            for top, calls, kind, gains in steps:
+                assert all(prices == config.prices for prices, _affordable, _threshold in calls), (name, seed)
+                if kind == "read_sensors":
+                    assert len(calls) == 1 and top < calls[0][2], (name, seed, top, calls)
+                elif calls:
+                    assert top >= calls[0][2] or max(gains) <= 0, (name, seed, top, calls, gains)
+    monkeypatch.setattr(greedy_policy, "commit_threshold", lambda *args: pytest.fail("the threshold was evaluated on a row priced in calls"))
+    _name, base = load_config("base")
+    assert base.cost_unit() == "calls"
+    env = HydraulicRigEnv(CYCLES, BLOCKS, base)
+    for seed in range(4):
+        log = run_episode(env, greedy_policy.GreedyPolicy(served), seed)
+        assert any(e["event"] == "read" for e in log) and any(e["event"] == "submit_diagnosis" for e in log)

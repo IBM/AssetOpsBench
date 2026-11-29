@@ -49,7 +49,7 @@ def inputs(runs_root):
         record = ledger.load(run_dir) if (run_dir / ledger.LEDGER).exists() else None
         entries.append({"run": run_dir.name, "ledger_sha256": ledger.sha256_of(run_dir / ledger.LEDGER),
                         "ledger_status": record.get("status") if record else None, "episodes": len(read_rows(run_dir)),
-                        "seeds": meta.get("seeds"), "episode_set": {**{k: meta.get(k) for k in ("starts", "master_seed", "seed_pool", "replicate")},
+                        "seeds": meta.get("seeds"), "episode_set": {**{k: meta.get(k) for k in ("starts", "master_seed", "replicate")},
                                                         **({"fraction": meta["fraction"]} if meta.get("fraction") is not None else {})},
                         "asset_id": asset_of(meta), "identity": pooling_rules.identity_of(meta), "commit": pooling_rules.commit_of(meta), "stamp": meta.get("stamp"),
                         "card": pooling_rules.card_of(meta)})

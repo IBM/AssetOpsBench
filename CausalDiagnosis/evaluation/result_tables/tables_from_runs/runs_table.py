@@ -34,7 +34,7 @@ def run_lines(episodes):
         run_dir = Path(eps[0]["run_dir"])
         meta = read_json(run_dir / "run.json", {})
         key = run_dir if meta.get("replicate") is None else (
-            pooling_rules.condition_of(meta), *(str(meta.get(k)) for k in ("starts", "master_seed", "seed_pool", "replicate_rule")))
+            pooling_rules.condition_of(meta), *(str(meta.get(k)) for k in ("starts", "master_seed", "replicate_rule")))
         lines.setdefault(key, []).append((run_dir, meta, eps))
     return [sorted(runs, key=lambda run: (run[1].get("replicate") or 0, run[0].name)) for runs in lines.values()]
 

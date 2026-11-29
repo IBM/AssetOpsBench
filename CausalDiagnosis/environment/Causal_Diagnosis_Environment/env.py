@@ -133,6 +133,11 @@ class HydraulicRigEnv:
         self.candidates = self.source.start_candidates(self.config)
         if not self.candidates:
             raise ValueError("no start combination satisfies the fault rule within the allowed set")
+        for combination in self.candidates:  # a seed enters a start state by its entry offset (start_of)
+            offsets = [entry for _window_start, entry in self.source.starts(combination)]
+            if len(set(offsets)) != len(offsets):
+                raise ValueError(f"the start states of {list(combination)} in the data of {self.config.asset_id} differ in the window start "
+                                 "alone, and a seed enters a start state by its entry offset, so the seeds cannot count them")
         self.normal_ranges = self.source.normal_ranges
         self._starts = {}  # seed -> (combination, window start, entry offset) of its episode
         self._handlers = {
@@ -148,12 +153,12 @@ class HydraulicRigEnv:
 
     # ----- episode control -----
     def reset(self, seed):
-        """Draw the episode from the seed, in this order: the hidden combination (unless config.start names it), the
-        served window and the degradation schedule, then the uniforms of the hazard and the fix history from generators of
-        their own. A source that records the work orders of a start gives the fix history while its card is on. Returns the
-        first envelope, whose result is the asset profile."""
+        """Start the episode of the seed: its start state (start_of), entered at its entry offset with no draw, then the
+        degradation schedule from the generator of the seed, and the uniforms of the hazard and the fix history from generators
+        of their own, as in an episode whose configuration anchors that state. A source that records the work orders of a start
+        gives the fix history while its card is on. Returns the first envelope, whose result is the asset profile."""
         self._rng = random.Random(seed)
-        hidden, offset = self._start_draw(self._rng)
+        hidden, offset = self._start_draw(seed)
         self.initial = hidden
         self.source.forget()
         self.clock = RigClock(self.config, self.source, self._rng, hidden, offset)
@@ -188,25 +193,27 @@ class HydraulicRigEnv:
         return self.envelope(self.public_profile())
 
     def start_of(self, seed):
-        """(combination, window start, entry offset) of the episode of the seed, the state that reset(seed) reaches, learned
-        without a reset where the source draws its start alone: the first draws of reset from a generator of the seed. The
-        state is a function of the seed, the configuration and the world, which the environment holds for its whole life, so
-        it is kept per seed, and reset keeps the state it reaches as well."""
+        """(combination, window start, entry offset) of the episode of the seed, the state that reset(seed) reaches, computed
+        from the candidates and source.starts with no reset and no draw (_start_draw). The state is a function of the seed, the
+        configuration and the world, which the environment holds for its whole life, so it is kept per seed, and reset keeps the
+        state it reaches as well."""
         if seed not in self._starts:
-            if hasattr(self.source, "draw_start"):
-                rng = random.Random(seed)
-                hidden, offset = self._start_draw(rng)
-                self._starts[seed] = (hidden, *self.source.draw_start(hidden, rng, offset))
-            else:
-                self.reset(seed)
+            hidden, offset = self._start_draw(seed)
+            self._starts[seed] = (hidden, *next(state for state in self.source.starts(hidden) if state[1] == offset))
         return self._starts[seed]
 
-    def _start_draw(self, rng):
-        """The first draw of an episode from its generator: (hidden combination, entry offset), the fixed start of the
-        configuration, or a choice among the candidates whose entry offset the source draws (None)."""
+    def _start_draw(self, seed):
+        """(hidden combination, entry offset) of the episode of the seed: the fixed start of the configuration, or the count over
+        the start states, the candidate c_i with i = seed mod C of the C candidates at its start state k = seed div C, the
+        (k mod n)-th of the n states that source.starts(c_i) lists, so the seeds kC to kC + C - 1 hold every candidate once and the
+        first n seeds of a candidate enter its n start states once each. A negative seed is refused, since the seeds count from 0."""
+        if seed < 0:
+            raise ValueError(f"the seeds count the start states from 0, got {seed}")
         if self.config.start is not None:
             return tuple(self.config.start["combination"]), self.config.start["entry_offset"]
-        return rng.choice(self.candidates), None
+        combination = self.candidates[seed % len(self.candidates)]
+        states = self.source.starts(combination)
+        return combination, states[seed // len(self.candidates) % len(states)][1]
 
     @property
     def time(self):

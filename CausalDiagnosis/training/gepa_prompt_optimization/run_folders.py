@@ -16,7 +16,7 @@ def loop_identity(meta):
     from the rest, are left out, and so are the endpoints of the model and of the reflection model: a requeued job serves the same
     models at new addresses, so the names alone say which model a loop reads, as ledger.resume_refusal compares them."""
     code = meta.get("code") or {}
-    names = ("config_name", "config", "agent", "servers", "model", "starts", "master_seed", "seed_pool",
+    names = ("config_name", "config", "agent", "servers", "model", "starts", "master_seed",
              "training_variant", "training_fold", TRAINING_SPLIT_KEY, "adapter")
     gepa = {key: value for key, value in (meta.get("gepa") or {}).items() if key != "reflection_endpoint"}
     return {**{name: meta.get(name) for name in names}, "gepa": gepa, "store": (meta.get("backend") or {}).get("kind"),

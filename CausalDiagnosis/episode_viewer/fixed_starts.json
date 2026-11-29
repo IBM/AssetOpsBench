@@ -2,130 +2,129 @@
  "facts_sha256": "1a27f0939d9ceb0d63003f126fcaae4250b94f5f45a551ee653b7f0a76479e95",
  "master_seed": 42,
  "presets": {
-  "advanced_real_time": "130fb10b444c88976af1e48b199c7dbd1c642ad939e77b5cd5b6104af765bb18",
-  "advanced_real_time_token_clock": "130fb10b444c88976af1e48b199c7dbd1c642ad939e77b5cd5b6104af765bb18",
-  "base": "837eff2932057d515bf85a6aa69aed324d15d036521edc8e38a12235910f6cff",
-  "deterioration": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "deterioration_durations_off": "b6c7fa1ca592b6ee22e48be7438b5307a041be764c52c18d15a9d509ecb37a18",
-  "deterioration_failure_off": "247507b1c9827d7e7b6c9d89564e1773ceaf45310486e69d7a4d538ca4398af3",
-  "deterioration_misdiagnosis_budget": "a6be69be73714a6dcf4f8687e61e8f48fc936b1e0189bcaab96c8f8a7e32b121",
-  "deterioration_mode_none": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "deterioration_thinking_off": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "deterioration_thinking_price_double": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "deterioration_thinking_price_half": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "deterioration_token_clock": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "priced": "82174bdb58d46b9cb4ab8369f82c7b9243d441433b1ae05f4ecd8435d666f4bb",
-  "real_time": "86376afa98ea3ad31aebf4c01496747233bf8af932a4c1d70665ddd02bd46972",
-  "real_time_token_clock": "86376afa98ea3ad31aebf4c01496747233bf8af932a4c1d70665ddd02bd46972",
-  "repair_rules": "247507b1c9827d7e7b6c9d89564e1773ceaf45310486e69d7a4d538ca4398af3",
-  "repair_rules_token_clock": "247507b1c9827d7e7b6c9d89564e1773ceaf45310486e69d7a4d538ca4398af3",
-  "scheduled": "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d",
-  "static": "29ed3e32f8407390177fe0821858997841157daf40d9246daf40d65e42283d22",
-  "static_zero_durations": "8763bb2aedc77fbe17d625c1d1dbb13ff5a3d012533f9acf6d643bccaa85314a",
-  "timed": "29ed3e32f8407390177fe0821858997841157daf40d9246daf40d65e42283d22"
+  "advanced_real_time": "e3feb8163a5491430a2f0a9530d1a41a9851c3900644cfd3d25a7ef43c3bf62d",
+  "advanced_real_time_token_clock": "e3feb8163a5491430a2f0a9530d1a41a9851c3900644cfd3d25a7ef43c3bf62d",
+  "base": "0ba396308621818383dd9425221b876e5f0e53de369c8422be512d6b28c6b2e4",
+  "deterioration": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "deterioration_durations_off": "223b9ecf418e4d653285a44da6500a4f47067cfd584ea12896c7b9002e7e2eda",
+  "deterioration_failure_off": "4cd13224fe2a4485c3f7adbb82442d2ddd7e9edad6dca8b753b20eb9ce9eb896",
+  "deterioration_misdiagnosis_budget": "7e18ed44f3ffd4922edb1ffa69bdfd0980fe29f0aa927b6eb5ad7154cfb9a71a",
+  "deterioration_mode_none": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "deterioration_thinking_off": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "deterioration_thinking_price_double": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "deterioration_thinking_price_half": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "deterioration_token_clock": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "priced": "c38ece0053bd683d2c41013148b182fd73c3ef314064fe1ba47886883b447c8c",
+  "real_time": "1865fbafcee4560f23a96294dec36352a136400fe0c1c4bdf3154abe3d1b1328",
+  "real_time_token_clock": "1865fbafcee4560f23a96294dec36352a136400fe0c1c4bdf3154abe3d1b1328",
+  "repair_rules": "4cd13224fe2a4485c3f7adbb82442d2ddd7e9edad6dca8b753b20eb9ce9eb896",
+  "repair_rules_token_clock": "4cd13224fe2a4485c3f7adbb82442d2ddd7e9edad6dca8b753b20eb9ce9eb896",
+  "scheduled": "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0",
+  "static": "fc4b57c30c5a284ede2a804ff59e17ba704ae8c28c8be06599f8fce9c7466e0c",
+  "static_zero_durations": "0c4d410273b21dac374540f6be6773c7b93849d2595ce1463b47f4a5255b4cd5",
+  "timed": "fc4b57c30c5a284ede2a804ff59e17ba704ae8c28c8be06599f8fce9c7466e0c"
  },
- "rule": "separable when the greedy reference, after reading without charge the recordings of the start that the AssetOpsBench rows record before cycle 0, and where a clock runs on the row the live recordings it then plays, submits the start combination, every level, in more than half of its rollouts on the seeds after the evaluation pool, its most probable combination after the record standing for its submission where no clock runs",
+ "rule": "separable when the reference classifiers, after reading without charge the recordings of the start that the AssetOpsBench rows record before cycle 0, and where a clock runs on the row each live recording once through the sensor group of the most channels whose cycle the budget left pays beside the repair of every component, submit the start combination, every level, as their most probable combination in more than half of its rollouts, one from each of its start states",
  "rules": {
-  "130fb10b444c88976af1e48b199c7dbd1c642ad939e77b5cd5b6104af765bb18": {
+  "0ba396308621818383dd9425221b876e5f0e53de369c8422be512d6b28c6b2e4": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "247507b1c9827d7e7b6c9d89564e1773ceaf45310486e69d7a4d538ca4398af3": {
+  "0c4d410273b21dac374540f6be6773c7b93849d2595ce1463b47f4a5255b4cd5": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "29ed3e32f8407390177fe0821858997841157daf40d9246daf40d65e42283d22": {
+  "1865fbafcee4560f23a96294dec36352a136400fe0c1c4bdf3154abe3d1b1328": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "82174bdb58d46b9cb4ab8369f82c7b9243d441433b1ae05f4ecd8435d666f4bb": {
+  "223b9ecf418e4d653285a44da6500a4f47067cfd584ea12896c7b9002e7e2eda": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "837eff2932057d515bf85a6aa69aed324d15d036521edc8e38a12235910f6cff": {
+  "4cd13224fe2a4485c3f7adbb82442d2ddd7e9edad6dca8b753b20eb9ce9eb896": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "86376afa98ea3ad31aebf4c01496747233bf8af932a4c1d70665ddd02bd46972": {
+  "7e18ed44f3ffd4922edb1ffa69bdfd0980fe29f0aa927b6eb5ad7154cfb9a71a": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "8763bb2aedc77fbe17d625c1d1dbb13ff5a3d012533f9acf6d643bccaa85314a": {
+  "c38ece0053bd683d2c41013148b182fd73c3ef314064fe1ba47886883b447c8c": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "a6be69be73714a6dcf4f8687e61e8f48fc936b1e0189bcaab96c8f8a7e32b121": {
+  "d0e702572490236c52738b68f8adf5c36e5212bf7cab858034211a53fafc8bf0": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "b6c7fa1ca592b6ee22e48be7438b5307a041be764c52c18d15a9d509ecb37a18": {
+  "e3feb8163a5491430a2f0a9530d1a41a9851c3900644cfd3d25a7ef43c3bf62d": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   },
-  "b818d0451073efadf090dce7fa3f9e6bc7c22ccf116fb1de42bfc04feb9c2f4d": {
+  "fc4b57c30c5a284ede2a804ff59e17ba704ae8c28c8be06599f8fce9c7466e0c": {
    "inseparable": {
-    "development_seed": 3,
-    "evaluation_seed": 4
+    "development_seed": 1,
+    "evaluation_seed": 48
    },
    "separable": {
-    "development_seed": 45,
-    "evaluation_seed": 52
+    "development_seed": 0,
+    "evaluation_seed": 47
    }
   }
- },
- "seed_pool": 8
+ }
 }

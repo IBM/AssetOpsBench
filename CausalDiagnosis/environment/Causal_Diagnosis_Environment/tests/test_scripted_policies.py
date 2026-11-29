@@ -5,7 +5,7 @@ repair of every faulty component in priority order and finishes. WaitThenOneVisi
 last drop that the schedule or the hazard table brings before the first close of the oracle policy, creates one visit for
 every component faulty by then, waits for its closes and finishes. The first is the path that a hold in force at the end must not pass, the
 second a passing path beside the oracle policy, which is no reference policy, so no test sets it against the oracle. The
-seeds are those of the reference policies, the evaluation pool and the replicates of every start. Every test asserts a
+seeds are those of the reference policies, the reserved round and the replicates of every start. Every test asserts a
 relation and no value of the data."""
 from CausalDiagnosis.utils.paths import CONFIGS, preset_path
 import copy
@@ -17,7 +17,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import Hydraul
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.gymnasium_wrapper import oracle_cost
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.layers import compose
 from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy, run_episode
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import EVALUATION_POOL, REPLICATES, combination_seeds, sampled_combination_seeds
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES, combination_seeds, sampled_combination_seeds
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import released_from_env, reward, verify
 
 PRESETS = CONFIGS
@@ -141,7 +141,7 @@ def played(world):
     for row in ROWS:
         config = compose(json.loads(preset_path(row).read_text(encoding="utf-8")))
         probe = HydraulicRigEnv(cycles, blocks, config)
-        seeds = sorted(set(combination_seeds(probe, EVALUATION_POOL)) | set(sampled_combination_seeds(probe, replicates=REPLICATES)))
+        seeds = sorted(set(combination_seeds(probe, 1)) | set(sampled_combination_seeds(probe, replicates=REPLICATES)))
         for seed in seeds:
             cost = oracle_cost(HydraulicRigEnv(cycles, blocks, config), seed)
             for name, make in (("oracle", OraclePolicy), ("emergency", EmergencyThenFinish), ("one_visit", WaitThenOneVisit)):

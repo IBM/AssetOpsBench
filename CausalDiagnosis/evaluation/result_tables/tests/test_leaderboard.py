@@ -177,7 +177,7 @@ def test_a_line_of_five_replicate_runs_is_one_line_of_the_page_over_their_pooled
     for r in range(1, 6):
         seeds = list(range(10 * r, 10 * r + 4))
         _run(runs, f"causal_r{r}", [_main_row(s, agent="causal_m", **{"pass": r == 1}) for s in seeds],
-             {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "seed_pool": 8, "seeds": seeds, "replicate": r, "replicate_rule": "rule",
+             {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "seeds": seeds, "replicate": r, "replicate_rule": "rule",
               "episodes_planned": 4, "started": f"2026-11-02T1{r}:00:00"})
     main, _, _ = _sections(_page(tmp_path, runs))
     causal, = _lines(main, CD_MCP)

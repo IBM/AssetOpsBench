@@ -1,6 +1,6 @@
 """The oracle policy (OraclePolicy) finishes within the budget on every start the paper reports, so that
 cost_oracle is defined on every reported episode: the combinations set (the smallest seed of each start combination) and
-the evaluation pool (the 8 smallest seeds of each combination, from which master seed 42 draws the evaluation set), under
+the REPLICATES replicates of the test set, the rounds 1 to REPLICATES of the count of the seeds, under
 the static and the timed presets, and its logs on the combinations set stay byte identical now that it submits the current
 combination for the scoring at the write time."""
 import json
@@ -17,7 +17,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy, run_episode
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import combination_seeds, sampled_combination_seeds
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES, combination_seeds, sampled_combination_seeds
 
 
 class StartOracle(OraclePolicy):
@@ -44,13 +44,13 @@ def test_the_oracle_s_logs_stay_byte_identical_now_that_it_submits_the_current_c
 
 
 @pytest.mark.parametrize("preset", ["static", "timed"])
-def test_the_oracle_finishes_within_the_budget_on_the_development_set_and_the_evaluation_pool(preset):
+def test_the_oracle_finishes_within_the_budget_on_the_development_set_and_the_test_set(preset):
     _facts, cycles, blocks = load_world()
     config = load_config(preset)[1]
     env = HydraulicRigEnv(cycles, blocks, config)
-    pool = combination_seeds(env, 8)
-    assert set(combination_seeds(env, 1)) <= set(pool) and set(sampled_combination_seeds(env, master_seed=42, pool=8)) <= set(pool)
-    for seed in pool:
+    reported = combination_seeds(env, REPLICATES + 1)
+    assert set(combination_seeds(env, 1)) | set(sampled_combination_seeds(env, REPLICATES)) == set(reported)
+    for seed in reported:
         log = run_episode(env, OraclePolicy(env), seed)
         end = log[-1]
         assert end["reason"] == "finish" and end["final"] == [HEALTHY[c] for c in COMPONENTS] and end["cost"] <= config.budget, (seed, end["cost"])

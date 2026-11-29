@@ -72,8 +72,8 @@ class EvidenceSource(Protocol):
     the plain statistic of every channel, and window is the window open now, whose start and entry offset the clock
     reports. A source may also have fix_history(state), the recorded work orders of a start in the form of
     draw_fix_history (CausalDiagnosis/environment/Causal_Diagnosis_Environment/layers/layer_4_repair_rules.py), which the environment then serves while the fix
-    history card is on. A source may also have draw_start(state, rng, offset), the window start and entry offset that
-    open would draw, which lets the environment learn the start state of a seed without a reset, and outside(record), the
+    history card is on. A source may also have draw_start(state, rng, offset), the window start of the first window that
+    open serves at the entry offset the environment counted from the seed, and outside(record), the
     normal range fields of a record outside their normal range, which lets it check the alarms of the cycles played since its
     last check alone."""
 
@@ -81,10 +81,10 @@ class EvidenceSource(Protocol):
     window: Optional[dict]
 
     def start_candidates(self, config) -> list:
-        """The hidden starts that reset may draw under the fault rule and config.allowed, sorted."""
+        """The hidden starts that reset may enter under the fault rule and config.allowed, sorted."""
 
     def starts(self, combination) -> list:
-        """Every (window start, entry offset) that open can draw for the combination."""
+        """Every (window start, entry offset) that open can enter for the combination."""
 
     def forget(self) -> None:
         """Drop the windows of the last episode, before the clock opens the start window of the next."""
@@ -119,7 +119,7 @@ class RecordingSource:
         self.cycles = cycles
         self.blocks = blocks
         self.window = None
-        self.entry = None  # the entry offset of the episode, drawn with its start window, which every later window shares
+        self.entry = None  # the entry offset of the episode, counted from its seed with its start window, which every later window shares
         self.served = {}  # combination -> the window that served it in this episode, which play() advances in place
         self._values = {}  # (recording index, channels) -> the served values, formatted once per source
         self._outside = {}  # recording index -> the normal range fields outside their normal range, in channel order
@@ -136,7 +136,7 @@ class RecordingSource:
         return sorted(k for k in self.blocks if config.within_fault_rule(k) and k not in moved)
 
     def starts(self, combination):
-        """Every (window start, entry offset) that open can draw for the combination: BLOCK_CAP entries, whatever the length
+        """Every (window start, entry offset) that open can enter for the combination: BLOCK_CAP entries, whatever the length
         of its block, since every window starts at the first recording, and none for a combination without a recording."""
         return [(0, e) for e in range(BLOCK_CAP)] if combination in self.blocks else []
 
@@ -144,19 +144,15 @@ class RecordingSource:
         """Drop the windows of the last episode, before the clock opens the start window of the next."""
         self.served, self.entry = {}, None
 
-    def draw_start(self, state, rng, offset=None):
-        """The (window start, entry offset) of the first window of an episode in the state, with the draws from rng that open
-        makes and nothing else changed: a seeded draw, or the given offset of an anchored start, which the environment
-        has checked against starts(). Every window starts at the first recording."""
-        if offset is not None:
-            return 0, offset
-        # the first draw stays so that the later draws of the episode's generator hold
-        rng.randrange(len(self.blocks[state]) - BLOCK_CAP + 1)
-        return 0, rng.randrange(BLOCK_CAP)
+    def draw_start(self, state, rng, offset):
+        """The (window start, entry offset) of the first window of an episode in the state: the entry offset that the environment
+        counted from the seed or that an anchored start names, both among starts(), and nothing drawn from rng. Every window
+        starts at the first recording."""
+        return 0, offset
 
     def open(self, state, t, rng, offset=None):
-        """Serve the live segment of the state. The first window of an episode names its entry offset, a seeded draw or the
-        given offset of an anchored start, and every later window shares it and draws nothing, so the segments of an episode
+        """Serve the live segment of the state. The first window of an episode names its entry offset, the one the environment
+        counted from the seed or the one of an anchored start, and every later window shares it and draws nothing, so the segments of an episode
         tell nothing about its combinations. The clock plays cycles[(offset + played) % SEGMENT], so the segment is laid out
         from the entry offset on, which keeps the offset, the identity of the start and the index of the fits. A combination
         served before in the episode resumes its window where the rig left it, since a fresh window would put recordings

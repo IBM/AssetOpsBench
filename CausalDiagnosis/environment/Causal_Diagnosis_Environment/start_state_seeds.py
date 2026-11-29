@@ -1,14 +1,17 @@
 """Start states of an environment (CausalDiagnosis/docs/environment.md): the (combination, window start, entry offset)
-triples that env.reset can draw. Every combination gives one window start and BLOCK_CAP entry offsets, whatever the length
+triples that env.reset can enter. Every combination gives one window start and BLOCK_CAP entry offsets, whatever the length
 of its block.
+A seed is a count over the start states (env.start_of): the seed s enters the candidate c_i, i = s mod C, of the C start
+combinations at its start state s div C, so round k, the seeds kC to kC + C - 1, holds every start combination once at its
+start state k, and the first n seeds of a start, i, i + C and so on, enter its n start states once each. Round 0 holds the
+reserved seed of every start, replicate r of the test set is round r, and no seed is drawn, pooled or searched.
 A seed table maps every start state to the smallest seed whose reset reaches it, so an episode from any start state
 replays through the public reset(seed); for a scenario record, an environment whose config allows its one combination,
 the table lists the record's own seeds. An anchored start (config.start) fixes the state, so it needs no table.
-Every scan reads the start state of a seed through env.start_of, which learns it without a reset where the source can, so a
-scan leaves the environment as it found it, and the label seeds, the reserved seeds and the test states of an environment
-are kept per environment and arguments, since its configuration and world never change."""
+Every scan reads the start state of a seed through env.start_of, which needs no reset, so a scan leaves the environment as
+it found it, and it ends within a number of periods of the count, the seeds that enter every start state once, and the test
+states of an environment are kept per environment, since its configuration and world never change."""
 import math
-import random
 import weakref
 from fractions import Fraction
 
@@ -21,8 +24,6 @@ def combo_key(combination):
     joined by commas."""
     return ",".join(str(level) for level in combination)
 
-MAX_SEED = 1_000_000  # far beyond the seeds that the start states of a scenario class need
-EVALUATION_POOL = 8  # the smallest seeds of a start from which the evaluation set draws, the reserved seed among them
 REPLICATES = 5  # the start states of every start combination that the test set plays, one run of a grid line each
 # the share of the test set that a grid plays unless told otherwise (pending_grid_lines.py, tables_from_runs/): one whole replicate
 DEFAULT_FRACTION = "0.2"
@@ -30,10 +31,8 @@ DEFAULT_FRACTION = "0.2"
 WIRING_AGENTS = ("scripted",)
 # the rule of the replicates, which run.json records, so that a run of another rule never stands for a replicate of a grid line
 _KEPT = weakref.WeakKeyDictionary()  # environment -> {(table, arguments): the table}, for the life of the environment
-REPLICATE_RULE = ("replicate 1 is the seed that the master seed draws from the evaluation pool of the start less its reserved seed, "
-                  "or the first seed of that pool whose start state differs from that of the episode of the reserved seed when the draw replays it, "
-                  "and every further replicate is the smallest seed of the start after the earlier ones that is no rollout seed of its "
-                  "separability label and enters at an entry offset that neither the episode of the reserved seed nor an earlier replicate plays")
+REPLICATE_RULE = ("replicate r plays the seeds r x C to r x C + C - 1 of the configuration, every start combination once at its r-th "
+                  "start state, and round 0, the seeds 0 to C - 1, is reserved")
 # the rule of a cut look, which run.json records beside the fraction, so that a run of another rule never stands for its cells
 FRACTION_RULE = ("a cut look plays replicate 1 on the first ceil(f x replicates x combinations) start combinations of an order that "
                  "the master seed shuffles, the combinations that add a faulty level no earlier one holds first")
@@ -57,61 +56,49 @@ def start_states(env):
     return [(combo, w, e) for combo in env.candidates for w, e in env.source.starts(combo)]
 
 
-def combination_seeds(env, per_combination=1, after=0):
-    """The per_combination smallest seeds whose reset draws each start combination of the environment, after the `after`
-    smallest of each, flat and in candidate order, so that every line of a grid plays every combination its config allows
-    under the same seeds. The separability label plays the seeds after EVALUATION_POOL, so no rollout of a label replays an
-    evaluation episode or the episode of a reserved seed."""
-    found = {combo: [] for combo in env.candidates}
-    drawn = dict.fromkeys(env.candidates, 0)
-    for seed in range(MAX_SEED):
-        combo = env.start_of(seed)[0]
-        drawn[combo] += 1
-        seeds = found[combo]
-        if after < drawn[combo] and len(seeds) < per_combination:
-            seeds.append(seed)
-            if all(len(s) == per_combination for s in found.values()):
-                return [seed for combo in env.candidates for seed in found[combo]]
-    raise RuntimeError(f"seeds 0 to {MAX_SEED - 1} draw {sum(len(s) for s in found.values())} of the "
-                       f"{per_combination * len(found)} wanted episodes")
+def _period(env):
+    """The seeds of one period of the count, which enters every start state once at least: C times the most start states of
+    one start combination."""
+    return len(env.candidates) * max(len(env.source.starts(combo)) for combo in env.candidates)
 
 
-def sampled_combination_seeds(env, master_seed=42, pool=EVALUATION_POOL, replicates=1):
-    """The evaluation set of a grid, the test set of the paper, flat in replicate order: one seed per start combination in
-    candidate order for the first replicate, then for the second, and so on, which every line plays under the same seeds and
-    which replays from the master seed alone. The first replicate draws for every combination, by a generator seeded with
-    master_seed, one of the pool smallest seeds whose reset draws it, the smallest left out, the reserved seed that
-    combination_seeds plays, and where the drawn seed replays the start state of the episode of the reserved seed it takes
-    the first seed of the pool that does not (_off_reserved), since on a row without hidden processes the start state is the
-    whole episode. Every further replicate enters at a new start state of the combination (_further_replicates), so the
-    replicates of a start are distinct episodes, none replays the episode of the reserved seed and none plays a rollout seed of
-    the separability label."""
-    if pool < 2:
-        raise ValueError(f"the pool needs at least two seeds per combination, since the reserved seed is left out, got {pool}")
+def combination_seeds(env, per_combination=1):
+    """The per_combination smallest seeds whose reset enters each start combination of the environment, flat and in candidate
+    order, the rounds 0 to per_combination - 1 of the count, the seeds i, i + C and so on of the start c_i, so that every line
+    of a grid plays every combination its config allows under the same seeds."""
+    count = len(env.candidates)
+    return [i + k * count for i in range(count) for k in range(per_combination)]
+
+
+def state_seeds(env):
+    """{start combination c_i: its first n seeds i, i + C and so on below i + n x C, which enter its n start states once each in
+    the order of source.starts}, the seeds of one rollout per start state."""
+    count = len(env.candidates)
+    return {combo: [i + k * count for k in range(len(env.source.starts(combo)))] for i, combo in enumerate(env.candidates)}
+
+
+def sampled_combination_seeds(env, replicates=1):
+    """The test set of a grid, the test set of the paper, flat in replicate order: replicate r is round r of the count, one seed
+    per start combination in candidate order at its r-th start state, which every line plays under the same seeds. Round 0
+    holds the reserved seed of every start, which combination_seeds plays, so the REPLICATES replicates of a start enter start
+    states that differ from each other and from that of its reserved seed, since on a row without hidden processes the start
+    state is the whole episode. A start whose rounds 0 to REPLICATES enter fewer distinct start states, a start with fewer than
+    REPLICATES + 1 of them or the start of an anchored configuration, is refused by name."""
     if not 1 <= replicates <= REPLICATES:
         raise ValueError(f"the test set holds 1 to {REPLICATES} replicates of every start, got {replicates}")
-    found = {combo: [] for combo in env.candidates}
-    for seed in range(MAX_SEED):
-        seeds = found[env.start_of(seed)[0]]
-        if len(seeds) < pool:
-            seeds.append(seed)
-            if all(len(s) == pool for s in found.values()):
-                break
-    else:
-        raise RuntimeError(f"seeds 0 to {MAX_SEED - 1} draw {sum(len(s) for s in found.values())} of the {pool * len(found)} pool entries")
-    rng = random.Random(master_seed)
-    # the draw consumes the generator as it did before the replicates, so a moved start leaves every other draw as it stood
-    first = [_off_reserved(env, found[combo], rng.choice(found[combo][1:])) for combo in env.candidates]
-    if replicates == 1:
-        return first
-    further = _further_replicates(env, first, replicates - 1)
-    return first + [further[combo][k] for k in range(replicates - 1) for combo in env.candidates]
+    count = len(env.candidates)
+    for i, combo in enumerate(env.candidates):
+        entered = {_state_of(env, i + r * count) for r in range(REPLICATES + 1)}
+        if len(entered) < REPLICATES + 1:
+            raise ValueError(f"the seeds of the rounds 0 to {REPLICATES} enter {len(entered)} distinct start states of {list(combo)}, and the "
+                             f"test set needs {REPLICATES + 1}, the state of its reserved seed and one per replicate")
+    return [r * count + i for r in range(1, replicates + 1) for i in range(count)]
 
 
-def replicate_seeds(env, replicate, master_seed=42, pool=EVALUATION_POOL):
+def replicate_seeds(env, replicate):
     """The seeds of one replicate of the evaluation set, one per start combination in candidate order, which one run of a grid
     line plays."""
-    return sampled_combination_seeds(env, master_seed, pool, replicate)[(replicate - 1) * len(env.candidates):]
+    return sampled_combination_seeds(env, replicate)[(replicate - 1) * len(env.candidates):]
 
 
 def fraction_plan(text, replicates=REPLICATES):
@@ -174,69 +161,17 @@ def fold_line_empty(env, split, fold, fraction, master_seed=42):
     return not any(split[c][0] == fold for c in cut_combinations(env, fraction, master_seed) if c in split)
 
 
-def training_start_states(env, split, fold, master_seed=42, pool=EVALUATION_POOL):
+def training_start_states(env, split, fold):
     """The start states that the model of fold `fold` trains on, the one exclusion that the stream of
     the online loop of GEPA and the fine tuning share. split is the asset's registered split, {start combination: (fold, models
     that train on it)}, and the model of a fold is the model that holds that fold out: every start state of a combination whose
-    models name the fold that no replicate of the test set plays, so no test episode enters training. The list includes every
-    start state that only label rollouts or the episode of the reserved seed play, since no test number scores those episodes."""
+    models name the fold that no replicate of the test set plays, so no test episode enters training. The list includes the
+    start state of the reserved seed, round 0, and those of the rounds after REPLICATES, since no test number scores those
+    episodes."""
     _check_fold(split, fold)
-    tested = _kept(env, "tested", (master_seed, pool), lambda: frozenset(
-        _state_of(env, seed) for seed in sampled_combination_seeds(env, master_seed, pool, REPLICATES)))
+    tested = _kept(env, "tested", (), lambda: frozenset(_state_of(env, seed) for seed in sampled_combination_seeds(env, REPLICATES)))
     trains = {combination for combination, (_f, models) in split.items() if fold in models}
     return [state for state in sorted(start_states(env)) if state[0] in trains and state not in tested]
-
-
-def _off_reserved(env, pool, seed):
-    """seed, or the first seed of the pool after the reserved seed pool[0] whose start state differs from that of the episode
-    of the reserved seed when seed replays it."""
-    reserved = _state_of(env, pool[0])
-    if _state_of(env, seed) != reserved:
-        return seed
-    for other in pool[1:]:
-        if _state_of(env, other) != reserved:
-            return other
-    raise ValueError(f"every seed of the pool of {reserved[0]} replays the start state of the episode of its reserved seed")
-
-
-def _further_replicates(env, first, count):
-    """{start combination: the seeds of its replicates after the first}, count of each: the smallest seeds of the combination in
-    seed order that are no rollout seed of its separability label (label_seeds) and enter at an entry offset that neither the
-    episode of its reserved seed, its smallest seed, nor an earlier replicate plays, the first replicate being the seeds of
-    first. So no test seed is a label rollout seed and no test episode replays the episode of a reserved seed, while the label
-    rollouts and the test episodes share start states on many starts, since a block has ten entry offsets, and all of them
-    read recordings of the one block of the start."""
-    labels = label_seeds(env)
-    played = {}
-    for seed in (*combination_seeds(env, 1), *first):
-        state = _state_of(env, seed)
-        played.setdefault(state[0], set()).add(state)
-    out = {combo: [] for combo in env.candidates}
-    for seed in range(MAX_SEED):
-        if all(len(seeds) == count for seeds in out.values()):
-            return out
-        state = _state_of(env, seed)
-        combo = state[0]
-        if len(out[combo]) < count and seed not in labels[combo] and state not in played[combo]:
-            out[combo].append(seed)
-            played[combo].add(state)
-    raise RuntimeError(f"seeds 0 to {MAX_SEED - 1} hold {sum(len(s) for s in out.values())} of the {count * len(out)} further replicates")
-
-
-def label_seeds(env):
-    """{start combination: the seeds that the rollouts of its separability label play}, the ROLLOUTS smallest seeds after
-    EVALUATION_POOL of every start of the label's static configuration (separability.compute_table), whose fault rule may
-    allow starts that the configuration of env leaves out, so the seeds come from an environment of that configuration."""
-    return {combo: set(seeds) for combo, seeds in _kept(env, "label_seeds", (), lambda: _label_seeds(env)).items()}
-
-
-def _label_seeds(env):
-    # imported here, since separability imports this module
-    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
-    from CausalDiagnosis.environment.reference_policies.diagnosability_label import ROLLOUTS, static_config
-    label_env = HydraulicRigEnv(sorted(env.cycles.values(), key=lambda c: c.index), env.blocks, static_config(env.config))
-    seeds = combination_seeds(label_env, ROLLOUTS, after=EVALUATION_POOL)
-    return {combo: frozenset(seeds[i * ROLLOUTS:(i + 1) * ROLLOUTS]) for i, combo in enumerate(label_env.candidates)}
 
 
 def _state_of(env, seed):
@@ -244,14 +179,15 @@ def _state_of(env, seed):
 
 
 def seed_table(env):
-    """[(seed, combination, window start, entry offset)] in start-state order, each with the smallest seed reaching it."""
+    """[(seed, combination, window start, entry offset)] in start-state order, each with the smallest seed reaching it, all of
+    them within one period of the count."""
     wanted = set(start_states(env))
     first = {}
-    for seed in range(MAX_SEED):
+    for seed in range(_period(env)):
         first.setdefault(env.start_of(seed), seed)
         if len(first) == len(wanted):
             return [(first[s], *s) for s in sorted(first)]
-    raise RuntimeError(f"seeds 0 to {MAX_SEED - 1} reach {len(first)} of the {len(wanted)} start states")
+    raise RuntimeError(f"the seeds 0 to {_period(env) - 1}, one period of the count, reach {len(first)} of the {len(wanted)} start states")
 
 
 def split_folds(split):
@@ -278,7 +214,7 @@ def combination_folds(env, k, seed):
     return fault_folds(starts, list(env.config.components), k, seed)[0]
 
 
-def fold_replicate_seeds(env, split, replicate, fold, master_seed=42, pool=EVALUATION_POOL):
+def fold_replicate_seeds(env, split, replicate, fold):
     """The seeds of one replicate of the test set that the model of `fold` plays: those of the
     combinations of that fold, the fold the model holds out, in candidate order, so the K models together play each replicate
     once and no model plays a combination it trained on. A configuration with a start that the registered split does not hold
@@ -287,48 +223,50 @@ def fold_replicate_seeds(env, split, replicate, fold, master_seed=42, pool=EVALU
     outside = [combination for combination in env.candidates if combination not in split]
     if outside:
         raise ValueError(f"{outside[0]} is no start of the registered split, so no model of the split plays this configuration")
-    seeds = replicate_seeds(env, replicate, master_seed, pool)
+    seeds = replicate_seeds(env, replicate)
     return [seed for seed, combination in zip(seeds, env.candidates) if split[combination][0] == fold]
 
 
 def reserved_seeds(env):
-    """The seeds that no training episode plays, the reserved seed of every start and every rollout seed of a separability
-    label, so that training replays neither the episode of a reserved seed nor a label rollout, while it may share their
-    start states."""
-    return set(_kept(env, "reserved_seeds", (), lambda: frozenset(
-        set(combination_seeds(env, 1)) | {seed for seeds in label_seeds(env).values() for seed in seeds})))
+    """The seeds that no training episode plays, round 0, the reserved seed of every start, so that training never replays the
+    episode of a reserved seed, while it may share its start state."""
+    return set(combination_seeds(env, 1))
 
 
-def training_seeds(env, split, sample, fold, master_seed=42, pool=EVALUATION_POOL):
+def training_seeds(env, split, sample, fold):
     """The seeds of training sample `sample` of one fold, counted from 1, one per training start state of the fold in the order
     of training_start_states: the sample-th smallest seed that enters at the state and is no reserved seed, so the samples of a
-    state are distinct episodes."""
+    state are distinct episodes. Every period of the count enters every start state and round 0 lies in the first period, so
+    sample + 1 periods hold them."""
     if sample < 1:
         raise ValueError(f"the training samples count from 1, got {sample}")
-    states = training_start_states(env, split, fold, master_seed, pool)
+    states = training_start_states(env, split, fold)
     reserved = reserved_seeds(env)
     found = {state: [] for state in states}
-    for seed in range(MAX_SEED):
+    for seed in range((sample + 1) * _period(env)):
         if all(len(seeds) == sample for seeds in found.values()):
-            return [found[state][-1] for state in states]
+            break
         if seed in reserved:
             continue
         state = _state_of(env, seed)
         if state in found and len(found[state]) < sample:
             found[state].append(seed)
-    raise RuntimeError(f"seeds 0 to {MAX_SEED - 1} hold {sum(len(s) for s in found.values())} of the {sample * len(found)} training seeds")
+    return [found[state][sample - 1] for state in states]
 
 
-def training_stream(env, split, count, fold, first_seed=0, master_seed=42, pool=EVALUATION_POOL, skip_per_state=0):
+def training_stream(env, split, count, fold, first_seed=0, skip_per_state=0):
     """The stream of the online loop of GEPA on one fold: at most count seeds from first_seed on in seed order, each entering
     at a training start state of the fold and none reserved, the pool that the fine tuning of the fold samples from as well. Per
     training start state the first skip_per_state such seeds are passed over, counted from seed 0 whatever first_seed is: they
     are the seeds that training_seeds gives to the samples 1 to skip_per_state of that state, so a stream that passes over every
-    sample of the fine tuning shares no seed with it."""
-    states = set(training_start_states(env, split, fold, master_seed, pool))
+    sample of the fine tuning shares no seed with it. Every period of the count enters every training start state once at
+    least and round 0 lies in the first period, so the passed over seeds end within skip_per_state + 1 periods and every later
+    period adds a seed to the stream, and the scan ends there."""
+    states = set(training_start_states(env, split, fold))
     reserved = reserved_seeds(env)
     seeds, passed_over = [], dict.fromkeys(states, 0)
-    for seed in range(0 if skip_per_state else first_seed, MAX_SEED):
+    period = _period(env)
+    for seed in range(0 if skip_per_state else first_seed, max(first_seed, (skip_per_state + 1) * period) + count * period):
         if len(seeds) == count:
             break
         if seed in reserved:

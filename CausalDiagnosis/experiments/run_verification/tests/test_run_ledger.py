@@ -39,7 +39,7 @@ def _meta(facts_path):
             "code": {"commit": None, "sha256": {"CausalDiagnosis/experiments/run_verification/run_ledger/ledger_file.py": "0" * 12}}, "facts_path": str(facts_path),
             "model": None, "endpoint": None, "judge_model": None, "judge_endpoint": None, "config_name": "static",
             "config": {"horizon": 60, "clock_mode": "declared"}, "mode": "gym", "prices": "default", "price_table_source": None,
-            "starts": "seeds", "master_seed": None, "seed_pool": None, "seeds": [0, 1], "episodes_planned": 2}
+            "starts": "seeds", "master_seed": None, "seeds": [0, 1], "episodes_planned": 2}
 
 
 def _episode(run_dir, name, text):

@@ -54,14 +54,13 @@ def chosen_seeds(a, config, cycles, blocks):
         if a.training_fold is not None:  # the model of a fold plays the test episodes of the fold it holds out alone
             # the split is read only where a fold is named, so an asset without training files plays its runs without training
             split = asset_training(config.asset_id, cycles.facts_sha256, split=a.training_split).split
-            seeds = start_states.fold_replicate_seeds(env, split, replicate, a.training_fold, a.master_seed, a.seed_pool)
+            seeds = start_states.fold_replicate_seeds(env, split, replicate, a.training_fold)
         else:
-            seeds = start_states.replicate_seeds(env, replicate, a.master_seed, a.seed_pool)
+            seeds = start_states.replicate_seeds(env, replicate)
         return seeds if getattr(a, "fraction", None) is None else start_states.cut_seeds(env, seeds, a.fraction, a.master_seed)
     if a.starts == "training" and config.anchors is None:
         split = asset_training(config.asset_id, cycles.facts_sha256, split=a.training_split).split
-        return start_states.training_seeds(HydraulicRigEnv(cycles, blocks, config), split, training_sample_of(a), a.training_fold,
-                                           a.master_seed, a.seed_pool)
+        return start_states.training_seeds(HydraulicRigEnv(cycles, blocks, config), split, training_sample_of(a), a.training_fold)
     return list(range(a.first_seed, a.first_seed + a.seeds))
 
 

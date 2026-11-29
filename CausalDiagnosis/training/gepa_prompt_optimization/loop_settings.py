@@ -43,9 +43,8 @@ def build_parser():
     ap.add_argument("--max-episodes", type=int, default=None,
                     help="the budget of the loop in episodes")
     ap.add_argument("--first-seed", type=int, default=0, help="the first seed that the stream tries")
-    ap.add_argument("--master-seed", type=int, default=42, help="the generator seed of the test set whose start states the stream leaves out, "
-                    "as for --starts sampled")
-    ap.add_argument("--seed-pool", type=int, default=8, help="the smallest seeds per combination that the test set draws from")
+    ap.add_argument("--master-seed", type=int, default=42, help="the master seed that the runs of the loop record, as for --starts sampled, "
+                    "where it orders the combinations of a cut look alone, so the stream does not read it")
     ap.add_argument("--gepa-seed", type=int, default=None, help="the generator seed of the parent draws")
     ap.add_argument("--facts", default=None, help="the rig data file, by default HYD_FACTS_PATH or the package's data folder")
     ap.add_argument("--out", default="CausalDiagnosis/results/runs")
@@ -70,13 +69,13 @@ def with_registered_numbers(a, asset_id):
 def driver_settings(a):
     """The settings of run_episodes/ for the loop, which are the agent of --agent with the run's model on the config, the
     servers of the command line or the surface a row plays without the option (run_episodes.default_servers), the store of
-    the command line, the loop's fold and split, and --starts sampled with the master seed and the pool of the test set, whose
-    start states the stream leaves out."""
+    the command line, the loop's fold and split, and --starts sampled, the test set whose start states the stream leaves out,
+    with the master seed."""
     return drivers.build_parser().parse_args(
         ["--config", a.config, "--agent", a.agent, "--training-variant", a.training_variant, "--training-fold", str(a.training_fold),
          "--model", a.model, "--base-url", a.base_url,
          "--servers", a.servers or drivers.default_servers(a.agent, a.config), "--store", a.store,
-         "--training-split", a.training_split, "--starts", "sampled", "--master-seed", str(a.master_seed), "--seed-pool", str(a.seed_pool)]
+         "--training-split", a.training_split, "--starts", "sampled", "--master-seed", str(a.master_seed)]
         + (["--facts", a.facts] if a.facts else []))
 
 
@@ -95,5 +94,5 @@ def loop_stream(a, config, cycles, blocks):
     per training start state that a round of the sampling of its fine tuning may play. The weights of the loop do not enter it, so
     the loop on the base weights and the loop on the adapter of a fold read the same stream."""
     split = asset_training(config.asset_id, cycles.facts_sha256, split=a.training_split).split
-    return training_stream(HydraulicRigEnv(cycles, blocks, config), split, a.max_episodes, a.training_fold, a.first_seed, a.master_seed,
-                           a.seed_pool, skip_per_state=sampled_per_state(config.asset_id))
+    return training_stream(HydraulicRigEnv(cycles, blocks, config), split, a.max_episodes, a.training_fold, a.first_seed,
+                           skip_per_state=sampled_per_state(config.asset_id))

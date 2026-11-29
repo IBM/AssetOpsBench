@@ -200,7 +200,6 @@ def run_meta(a, runner, config, price_table, plan, judge_options, reasons=None):
         "causal_options": runner.causal_options,
         "clock_mode": config.clock_mode, "guidance_level": config.guidance_level, "diagnostics_server": config.diagnostics_server,
         "verifier_scope": config.verifier_scope, "briefing": runner.surface.briefing_version if runner.store else BRIEFING_VERSION, "starts": a.starts, "master_seed": a.master_seed if a.starts in ("sampled", "training") else None,
-        "seed_pool": a.seed_pool if a.starts in ("sampled", "training") else None,
         "replicate": planned_episodes.replicate_of(a, config), "replicate_rule": start_states.REPLICATE_RULE if planned_episodes.replicate_of(a, config) is not None else None,
         # a cut look alone carries the share, so the run.json of a whole replicate is that of every run before the share
         **({"fraction": start_states.fraction_value(a.fraction), "fraction_rule": start_states.FRACTION_RULE}

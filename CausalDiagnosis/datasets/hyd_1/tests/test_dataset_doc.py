@@ -26,7 +26,6 @@ from CausalDiagnosis.datasets.splits.development_split import development_starts
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
-from CausalDiagnosis.environment.reference_policies.diagnosability_label import ROLLOUTS
 
 from CausalDiagnosis.utils.paths import ROOT
 DOC = ROOT / "CausalDiagnosis" / "docs" / "dataset.md"
@@ -126,7 +125,6 @@ def static_fragments():
     trains = trains.pop()
     atom = {(a["component"], a["level"]): a["fold"] for a in folds["atoms"]}
     spans = [len({atom[(c, level)] for c, level in zip(profile.components, k) if level != profile.healthy[c]}) for k in two]
-    master = inspect.signature(start_states.sampled_combination_seeds).parameters["master_seed"].default
     levels = [str(len(profile.levels[c])) for c in profile.components]
     rest = BLOCK_CAP - r
     per = [sum(c in faulty(profile, k) for k in starts) for c in profile.components]
@@ -158,10 +156,11 @@ def static_fragments():
         (f"Each test combination has {BLOCK_CAP} starting offsets, so the environment can draw {len(starts) * BLOCK_CAP} initial "
          "states of the test set", 1),
         (f"The test set consists of {r} replicates of every test combination, {r * len(starts)} episodes", 1),
-        (f"from the {start_states.EVALUATION_POOL} smallest seeds", 1),
-        (f"The smallest of the {start_states.EVALUATION_POOL}", 1),
-        (f"under the master seed {master}", 1),
-        (f"runs {ROLLOUTS} rollouts", 1),
+        (f"seed s starts in test combination s mod {len(starts)} in sorted order, at its starting offset (s div {len(starts)}) mod {BLOCK_CAP}", 1),
+        (f"so the seeds 0 to {len(starts) - 1} start every test combination once at its first offset", 1),
+        (f"Those {len(starts)} seeds are set aside", 1),
+        (f"Replicate r plays the seeds {len(starts)}r to {len(starts)}r + {len(starts) - 1}", 1),
+        (f"The label runs one rollout from each of the {BLOCK_CAP} starting offsets of the combination", 1),
         (f"Each of the {agents} agent configurations of the first experiment runs on the fault-free combination at {r} starting "
          f"offsets, {agents * r} episodes", 1),
         (f"partitions the {faults.count(1)} single faults into K = {folds['k']} folds from seed {folds['seed']}", 1),

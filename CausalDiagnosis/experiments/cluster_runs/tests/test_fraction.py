@@ -224,8 +224,8 @@ def test_the_condition_of_a_whole_run_reads_as_before_the_share_and_a_cut_run_st
 
 
 def test_the_episode_set_of_a_whole_run_reads_as_before_the_share():
-    meta = {"starts": "sampled", "master_seed": 42, "seed_pool": 8, "replicate": 2}
-    before = {k: meta.get(k) for k in ("starts", "master_seed", "seed_pool", "replicate")}
+    meta = {"starts": "sampled", "master_seed": 42, "replicate": 2}
+    before = {k: meta.get(k) for k in ("starts", "master_seed", "replicate")}
     assert pooling_rules.ABSENT.get("fraction") is None and pending_lines.ABSENT["fraction"] is None
     source = (PACKAGE / "evaluation" / "result_tables" / "index_file.py").read_text(encoding="utf-8")
     assert '**({"fraction": meta["fraction"]} if meta.get("fraction") is not None else {})' in source

@@ -11,7 +11,7 @@ The runs are the samples of one agent and one fold, the fold its model holds out
 samples_per_state of configs/training/<asset_id>/rft.json, or of the first round and those the minimum adds, run.json
 in the mode training, each playing the training start states of the fold once (run_episodes/ --starts training
 --training-sample k --training-fold f). Every seed is checked against the training start states of its configuration and
-fold, so no test start state, reserved seed or label rollout seed enters training. The filtered arm keeps the episodes whose
+fold, so no test start state or reserved seed enters training. The filtered arm keeps the episodes whose
 hidden verdict passed. The control draws as many episodes, uniformly without replacement under control_seed, from every sampled
 episode that holds a usable call, and never reads a verdict. Every usable model call of a kept episode becomes one example, the
 prompt as the agent sent it and the reply as the completion, every kind of call alike. The CausalDiagnosis agent sends its
@@ -131,8 +131,7 @@ def episodes_of(runs):
             name = episode_name(seed)
             out.append({"run": run_dir.name, "run_dir": run_dir, "episode": name, "ep_dir": run_dir / name, "seed": seed,
                         "config": meta["config_name"], "sample": meta["training_sample"], "date": date, "fold": meta["training_fold"],
-                        "asset_id": asset_of(meta), "split": meta.get(TRAINING_SPLIT_KEY) or REGISTERED,
-                        "test_set": (meta.get("master_seed"), meta.get("seed_pool"))})
+                        "asset_id": asset_of(meta), "split": meta.get(TRAINING_SPLIT_KEY) or REGISTERED})
     return out
 
 
@@ -186,9 +185,8 @@ def control_draw(pool, count, seed):
 
 
 def check_training_starts(episodes):
-    """Refuses an episode whose seed enters at no training start state of its configuration, test set (the master seed and the
-    seed pool its run recorded) and fold, or is a reserved seed, so no test start state, reserved seed or label rollout seed
-    reaches the data. An episode of the development split is checked on its configuration widened to the development starts,
+    """Refuses an episode whose seed enters at no training start state of its configuration and fold, or is a reserved seed, so
+    no test start state or reserved seed reaches the data. An episode of the development split is checked on its configuration widened to the development starts,
     as its run played it. Returns the count of training start states of the fold's model and the start state of every episode, by
     (run, episode), which the gate of the minimum of kept episodes reads."""
     from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config, load_world
@@ -197,8 +195,8 @@ def check_training_starts(episodes):
 
     worlds, counts, state_of = {}, set(), {}
     # the asset of an episode decides its world and the composition of its preset, so a port's runs are checked on their own records
-    condition = lambda e: (e.get("asset_id") or DEFAULT_ASSET, e["config"], e["test_set"], e["fold"], e.get("split", REGISTERED))  # noqa: E731
-    for asset, config_name, (master_seed, pool), fold, training_split in sorted(set(map(condition, episodes))):
+    condition = lambda e: (e.get("asset_id") or DEFAULT_ASSET, e["config"], e["fold"], e.get("split", REGISTERED))  # noqa: E731
+    for asset, config_name, fold, training_split in sorted(set(map(condition, episodes))):
         if asset not in worlds:
             worlds[asset] = load_world(None, asset)[1:]
         cycles, blocks = worlds[asset]
@@ -209,14 +207,14 @@ def check_training_starts(episodes):
             config = development_config(config, blocks)
         env = HydraulicRigEnv(cycles, blocks, config)
         split = asset_training(env.config.asset_id, cycles.facts_sha256, split=training_split).split
-        states = set(start_states.training_start_states(env, split, fold, master_seed, pool))
+        states = set(start_states.training_start_states(env, split, fold))
         counts.add(len(states))
         reserved = start_states.reserved_seeds(env)
-        for episode in (e for e in episodes if condition(e) == (asset, config_name, (master_seed, pool), fold, training_split)):
+        for episode in (e for e in episodes if condition(e) == (asset, config_name, fold, training_split)):
             env.reset(episode["seed"])
             if episode["seed"] in reserved or start_states.start_state(env) not in states:
                 raise SystemExit(f"seed {episode['seed']} of {episode.get('run', 'the runs')} enters at no training start state of fold "
-                                 f"{fold} of {config_name} or is a reserved seed or a label rollout seed, so it cannot be training data")
+                                 f"{fold} of {config_name} or is a reserved seed, so it cannot be training data")
             state_of[(episode.get("run"), episode.get("episode"))] = start_states.start_state(env)
     if len(counts) != 1:
         raise SystemExit(f"the runs give the fold's model {sorted(counts)} training start states, and one model has one count")

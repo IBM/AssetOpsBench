@@ -419,7 +419,7 @@ def test_the_stream_starts_after_every_seed_a_sampling_round_may_play():
     facts_path, cycles, blocks = load_world()
     _name, config = load_config(a.config)
     env = HydraulicRigEnv(cycles, blocks, config)
-    test_set = start_states.sampled_combination_seeds(env, 42, 8, start_states.REPLICATES)
+    test_set = start_states.sampled_combination_seeds(env, start_states.REPLICATES)
 
     def state_of(seed):
         env.reset(seed)
@@ -596,8 +596,8 @@ def test_main_runs_the_loop_through_the_endpoints_of_the_agent_and_of_the_reflec
     monkeypatch.setattr(run_episodes.planned_episodes, "chosen_seeds", no_test_set)
     monkeypatch.setattr(run_episodes.start_check, "registration", lambda *args: [])  # a loop of record, the one that the registered split plays
     asked, stream_of = [], g.loop_settings.training_stream
-    monkeypatch.setattr(g.loop_settings, "training_stream", lambda env, split, count, fold, first_seed, master_seed, pool, skip_per_state: asked.append(
-        (count, fold, first_seed, master_seed, pool, skip_per_state)) or stream_of(env, split, count, fold, first_seed, master_seed, pool, skip_per_state))
+    monkeypatch.setattr(g.loop_settings, "training_stream", lambda env, split, count, fold, first_seed, skip_per_state: asked.append(
+        (count, fold, first_seed, skip_per_state)) or stream_of(env, split, count, fold, first_seed, skip_per_state))
     try:
         with _servers_in_process():
             run_dir = g.main(["--model", "vendor/stand-in-1.0", "--base-url", f"http://127.0.0.1:{agent_server.server_address[1]}/v1/",
@@ -608,7 +608,7 @@ def test_main_runs_the_loop_through_the_endpoints_of_the_agent_and_of_the_reflec
         agent_server.shutdown()
         reflection_server.shutdown()
     assert run_dir.name.startswith("static_gepa_online_verifier_causal_as_released_f2_vendor_stand-in-1_0_")
-    assert asked == [(3, 2, 0, 42, 8, SAMPLED)]
+    assert asked == [(3, 2, 0, SAMPLED)]
     env = HydraulicRigEnv(*load_world()[1:], load_config("static")[1])
     allowed, reserved = set(start_states.training_start_states(env, FOLDS, 2)), start_states.reserved_seeds(env)
     streamed = [e["seed"] for e in read_json(run_dir / g.RESULT)["episodes"] if e["phase"] == "stream"]

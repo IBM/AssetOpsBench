@@ -7,7 +7,7 @@ deterioration with --servers aob and, on the cluster, --store couchdb.
   python -m CausalDiagnosis.training.gepa_prompt_optimization --model NAME --base-url URL --reflection-model NAME --reflection-base-url URL
       --training-fold H [--agent plan_execute|agent_as_tool|causal] [--training-variant as_released|ft] [--card verifier|score_only]
       [--config deterioration] [--servers rig|aob] [--store memory|couchdb] [--block 3] [--window 2] [--children 1] [--max-episodes 240]
-      [--first-seed 0] [--master-seed 42] [--seed-pool 8] [--gepa-seed 0] [--facts FILE] [--out CausalDiagnosis/results/runs]
+      [--first-seed 0] [--master-seed 42] [--gepa-seed 0] [--facts FILE] [--out CausalDiagnosis/results/runs]
   python -m CausalDiagnosis.training.gepa_prompt_optimization export <run folder> [--training-root DIR]
 
 Candidates. A candidate holds one text, the tunable block, of any length, which the agent receives
@@ -19,7 +19,7 @@ ft plays the agent with the filtered adapter of the loop's fold, the loop whose 
 
 The loop. A loop belongs to one fold of the asset's registered split, --training-fold, the fold its model holds out. The
 stream serves the training seeds of that model in seed order (start_states.training_stream), the start states of the
-combinations it trains on that no replicate of the test set plays, under seeds that are no reserved seed and no label rollout,
+combinations it trains on that no replicate of the test set plays, under seeds that are no reserved seed,
 the pool that the fine tuning of the fold samples from as well. Per training start state the stream passes over every seed that
 a round of that sampling may play (training.sampled_per_state), so no block is scored on an episode that an adapter of the fold
 may have trained on, and the loop on the base weights and the loop on the adapter read the same stream. A loop plays training

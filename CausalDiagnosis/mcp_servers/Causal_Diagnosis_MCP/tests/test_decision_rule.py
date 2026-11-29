@@ -115,6 +115,9 @@ def test_one_component_threshold_follows_the_prices():
     assert de.one_component_threshold(1, 40) == 0.975 and de.one_component_threshold(10, 40) == 0.75
     # the default prices of E11 with the price of a wrong diagnosis
     assert round(de.one_component_threshold(1, 40, 15), 3) == 0.982 and round(de.one_component_threshold(10, 40, 15), 3) == 0.818
+    # the greedy reference row of the environment commits at the same function, one copy in utils/public_rules
+    from CausalDiagnosis.environment.reference_policies import greedy_policy
+    assert greedy_policy.one_component_threshold is de.one_component_threshold
 
 
 def test_unseparated_needs_a_decision_change_between_the_top_two():

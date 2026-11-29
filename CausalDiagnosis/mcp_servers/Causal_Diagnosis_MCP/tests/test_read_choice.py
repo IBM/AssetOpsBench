@@ -11,6 +11,8 @@ separates levels."""
 
 import math
 
+import pytest
+
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import decide
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import (ACT_CALLS, ec2_cuts, eliminations, one_read, per_cost, read_batch, read_units,
                                                   record_read, rule_group)
@@ -324,3 +326,111 @@ def test_a_read_whose_reserve_ends_at_the_horizon_is_not_bought():
     serving = {g: Left(1, 1) for g in costs.test_price}
     assert record_read(serving, costs, 1000.0, (0.0, 0, reserve_cycles), 10, duration + reserve_cycles) == []
     assert record_read(serving, costs, 1000.0, (0.0, 0, reserve_cycles), 10, duration + reserve_cycles + 1) != []
+
+
+
+def test_outcome_count_bounds_the_share_at_the_level_of_the_call(monkeypatch):
+    """batch_outcomes(alpha) is the least n with (1 - alpha)^n <= alpha on a grid of levels over (0, 1), both sides computed here
+    and no count pinned, and read_batch tests a further read against that many simulated outcomes of the head read at the level
+    of its call: a planted world in which every outcome names one group, with a cap of two reads, checks exactly that many
+    outcomes before the second read joins."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice import read_choice as elimination
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import batch_outcomes
+    for alpha in [k / 1000 for k in range(1, 1000)] + [1e-6, 1 - 1e-9]:
+        n = batch_outcomes(alpha)
+        assert n >= 1 and (1 - alpha) ** n <= alpha < (1 - alpha) ** (n - 1), (alpha, n)
+    for alpha in (0, 1, -0.1, 1.5):
+        with pytest.raises(ValueError, match="error level"):
+            batch_outcomes(alpha)
+    costs = tiny_costs(prices={"g1": 1.0, "g2": 1.0, "g3": 1.5, "g4": 50.0})
+    post = uniform(effect_with_means(TINY, table_of(TINY, lambda h: [10.0 * h["A"], 10.0 * h["B"], 0.0, 0.0]), noise=0.01))
+    decision = decide(post, costs, samples=SAMPLES, seed=0)
+    checked = []
+
+    def planted(post, groups, units, samples, rng):
+        checked.append(samples)
+        return {g: (1.0 if g == "g2" else 0.0) for g in groups}
+
+    monkeypatch.setattr(elimination, "scenario_rates", planted)
+    common = {"budget_left": 1000, "cycles_left": 1000, "reserve_price": 0, "reserve_cycles": 0, "seed": 0, "calls_left": 100, "cap": 2}
+    for alpha in (0.05, 0.1, 0.3):
+        checked.clear()
+        assert len(read_batch(post, costs, decision, alpha=alpha, **common)) == 2
+        assert len(checked) == batch_outcomes(alpha) and set(checked) == {decision.samples}, (alpha, len(checked))
+
+
+def test_fewer_samples_than_outcomes_is_refused_by_name():
+    """The scenarios of a step are the first batch_outcomes(alpha) draws of the head read, so a decision that drew fewer would
+    test fewer outcomes than its level asks: read_batch refuses it with a message that names both counts, and takes a decision
+    of exactly that many draws."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import batch_outcomes
+    costs = tiny_costs(prices={"g1": 1.0, "g2": 1.0, "g3": 1.5, "g4": 50.0})
+    post = uniform(effect_with_means(TINY, table_of(TINY, lambda h: [10.0 * h["A"], 10.0 * h["B"], 0.0, 0.0]), noise=0.01))
+    common = {"budget_left": 100, "cycles_left": 40, "reserve_price": 0, "reserve_cycles": 0, "seed": 0, "calls_left": 100}
+    for alpha in (0.05, 0.1):
+        n = batch_outcomes(alpha)
+        with pytest.raises(ValueError) as refused:
+            read_batch(post, costs, decide(post, costs, samples=n - 1, seed=0), alpha=alpha, **common)
+        assert f"{n} simulated outcomes" in str(refused.value) and f"drew {n - 1} samples" in str(refused.value)
+        assert read_batch(post, costs, decide(post, costs, samples=n, seed=0), alpha=alpha, **common)[:1] == ["g2"]
+
+
+def test_edge_cut_draws_total_the_sample_count(monkeypatch):
+    """ec2_draws(samples, K) times K lies in [samples, samples + K) for K from one to the number of combinations of the default
+    asset and of the synthetic grid, for sample counts below and above K, and ec2_cuts draws that many readings under each of the
+    K combinations with positive mass at the sample count of its call, the server's MONTE_CARLO_SAMPLES by default."""
+    from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice import read_choice as elimination
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import MONTE_CARLO_SAMPLES
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import ec2_draws
+    largest = max(len(get_profile(DEFAULT_ASSET, engine=False).combinations()), len(TINY.combinations))
+    for samples in (1, 7, 64, MONTE_CARLO_SAMPLES, 4 * largest + 1):
+        for k in range(1, largest + 1):
+            assert samples <= ec2_draws(samples, k) * k < samples + k, (samples, k)
+    drawn = []
+    real = elimination.readings_per_hypothesis
+
+    def counted(post, sequence, draws, rng):
+        drawn.append(draws)
+        return real(post, sequence, draws, rng)
+
+    monkeypatch.setattr(elimination, "readings_per_hypothesis", counted)
+    costs = tiny_costs(prices={"g1": 1.0, "g2": 1.0, "g3": 1.0, "g4": 50.0})
+    model = effect_with_means(TINY, table_of(TINY, lambda h: [10.0 * max(h["B"], 1), 10.0 * (h["B"] != 0), 0.0, 10.0 * h["B"] + 100.0 * h["A"]]),
+                              noise=0.01)
+    for support in (None, [(0, b) for b in range(4)], [(1, 2)]):
+        post = Posterior.uniform(model, block=False, support=support)
+        k = len(post.live())
+        for samples in (5, 100, None):
+            drawn.clear()
+            ec2_cuts(post, costs, seed=0) if samples is None else ec2_cuts(post, costs, seed=0, samples=samples)
+            stated = MONTE_CARLO_SAMPLES if samples is None else samples
+            assert drawn == [ec2_draws(stated, k)] and stated <= drawn[0] * k < stated + k, (support, samples, drawn)
+
+
+def test_a_second_read_under_more_outcomes_joins_under_fewer():
+    """At inner draws held fixed, the decision's sample count, the scenarios of a step are a prefix of the draws of the head read
+    and the generator is seeded alike, so the checks of the first step are the same for the outcomes that two counts share: a
+    second read that joins under the larger count of outcomes joins under the smaller as the same group. The two counts are those
+    of two error levels of a call, on two planted worlds and several seeds, and the implication is met at least once, so it is
+    not vacuous. Later reads are not compared, since the generator has advanced differently by the second step."""
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import batch_outcomes
+    costs = tiny_costs(prices={"g1": 1.0, "g2": 1.0, "g3": 1.5, "g4": 50.0})
+    worlds = (lambda h: [10.0 * h["A"], 10.0 * h["B"], 0.0, 0.0],
+              lambda h: [10.0 * h["A"], 10.0 * h["B"] * (h["A"] == 0), 10.0 * h["B"] * (h["A"] != 0), 0.0])
+    many, few = 0.05, 0.1
+    assert batch_outcomes(many) > batch_outcomes(few)
+    common = {"budget_left": 100, "cycles_left": 40, "reserve_price": 0, "reserve_cycles": 0, "calls_left": 100}
+    joined = 0
+    for means in worlds:
+        post = uniform(effect_with_means(TINY, table_of(TINY, means), noise=0.01))
+        for seed in range(3):
+            decision = decide(post, costs, samples=512, seed=seed)
+            larger = read_batch(post, costs, decision, seed=seed, alpha=many, **common)
+            smaller = read_batch(post, costs, decision, seed=seed, alpha=few, **common)
+            assert larger[:1] == smaller[:1]
+            if len(larger) >= 2:
+                joined += 1
+                assert len(smaller) >= 2 and smaller[1] == larger[1], (seed, larger, smaller)
+    assert joined >= 1

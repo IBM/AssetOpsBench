@@ -16,6 +16,8 @@ from CausalDiagnosis.experiments.run_verification import verify_results_folder a
 from CausalDiagnosis.episode_viewer import walkthrough
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import ROOT
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import _run
 from CausalDiagnosis.evaluation.result_tables.tests.test_leaderboard import DEVELOPMENT, _main_row, _runs
 from CausalDiagnosis.evaluation.result_tables.tests.test_leaderboard import _page as _leaderboard_page
@@ -97,17 +99,21 @@ def test_fixed_starts_of_another_data_file_are_refused(tmp_path):
     assert review_pack.read_fixed_starts(tmp_path / "missing.json") == {"presets": {}, "rules": {}}
 
 
-def test_every_rules_key_holds_the_inseparable_start_that_moved_with_the_first_replicate(tmp_path):
-    """The first replicate of (20, 100, 0, 130) moved from seed 114, which replayed the start
-    state of the episode of its reserved seed, seed 3, to seed 4 (MOVED_OFF_DEVELOPMENT of test_start_state_seeds.py), now the smallest
-    inseparable seed of the evaluation set, so every rules key holds reserved seed 3 and evaluation seed 4 as its inseparable
-    start, and as its separable one the pair that the code picks for the static preset on the label table, the same for every
-    rules key since the greedy reference reads only the statistics a reading serves."""
+def test_every_rules_key_holds_a_reserved_seed_and_the_seed_of_replicate_1_on_the_same_start(tmp_path):
+    """Per class every rules key holds the smallest seed of replicate 1 whose start the label gives the class and the reserved
+    seed of the same start, one round, C seeds, below it, and the pair is the same for every rules key, the pair that the code
+    picks for the static preset on the label table, since the greedy reference reads only the statistics a reading serves."""
     fixed = json.loads(review_pack.FIXED_STARTS.read_text(encoding="utf-8"))
-    separable = next(iter(fixed["rules"].values()), {}).get("separable")
-    assert fixed["rules"] and all(entry == {"inseparable": {"development_seed": 3, "evaluation_seed": 4},
-                                            "separable": separable} for entry in fixed["rules"].values())
-    assert separable == _static_fixed_starts(tmp_path)[1]["separable"]  # skipped here without the data file
+    entries = list(fixed["rules"].values())
+    assert entries and all(entry == entries[0] for entry in entries)
+    config, picked = _static_fixed_starts(tmp_path)  # skipped here without the data file
+    _, cycles, blocks = review_pack.load_world()
+    env = HydraulicRigEnv(cycles, blocks, config)
+    first = start_states.replicate_seeds(env, 1)
+    assert entries[0] == picked and all(picked.values())
+    for pair in picked.values():
+        assert pair["evaluation_seed"] in first and pair["development_seed"] == pair["evaluation_seed"] - len(env.candidates)
+        assert env.start_of(pair["development_seed"])[0] == env.start_of(pair["evaluation_seed"])[0]
 
 
 def test_the_page_check_names_the_files_whose_hash_differs_from_the_ledger():
@@ -134,7 +140,7 @@ def test_the_pack_of_every_replicate_run_of_a_line_names_the_leaderboard_line_th
     for r in range(1, 6):
         seeds = list(range(10 * r, 10 * r + 4))
         _run(runs, f"causal_r{r}", [_main_row(s, agent="causal_m") for s in seeds],
-             {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "seed_pool": 8, "seeds": seeds, "replicate": r, "replicate_rule": "rule",
+             {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "seeds": seeds, "replicate": r, "replicate_rule": "rule",
               "episodes_planned": 4, "started": f"2026-11-02T1{r}:00:00"})
     _leaderboard_page(tmp_path, runs)
     index = json.loads((tmp_path / "INDEX.json").read_text(encoding="utf-8"))

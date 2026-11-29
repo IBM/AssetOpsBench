@@ -351,7 +351,7 @@ def test_the_training_starts_play_the_training_seeds_at_the_sampling_temperature
     """A trial of the training path, which plays the development split as every sampling run outside a run of record does: the
     training starts of a fold under one sample, at the sampling temperature, in the mode training."""
     seeds_of = start_states.training_seeds
-    monkeypatch.setattr(start_states, "training_seeds", lambda env, split, sample, fold, master_seed, pool: seeds_of(env, split, sample, fold, master_seed, pool)[:2])
+    monkeypatch.setattr(start_states, "training_seeds", lambda env, split, sample, fold: seeds_of(env, split, sample, fold)[:2])
     monkeypatch.setenv("API_KEY", "stand-in-key")
     monkeypatch.setattr(agent_runs, "plan_execute_runner_class", lambda: FakePlanExecute)
     _served(monkeypatch)
@@ -364,10 +364,10 @@ def test_the_training_starts_play_the_training_seeds_at_the_sampling_temperature
 
     played = run_episodes.planned_episodes.development_config(load_config("base")[1], blocks)
     split = training.asset_training(RIG, cycles.facts_sha256, split=training.DEVELOPMENT).split
-    expected = seeds_of(HydraulicRigEnv(cycles, blocks, played), split, 2, 2, 42, 8)[:2]
+    expected = seeds_of(HydraulicRigEnv(cycles, blocks, played), split, 2, 2)[:2]
     assert meta["mode"] == training.TRAINING_MODE and meta["starts"] == "training" and meta["training_sample"] == 2
     assert meta[training.TRAINING_FOLD_KEY] == 2 and meta[training.TRAINING_SPLIT_KEY] == training.DEVELOPMENT
-    assert meta["seeds"] == expected and (meta["master_seed"], meta["seed_pool"]) == (42, 8)
+    assert meta["seeds"] == expected and meta["master_seed"] == 42 and not any("pool" in key for key in meta)
     assert meta["sampling_temperature"] == training.numbers(RIG).sampling_temperature == 0.7 and meta["training_variant"] == training.AS_RELEASED
     assert FakePlanExecute.seen["temperature"] == training.numbers(RIG).sampling_temperature
 
@@ -454,7 +454,7 @@ def test_pending_lines_tell_the_variants_the_folds_and_the_sampling_lines_apart(
     assert "training_sample" not in untrained
     first, second = (pending_lines.expected(f"{line} --training-sample {k} --training-fold 1", "training") for k in (1, 2))
     other = pending_lines.expected(f"{line} --training-sample 1 --training-fold 2", "training")
-    assert (first["training_sample"], second["training_sample"]) == (1, 2) and (first["master_seed"], first["seed_pool"]) == (42, 8)
+    assert (first["training_sample"], second["training_sample"]) == (1, 2) and first["master_seed"] == 42 and not any("pool" in key for key in first)
     assert pending_lines.matches({k: v for k, v in untrained.items() if k not in ("training_variant", "training_fold")}, untrained, {})
     assert not pending_lines.matches({**untrained, "training_variant": "ft"}, untrained, {})
     assert pending_lines.matches(fold_1, fold_1, {}) and not pending_lines.matches(fold_1, fold_2, {})

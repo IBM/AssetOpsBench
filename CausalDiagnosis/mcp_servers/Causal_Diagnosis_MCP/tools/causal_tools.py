@@ -15,7 +15,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import MONTE_CARLO_SAMPLES, MONTE_CARLO_SEED, cost_unit, costs, decide, declare_above, expected_downtime_rate, unseparated
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.discriminant_urn_ranking import urn_probabilities
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.effect_model import combo_key, parse_combo
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import (ACT_CALLS, BATCH_INNER_SAMPLES, BATCH_OUTCOMES, EC2_DRAWS, IG_EPSILON, ec2_cuts, eliminations, one_read, per_cost,
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import (ACT_CALLS, IG_EPSILON, batch_outcomes, ec2_cuts, ec2_draws, eliminations, one_read, per_cost,
                           read_batch, read_units, reads_in_turn, record_read, rule_group)
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import parse_released, shows
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tool_result_schemas import (Advice, BatchRead, Candidate, ChannelCheck, E10Rule, ChannelShare, ClosedWorkOrder, ComponentAttribution, Elimination, EpisodeEvidence,
@@ -340,7 +340,7 @@ class CausalTools:
         if compact:  # the edge cutting draws readings under every combination with mass, and compact reports none
             cuts = ec2_rate = {g: None for g in scores}
         else:
-            cuts = ec2_cuts(ahead, cost, self.seed)
+            cuts = ec2_cuts(ahead, cost, self.seed, self.samples)
             cuts = {g: cut if serving[g].cycles > 0 else 0.0 for g, cut in cuts.items()}  # a reading the row cannot serve cuts nothing
             ec2_rate = per_cost(cuts, units)
         elimination = [Elimination(sensor_group=g, cycles=1, price=cost.test_price[g], duration=cost.test_duration[g], cost=units[g], cost_unit=unit,
@@ -403,7 +403,8 @@ class CausalTools:
                             f"that tells a concentrated belief's top combination from the others; {e22_text}; "
                             f"ec2 is one step edge cutting over repair plan classes, after the EC2 objective of Golovin, Krause and Ray, "
                             f"not their algorithm: the expected weight of the edges between the plans of the repair loss of E8 that one "
-                            f"reading of a group cuts, over {EC2_DRAWS} readings drawn under every combination with positive mass (seed "
+                            f"reading of a group cuts, over {ec2_draws(self.samples, len(ahead.live()))} readings drawn under every combination with positive mass, "
+                            f"ceil({self.samples} / the {len(ahead.live())} combinations with positive mass) (seed "
                             f"{self.seed}), the outcome of a reading the plan of least expected repair loss after it and the class of a "
                             f"drawn hypothesis that plan given its outcomes on every group, ec2_per_cost divides it by the same cost, and it "
                             f"is reported for an agent that ranks reads by it and ranks nothing here")
@@ -506,14 +507,15 @@ class CausalTools:
             if budget_left is None:  # the free base row has no budget, and the calls left before the step cap bound the batch
                 budget_left = cost.remaining if cost.unit == "calls" else float("inf")
             batch = read_batch(ahead, cost, decision, budget_left, view.rules["horizon"] - released.episode.time, reserve_price, reserve_cycles,
-                               self.seed, cap=self.batch_cap, reserve_calls=reserve_calls,
+                               self.seed, cap=self.batch_cap, reserve_calls=reserve_calls, alpha=self.alpha,
                                calls_left=view.rules["max_steps"] if steps_left is None else steps_left)
         text = (f"e10_rule, the earlier rule: read_first is true when the best test lowers the expected loss below acting now by more than "
                 f"{self.e10_margin:g} times its cost, the e10_margin of the decision threshold card, over the groups the row can still "
                 f"serve, and the separating test is that test for one cycle; read_batch starts with the affordable group of largest "
                 f"ig_per_cost above {IG_EPSILON:g} and takes a further group only when it has the largest ig_per_cost, above "
-                f"{IG_EPSILON:g}, under each of {BATCH_OUTCOMES} simulated outcomes of the reads before it ({BATCH_INNER_SAMPLES} draws "
-                f"per group each), so that it ends where those outcomes name different groups or no group gains, "
+                f"{IG_EPSILON:g}, under each of {batch_outcomes(self.alpha)} simulated outcomes of the reads before it, the least n with "
+                f"(1 - alpha)^n <= alpha at alpha {self.alpha:g} ({decision.samples} draws per group each, the sample count of the call), "
+                f"so that it ends where those outcomes name different groups or no group gains, "
                 f"{'' if self.batch_cap is None else f'at most {self.batch_cap} reads, '}while the read prices fit the "
                 f"budget left, or on the free base row the "
                 f"calls left, after the price of the top branch's repair plan "

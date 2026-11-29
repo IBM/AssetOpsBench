@@ -105,13 +105,12 @@ def test_no_training_start_of_a_model_reaches_by_one_repair_a_combination_it_is_
 def test_the_training_states_of_a_model_are_its_training_combinations_at_offsets_no_test_replicate_plays(make_env):
     env = make_env()
     split = _split()
-    tested = {_state(env, seed) for seed in sampler.sampled_combination_seeds(env, 42, 8, sampler.REPLICATES)}
+    tested = {_state(env, seed) for seed in sampler.sampled_combination_seeds(env, sampler.REPLICATES)}
     for h in sampler.split_folds(split):
         states = sampler.training_start_states(env, split, h)
         trains = {c for c, (_f, models) in split.items() if h in models}
         assert states == sorted(states) and len(states) == len(set(states)) == 70 and not set(states) & tested
         assert {s[0] for s in states} == trains and all(sum(1 for s in states if s[0] == c) == 5 for c in trains)
-        assert sampler.training_start_states(env, split, h, 42, 8) == states
     with pytest.raises(ValueError, match="registered split names the folds"):
         sampler.training_start_states(env, split, len(sampler.split_folds(split)) + 1)
 
@@ -122,7 +121,6 @@ def test_the_seeds_of_a_sample_enter_their_states_and_replay_no_reserved_seed(ma
     reserved = sampler.reserved_seeds(env)
     test = set(sampler.sampled_combination_seeds(env, replicates=sampler.REPLICATES))
     assert set(sampler.combination_seeds(env, 1)) <= reserved
-    assert all(seeds <= reserved for seeds in sampler.label_seeds(env).values())
     for h in sampler.split_folds(split):
         states = sampler.training_start_states(env, split, h)
         first, second = sampler.training_seeds(env, split, 1, h), sampler.training_seeds(env, split, 2, h)

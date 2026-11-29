@@ -3,10 +3,11 @@
 The rule and its assumptions are written down in CausalDiagnosis/docs/environment.md; this module follows it. The policy
 keeps a belief over the 144 combinations, starting uniform over all of them, reads each served observation through the
 cross-fitted per-tier classifiers (tier_classifiers.py), buys one cycle of the affordable sensor group with the largest gain per
-unit price while keeping the budget of the repair plan of its most probable combination, submits that combination at the
-confidence it is constructed with, creates one work order per diagnosed fault, waits until the orders close and
+unit price while keeping the budget of the repair plan of its most probable combination, submits that combination once its
+largest belief reaches the threshold of E11 on the prices of the episode (commit_threshold), no affordable group gains or a
+reading repeats, creates one work order per diagnosed fault, waits until the orders close and
 finishes. On the free base row, where every price is zero, a cycle of any group costs one call, so the gain
-per call ranks the groups and the calls left before the step cap take the place of the budget. It reads only the tool
+per call ranks the groups, the calls left before the step cap take the place of the budget and the threshold is not evaluated. It reads only the tool
 answers and never the fault rule of the starts, which stays with the start sampler. Standard
 library only.
 """
@@ -17,6 +18,7 @@ from CausalDiagnosis.environment.reference_policies.tier_classifiers import COMB
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import cost_unit
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import served_values
 from CausalDiagnosis.environment.reference_policies.policies import _started, profile_of
+from CausalDiagnosis.utils.public_rules.decision_threshold import one_component_threshold
 
 HEALTHY = PROFILE.healthy
 TIER_SENSORS = {t: tuple(PROFILE.observation_kinds[f"tier{t}"]["channels"]) for t in TIERS}
@@ -42,6 +44,16 @@ def expected_information_gain(belief, rows):
             joint = [a * b for a in joint for b in v]
         p_outcome = joint if p_outcome is None else list(map(add, p_outcome, joint))
     return entropy_bits(p_outcome) - conditional
+
+
+def commit_threshold(prices, affordable):
+    """The belief at which the policy submits on a row priced in money, E11 on the prices of the episode: 1 - C_t / (C_u + C_d),
+    C_t the price of one cycle of the cheapest group of affordable, the groups whose cycle the budget left pays beside the reserve
+    of the orders, C_u the price of the cheapest work order of the row, its part and repair charge, the least an unnecessary
+    order wastes, and C_d the price of a wrong diagnosis. Where the cheapest read costs more than C_u + C_d it is not positive,
+    and the policy submits without a read."""
+    cheapest_order = min(prices["parts"].values()) + prices["repair_charge"]
+    return one_component_threshold(min(prices["read"][g] for g in affordable), cheapest_order, prices["misdiagnosis"])
 
 
 def uniform_prior():
@@ -73,12 +85,9 @@ class ServedClassifiers:
 
 
 class GreedyPolicy:
-    def __init__(self, classifiers, confidence=0.95, min_gain_per_price=0.05):
-        """classifiers: a ServedClassifiers. confidence: the belief at which the policy submits its most probable combination.
-        min_gain_per_price: bits per price unit below which a reading is not worth buying."""
+    def __init__(self, classifiers):
+        """classifiers: a ServedClassifiers."""
         self.clf = classifiers
-        self.confidence = confidence
-        self.min_gain_per_price = min_gain_per_price
         self.started = False
 
     def start(self, obs):
@@ -166,21 +175,24 @@ class GreedyPolicy:
         return action
 
     def _investigate(self, obs):
-        if max(self.belief) < self.confidence and not self.block_exhausted:
-            money = cost_unit(self.profile["prices"]) == "money"
+        if not self.block_exhausted:
+            prices = self.profile["prices"]
+            money = cost_unit(prices) == "money"
             if money:
                 spendable = obs.get("budget_left", math.inf) - self._order_reserve()  # no budget, no limit
             else:
                 spendable = obs["steps_left"] - self._calls_reserve()
-            rates = {}
-            for group, price in self.profile["prices"]["read"].items():
-                cost = price if money else 1
-                if cost <= spendable and group in self.tier_of_group:
-                    rates[group] = expected_information_gain(self.belief, self._next_rows(self.tier_of_group[group])) / cost
-            if rates:
+            costs = {g: price if money else 1 for g, price in prices["read"].items() if g in self.tier_of_group}
+            affordable = [g for g, cost in costs.items() if cost <= spendable]
+            if affordable and (not money or max(self.belief) < commit_threshold(prices, affordable)):
+                rates = {g: expected_information_gain(self.belief, self._next_rows(self.tier_of_group[g])) / costs[g] for g in affordable}
                 group = max(rates, key=rates.get)
-                if rates[group] >= self.min_gain_per_price:
+                if rates[group] > 0:
                     return {"type": "read_sensors", "sensor_group": group, "cycles": 1}
+        return self._submit()
+
+    def _submit(self):
+        """Submit the most probable combination, with the identifiers of what the policy read as evidence."""
         best = max(range(len(COMBOS)), key=self.belief.__getitem__)
         self.diagnosis = dict(zip(COMPONENTS, COMBOS[best]))
         return {"type": "submit_diagnosis", "diagnosis": dict(self.diagnosis), "evidence_ids": list(self.evidence)}

@@ -89,15 +89,15 @@ def build_parser():
                          "before the runs of record, which plays the preset widened to the development starts as --starts development does, "
                          "never a test combination, and is stamped")
     ap.add_argument("--replicate", type=int, choices=range(1, start_states.REPLICATES + 1), default=None,
-                    help="the replicate of the evaluation set that --starts sampled plays, 1 by default: the first is drawn with --master-seed "
-                         "from the --seed-pool smallest seeds of every combination, and each further one enters every combination at another "
-                         "start state (start_states.sampled_combination_seeds), so a line of the grid is one run per replicate")
+                    help="the replicate of the evaluation set that --starts sampled plays, 1 by default: replicate r enters every "
+                         "combination at its r-th start state, the seeds r x C to r x C + C - 1 of the C combinations "
+                         "(start_states.sampled_combination_seeds), so a line of the grid is one run per replicate")
     ap.add_argument("--fraction", default=None,
                     help="a cut look of the test set with --starts sampled: a share below one replicate, which plays replicate 1 on "
                          "the start combinations of start_states.cut_combinations and records fraction in run.json; a whole share is "
                          "played as its replicates (pending_lines.py --fraction), so the driver takes no whole value")
-    ap.add_argument("--master-seed", type=int, default=42, help="the generator seed of the first replicate of --starts sampled (42 everywhere)")
-    ap.add_argument("--seed-pool", type=int, default=8, help="how many smallest seeds per combination the first replicate of --starts sampled draws from")
+    ap.add_argument("--master-seed", type=int, default=42, help="the generator seed that orders the combinations of a cut look of --starts "
+                    "sampled, --fraction (42 everywhere)")
     ap.add_argument("--clock-mode", choices=CLOCK_MODES, default=None, help="override the preset's clock mode")
     ap.add_argument("--guidance", type=int, choices=(1, 2, 3), default=None, help="override the preset's guidance level")
     ap.add_argument("--no-diagnostics", action="store_true",

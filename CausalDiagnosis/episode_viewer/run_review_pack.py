@@ -2,7 +2,7 @@
 
 starts writes fixed_starts.json beside this file. For every rules key of the separability label
 (CausalDiagnosis/environment/reference_policies/diagnosability_label.py) that a preset of configs/ uses, it holds two starts: the smallest seed of the
-evaluation set (master seed 42, a pool of eight seeds per combination) whose start the label marks separable, and the
+evaluation set (replicate 1, start_state_seeds.sampled_combination_seeds) whose start the label marks separable, and the
 smallest it marks inseparable, each with the reserved seed of the same start combination. Every run under those rules
 plays the same two starts on either set. No preset that the paper reports apart (OWN_TABLES of experiment_tables.py) has them, since
 the anchored preset anchors its own scenarios and the control on the healthy start has a single start combination. The file holds
@@ -34,7 +34,7 @@ from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episod
 from CausalDiagnosis.utils.json_files import read_json  # noqa: E402
 
 FIXED_STARTS = HERE / "fixed_starts.json"
-MASTER_SEED, SEED_POOL = 42, 8  # the evaluation set of run_episodes/ --starts sampled
+MASTER_SEED = 42  # the master seed of run_episodes/ --starts sampled, which orders the combinations of a cut look alone
 CLASSES = ("separable", "inseparable")
 FILES_HEADER = "| File | SHA-256 |"  # the table of the files a walkthrough page read, written by walkthrough/
 
@@ -67,7 +67,7 @@ def fixed_starts_of(config, cycles, blocks, labels_path=None):
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 
     env = HydraulicRigEnv(cycles, blocks, config)
-    evaluation = start_states.sampled_combination_seeds(env, MASTER_SEED, SEED_POOL)
+    evaluation = start_states.sampled_combination_seeds(env)
     development = start_states.combination_seeds(env, 1)
 
     def separable_of(seed):
@@ -91,7 +91,7 @@ def write_fixed_starts(path=FIXED_STARTS, labels_path=None):
         presets[name] = key = rules_key_of(config)
         if key not in rules:
             rules[key] = fixed_starts_of(config, cycles, blocks, labels_path)
-    record = {"rule": RULE, "facts_sha256": cycles.facts_sha256, "master_seed": MASTER_SEED, "seed_pool": SEED_POOL, "presets": presets,
+    record = {"rule": RULE, "facts_sha256": cycles.facts_sha256, "master_seed": MASTER_SEED, "presets": presets,
               "rules": rules}
     Path(path).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return record
@@ -220,7 +220,7 @@ def ledger_rows(record):
     configuration, seeds = record["configuration"], record["seeds"]
     rows.append(["Configuration", f"{configuration['config_name']}, SHA-256 {configuration['config_sha256']}, "
                                   f"price table {configuration.get('prices') or 'of the preset'}"])
-    drawn = f", master seed {seeds['master_seed']}, pool {seeds['seed_pool']}" if seeds["master_seed"] is not None else ""
+    drawn = f", master seed {seeds['master_seed']}" if seeds["master_seed"] is not None else ""
     rows.append(["Seeds", f"starts {seeds['starts']}{drawn}, {len(seeds['seeds'] or [])} seeds"])
     rows += [[f"Data {name}", entry["sha256"]] for name, entry in record["data"].items()]
     rows += [[f"Event {n}", f"{event['at']}, {event['tool']}, {event['what']}, {len(event['files'])} files"]

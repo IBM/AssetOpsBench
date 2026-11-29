@@ -265,7 +265,7 @@ def test_the_five_replicate_runs_of_a_line_pool_in_every_table_and_in_one_row_of
             _run(runs, f"{'on' if server else 'off'}_r{replicate}",
                  [_row(s, block=blocks[s % 10], agent="plan_execute_m", config=design.AGENTS_PRESET, ranking_model=DEFAULT_RANKING_MODEL, diagnostics_server=server,
                        **{"pass": passed}) for s in seeds],
-                 {**base, "diagnostics_server": server, "starts": "sampled", "master_seed": 42, "seed_pool": 8, "seeds": seeds, "replicate": replicate,
+                 {**base, "diagnostics_server": server, "starts": "sampled", "master_seed": 42, "seeds": seeds, "replicate": replicate,
                   "replicate_rule": "the rule", "episodes_planned": 3, "started": f"2026-12-01T0{replicate}:00:00"})
     _run(runs, "on_development", [_row(s, block=blocks[s], agent="plan_execute_m", config=design.AGENTS_PRESET, ranking_model=DEFAULT_RANKING_MODEL, **{"pass": False})
                                   for s in range(3)],

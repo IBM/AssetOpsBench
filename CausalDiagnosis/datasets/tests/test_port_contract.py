@@ -289,3 +289,30 @@ def test_the_port_declares_its_label_and_its_table(port_records):
     verdict = _verdict(env, grade=label)
     assert verdict["abstention_cites_reading"] and verdict["success"], verdict
     assert (f"CausalDiagnosis.datasets.{PORT_ID}.labels", "TABLE_PATH") in ports.generated_tables()
+
+
+def _counted_and_reached(config):
+    """start_of of the seeds of two rounds on a fresh environment, before any reset, and the start states that reset reaches on
+    another one."""
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import start_state
+
+    counted, played = world.make_env(config), world.make_env(config)
+    seeds = range(2 * len(counted.candidates))
+    predicted = [counted.start_of(seed) for seed in seeds]
+    reached = []
+    for seed in seeds:
+        played.reset(seed)
+        reached.append(start_state(played))
+    return counted.candidates, predicted, reached
+
+
+@pytest.mark.parametrize("source", ["history", "live"])
+def test_the_seeds_count_the_start_states_of_a_source_with_one_state_per_start(source, request, port_records):
+    """The count of the seeds holds for a source of another kind, which lists one start state per start and ignores the
+    entry offset it is opened at, with or without live records: start_of of a seed, computed before any reset, is the state
+    that reset reaches, and the seeds 0 to C - 1 enter every start once."""
+    if source == "live":
+        request.getfixturevalue("live_port")
+    candidates, predicted, reached = _counted_and_reached(_config(start=None))
+    assert predicted == reached
+    assert sorted(state[0] for state in predicted[:len(candidates)]) == sorted(candidates)

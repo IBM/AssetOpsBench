@@ -6,7 +6,7 @@ A pair counts as done when a run folder under one of the given roots carries run
 episodes are complete (one row of scores.csv per planned episode), its configuration, agent and switches, the start state, the
 scenarios, the start cap and the seeds with which the line plays under the job among them, equal the line's (as run_episodes/
 resolves them, under the start set of --starts),
-on the test set also its replicate, the rule of its replicates, its master seed and its seed pool, under every start set its
+on the test set also its replicate, the rule of its replicates and its master seed, under every start set its
 training variant and its fold and on the training
 starts its training sample, inside a serving job its serving setup that of the job (the LoRA adapters of HYD_ENDPOINT_FILE or of
 ENDPOINT_FILE, so that the lines without training of the part training never count as runs of the part environment), and it
@@ -124,7 +124,7 @@ def expected(line, starts=DEFAULT_STARTS, model=None, run_options=()):
               "abstention_rule": a.abstention_rule,
               "abstention_cut": a.abstention_cut if a.abstention_rule == "fixed_cut" else None}
     if starts == "sampled":
-        fields.update(replicate=run_episodes.replicate_of(a, config), replicate_rule=REPLICATE_RULE, master_seed=a.master_seed, seed_pool=a.seed_pool,
+        fields.update(replicate=run_episodes.replicate_of(a, config), replicate_rule=REPLICATE_RULE, master_seed=a.master_seed,
                       fraction=None if a.fraction is None else fraction_value(a.fraction))
     fields["training_variant"], fields["training_fold"] = a.training_variant, a.training_fold
     # the start state and the scenarios of the selectors, so that a run of another selection, or of none, never stands for the line
@@ -136,7 +136,7 @@ def expected(line, starts=DEFAULT_STARTS, model=None, run_options=()):
     elif starts in ("combinations", "development"):
         fields[SEEDS_PER_START] = a.seeds
     if starts == "training":  # the 34 sampling lines of an agent differ by their sample and their fold alone
-        fields.update(training_sample=run_episodes.training_sample_of(a), master_seed=a.master_seed, seed_pool=a.seed_pool)
+        fields.update(training_sample=run_episodes.training_sample_of(a), master_seed=a.master_seed)
     if a.agent == "causal":
         fields["causal_options"] = run_episodes.causal_options(a)
     # the model the grid serves, the tool surface and the store of the AssetOpsBench servers

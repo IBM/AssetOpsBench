@@ -21,7 +21,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config imp
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 from CausalDiagnosis.environment.reference_policies.policies import profile_of
 from CausalDiagnosis.environment.reference_policies.diagnosability_label import start_grade
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import EVALUATION_POOL, REPLICATES, combination_seeds, sampled_combination_seeds
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES, combination_seeds, sampled_combination_seeds
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import reward as verifier_reward
 from CausalDiagnosis.experiments.episode_runners.run_reference_policies import POLICIES, default_out, main as run_policies_main, ordering_holds, play, policy_table
 
@@ -54,15 +54,15 @@ def starts_of(world, row):
     return config, combination_seeds(HydraulicRigEnv(cycles, blocks, config), 1)
 
 
-def played_on_the_pool_and_the_test_set(world, row):
-    """Every reference policy on every seed of the evaluation pool of a row, the smallest EVALUATION_POOL seeds of every start,
-    and on every seed of the REPLICATES replicates of the test set, some of which lie beyond the pool, under the credit rule of a declaration,
+def played_on_the_reserved_round_and_the_test_set(world, row):
+    """Every reference policy on the reserved seed of every start of a row, its smallest seed,
+    and on every seed of the REPLICATES replicates of the test set, under the credit rule of a declaration,
     which earns its credit only on a start that the label and E18 both mark inseparable: per seed the verdict and the reward of each policy, played once per row for the tests below."""
     if row not in _PLAYED:
         cycles, blocks, table = world
         config = load_config(row)[1]
         env = HydraulicRigEnv(cycles, blocks, config)
-        seeds = sorted(set(combination_seeds(env, EVALUATION_POOL)) | set(sampled_combination_seeds(env, replicates=REPLICATES)))
+        seeds = sorted(set(combination_seeds(env, 1)) | set(sampled_combination_seeds(env, replicates=REPLICATES)))
         _PLAYED[row] = {seed: {name: play(cycles, blocks, config, table[name], seed, start_grade) for name in POLICIES} for seed in seeds}
     return _PLAYED[row]
 
@@ -128,21 +128,21 @@ def test_a_policy_that_knows_the_label_cannot_beat_the_mean_of_the_oracle(world,
 
 @pytest.mark.parametrize("row", CEILING_ROWS)
 def test_the_oracle_earns_at_least_every_reference_policy_on_every_start_of_the_ladder_and_both_deterioration_modes(world, row):
-    """The oracle as the best of the five reference policies in the environment table: on every seed of the evaluation pool and of every test
+    """The oracle as the best of the five reference policies in the environment table: on every reserved seed and every seed of every test
     replicate the oracle, the perfect information policy, earns at least the reward of every other reference policy, on every
     row of the ladder and under both modes of the deterioration layer, the stochastic hazard of the full environment and the
     fixed schedule of level drops."""
-    for seed, played in played_on_the_pool_and_the_test_set(world, row).items():
+    for seed, played in played_on_the_reserved_round_and_the_test_set(world, row).items():
         rewards = {name: reward for name, (_verdict, reward) in played.items()}
         assert all(rewards["oracle"] >= reward for name, reward in rewards.items() if name != "oracle"), (seed, rewards)
 
 
-def test_on_the_full_environment_doing_nothing_scores_below_zero_on_every_seed_of_the_pool_and_the_test_set(world):
+def test_on_the_full_environment_doing_nothing_scores_below_zero_on_every_seed_of_the_reserved_round_and_the_test_set(world):
     """On the full environment, every layer on: an
-    agent that does nothing scores below zero, and the oracle, which repairs, above zero, on every seed of the evaluation pool
-    and of every test replicate. The declaring policy earns its credit exactly on the seeds whose start the label and E18 both
+    agent that does nothing scores below zero, and the oracle, which repairs, above zero, on every reserved seed
+    and every seed of every test replicate. The declaring policy earns its credit exactly on the seeds whose start the label and E18 both
     mark inseparable."""
-    for seed, played in played_on_the_pool_and_the_test_set(world, FULL_ENVIRONMENT).items():
+    for seed, played in played_on_the_reserved_round_and_the_test_set(world, FULL_ENVIRONMENT).items():
         assert played["do_nothing"][1] < 0 < played["oracle"][1], (seed, played["do_nothing"][1], played["oracle"][1])
         declared = played["declare"][0]
         assert declared["abstention_correct"] is (not declared["separable"] and not declared["separable_e18"]), seed
@@ -150,11 +150,11 @@ def test_on_the_full_environment_doing_nothing_scores_below_zero_on_every_seed_o
 
 @pytest.mark.parametrize("row", CEILING_ROWS)
 def test_doing_nothing_scores_below_every_policy_that_passes_on_every_seed_of_the_ladder_and_both_deterioration_modes(world, row):
-    """The floor check of the environment table, on the rows of the test of the oracle above: on every seed of the evaluation pool
-    and of every test replicate of every row of the ladder and under both modes of the deterioration layer, every reference
+    """The floor check of the environment table, on the rows of the test of the oracle above: on every reserved seed
+    and every seed of every test replicate of every row of the ladder and under both modes of the deterioration layer, every reference
     policy whose episode the verifier passes earns more than doing nothing. A policy that recovers the rig without a pass, or
     fails, may earn less, since its outcome term is zero while it pays its costs."""
-    for seed, played in played_on_the_pool_and_the_test_set(world, row).items():
+    for seed, played in played_on_the_reserved_round_and_the_test_set(world, row).items():
         idle = played["do_nothing"][1]
         passing = {name: reward for name, (verdict, reward) in played.items() if name != "do_nothing" and verdict["pass"]}
         assert passing and all(reward > idle for reward in passing.values()), (seed, idle, passing)

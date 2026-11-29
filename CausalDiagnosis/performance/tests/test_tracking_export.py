@@ -122,7 +122,7 @@ REAL_RUN_FIELDS = ("mode", "prices", "tool_listings/iot", "backend/kind", "backe
                    "limits/reads", "code/identity", "code/dirty", "code/differs_from_upload", "adapter", "agent_as_tool", "anchored",
                    "causal_options", "clock", "diagnostics_server", "episodes_planned", "grade_lookup", "guidance_level",
                    "load_averages", "lora_adapters", "master_seed", "on_origin", "plan_execute", "replicate", "replicate_rule",
-                   "sampling_temperature", "seed_pool", "seeds", "servers", "start_cap", "start_cap_seed", "task_block",
+                   "sampling_temperature", "seeds", "servers", "start_cap", "start_cap_seed", "task_block",
                    "verifier_scope")
 REAL_LEDGER_FIELDS = ("command/python", "command/program", "command/grid_file", "command/grid_file_sha256", "command/env/HYD_GRID_FILE",
                       "command/env/HYD_ENDPOINT_FILE", "command/env/GRID_EXTRA", "code/upload_manifest_sha256", "data/facts", "judge",

@@ -35,7 +35,7 @@ def test_the_tables_of_every_rules_key_of_a_grid_and_its_presets_are_computed_on
     grid.write_text("\n".join(LINES) + "\n", encoding="utf-8")
     computed = []
 
-    def label_table(config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None):
+    def label_table(config, cycles, blocks, classifiers=None):
         rules = separability.rules_of(config)
         computed.append(("labels", separability.rules_key(rules)))
         # the code digest that compute_table records, which ensure_labels compares before it reads a stored table
@@ -65,7 +65,7 @@ def test_the_asset_default_configuration_is_computed_with_no_grid_and_no_preset_
     """The gym and the OpenEnv wrapper default to EpisodeConfig(), the defaults of the asset, so precompute_grid_tables.py computes its
     tables after those of the grid lines and the presets, here with none named, and an outside user never grades it on first
     use. The label and the grade computations are stood in for."""
-    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None: {
+    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, classifiers=None: {
         "rules_key": separability.rules_key(separability.rules_of(config)), "labels": {}})
     monkeypatch.setattr(grade, "grade", lambda view, serving, start, budget, rng, rollouts, samples: None)
     report = precompute_tables.main(["--labels", str(tmp_path / "labels.json"), "--grades", str(tmp_path / "grades.json")])
@@ -85,7 +85,7 @@ def test_the_precompute_of_the_development_start_set_leaves_no_table_to_compute_
     grid.write_text("".join(f"--config {preset} --agent causal\n" for preset in presets), encoding="utf-8")
     keys = []
 
-    def label_table(config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None):
+    def label_table(config, cycles, blocks, classifiers=None):
         rules = separability.rules_of(config)
         keys.append(separability.rules_key(rules))
         return {"rules_key": separability.rules_key(rules), "rules": rules, "labels": {}}
@@ -116,7 +116,7 @@ def test_the_precompute_builds_every_table_from_the_data_file_it_is_given(tmp_pa
     monkeypatch.setattr(fit, "ensure_models", lambda path=fit.MODELS_PATH, asset_id=None, facts_path=None: asked["models"].append(facts_path))
     monkeypatch.setattr(grade, "ensure_grades", lambda models, rules, **keywords: asked["grades"].append(keywords.get("facts_path")) or {
         "rules_key": "key", "grades": {}})
-    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None: {
+    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, classifiers=None: {
         "rules_key": separability.rules_key(separability.rules_of(config)), "labels": {}})
     precompute_tables.main(["--facts", str(facts), "--config", "base", "--labels", str(tmp_path / "labels.json"), "--grades",
                             str(tmp_path / "grades.json")])
@@ -200,7 +200,7 @@ def test_a_pinned_start_plays_on_the_start_set_of_its_line_and_the_development_t
     widened = precompute_tables.configurations([grid], [], "development", blocks)
     assert [config.start for _name, config in widened] == [None] * 3
     assert len({separability.rules_key(separability.rules_of(config)) for _name, config in widened}) == 1
-    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None: {
+    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, classifiers=None: {
         "rules_key": separability.rules_key(separability.rules_of(config)), "labels": {}, "code": separability.code_digest(config.asset_id)})
     monkeypatch.setattr(grade, "grade", lambda *args, **kwargs: None)
     files = ["--labels", str(tmp_path / "labels.json"), "--grades", str(tmp_path / "grades.json")]
@@ -217,7 +217,7 @@ def test_the_check_of_a_launch_writes_nothing_and_names_a_missing_table(tmp_path
     with one label table taken out it prints TABLES_MISSING with the line and exits 3, every file byte-equal."""
     grid = tmp_path / "grid.txt"
     grid.write_text(LINES[1] + "\n", encoding="utf-8")
-    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None: {
+    monkeypatch.setattr(separability, "compute_table", lambda config, cycles, blocks, classifiers=None: {
         "rules_key": separability.rules_key(separability.rules_of(config)), "labels": {}, "code": separability.code_digest(config.asset_id)})
     monkeypatch.setattr(grade, "grade", lambda *args, **kwargs: None)
     labels, grades = tmp_path / "labels.json", tmp_path / "grades.json"

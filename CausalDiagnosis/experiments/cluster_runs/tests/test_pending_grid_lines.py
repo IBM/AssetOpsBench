@@ -202,7 +202,7 @@ def test_a_line_of_the_test_set_is_one_run_per_replicate_and_the_script_prints_t
     """A line of the grid plays its five replicates as five runs of 47 episodes, so a job that ends
     before every replicate leaves whole runs, and the script prints the (line, replicate) pairs without a finished run, each as
     the line with its --replicate, in replicate order, the first replicate of every line first, and nothing else. A run of
-    another replicate rule, master seed or seed pool stands for no pair, a line that names its replicate, as the script prints
+    another replicate rule or master seed stands for no pair, a line that names its replicate, as the script prints
     it, is checked for that replicate alone, and the development set has no replicate."""
     line, other = "--config real_time --servers aob --store couchdb --agent causal", "--config real_time --servers aob --store couchdb --agent plan_execute"
     assert pending_lines.REPLICATES == (1, 2, 3, 4, 5) == tuple(range(1, start_states.REPLICATES + 1))
@@ -211,14 +211,14 @@ def test_a_line_of_the_test_set_is_one_run_per_replicate_and_the_script_prints_t
                                                                      f"{line} --replicate 2", f"{other} --replicate 2"]
     assert pending_lines.units([f"{line} --replicate 3", other], replicates=(1, 2)) == [f"{line} --replicate 3", f"{other} --replicate 1", f"{other} --replicate 2"]
     fields = pending_lines.expected(f"{line} --replicate 3")
-    assert (fields["replicate"], fields["replicate_rule"], fields["master_seed"], fields["seed_pool"]) == (3, start_states.REPLICATE_RULE, 42, 8)
+    assert (fields["replicate"], fields["replicate_rule"], fields["master_seed"]) == (3, start_states.REPLICATE_RULE, 42) and not any("pool" in key for key in fields)
     assert pending_lines.expected(line)["replicate"] == 1
     for r in (1, 2, 4):
         _run(tmp_path / "grid", f"r{r}", f"{line} --replicate {r}", "2026-11-02T10:40:00", rows=47, planned=47)
     assert pending_lines.pending([line], [tmp_path / "grid"], {}) == [f"{line} --replicate 3", f"{line} --replicate 5"]
     assert pending_lines.pending([f"{line} --replicate 3"], [tmp_path / "grid"], {}) == [f"{line} --replicate 3"]
     assert pending_lines.pending([f"{line} --replicate 2"], [tmp_path / "grid"], {}) == []
-    for name, change in (("rule", {"replicate_rule": "another rule"}), ("master", {"master_seed": 7}), ("pool", {"seed_pool": 10})):
+    for name, change in (("rule", {"replicate_rule": "another rule"}), ("master", {"master_seed": 7})):
         _run(tmp_path / name, "r3", f"{line} --replicate 3", "2026-11-02T10:40:00", rows=47, planned=47, **change)
         assert pending_lines.pending([f"{line} --replicate 3"], [tmp_path / name], {}) == [f"{line} --replicate 3"], name
     assert pending_lines.units([line], starts="combinations") == [line] and "replicate" not in pending_lines.expected(line, starts="combinations")

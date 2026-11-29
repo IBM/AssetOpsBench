@@ -14,7 +14,7 @@ def grade_of_start(env, released):
     """The label of the episode's start in the form the verifier reads: the label that the asset of the episode declares, the
     function that LABELS of its package names called on the released rules (CausalDiagnosis.datasets.dataset_loader.dataset_packages.start_label), or none for an asset
     that declares none, under which the verifier counts every start separable. The rig declares separability.start_grade: the
-    independent label, the greedy reference's majority over ten rollouts, with the server's E18 grade nested under
+    independent label, the greedy reference's majority over its rollouts, one from each start state, with the server's E18 grade nested under
     "e18", read from the grade table of the row's rules, so that one rule scores every row, the rows without the server included,
     whatever ranking a run serves. That grade is None only for a start outside the fault rule of the sampler, such as an anchored day, and a start of the
     fault rule that either table lacks raises, as a failed lookup does. Returns the grade and its source."""

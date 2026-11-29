@@ -1,29 +1,17 @@
-"""Start states and the seed table (CausalDiagnosis/environment/Causal_Diagnosis_Environment/start_state_seeds.py) on the v2 environment."""
+"""Start states, the count of the seeds over them and the seed table (CausalDiagnosis/environment/Causal_Diagnosis_Environment/start_state_seeds.py)
+on the v2 environment."""
+import dataclasses
 import json
-import random
 
 import pytest
 
 from CausalDiagnosis.datasets.dataset_loader import recordings as records
 from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data, tiny_recordings  # noqa: F401
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
-from CausalDiagnosis.environment.reference_policies import diagnosability_label as separability
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as sampler
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import BLOCK_CAP, HydraulicRigEnv
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import EVALUATION_POOL, combination_seeds, sampled_combination_seeds, seed_table, start_state, start_states
-
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.test_diagnosability_label import ObservationModel
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import combination_seeds, sampled_combination_seeds, seed_table, start_state, start_states
 from CausalDiagnosis.utils.paths import CONFIGS, preset_files
-
-# The start combinations that reset draws for seeds 0 to 19 under the default fault rule, recorded before the
-# repair extensions. They depend on the seed and the candidate list only, not on a recorded value, and every run folder and
-# the sampled evaluation set depend on them, so a change to the draws at reset shows here first.
-FIRST_STARTS = [(100, 80, 0, 90), (3, 100, 2, 130), (3, 100, 0, 90), (20, 100, 0, 130), (20, 100, 0, 130), (100, 100, 1, 90),
-                (100, 100, 0, 90), (100, 73, 0, 115), (20, 100, 0, 115), (100, 80, 2, 130), (100, 100, 0, 90), (100, 80, 1, 130),
-                (100, 90, 0, 90), (20, 100, 1, 130), (3, 100, 0, 130), (20, 100, 0, 100), (100, 73, 2, 130), (100, 90, 0, 130),
-                (20, 90, 0, 130), (100, 100, 2, 90)]
-
 
 def replays(env, table):
     for seed, combo, w, e in table:
@@ -31,15 +19,6 @@ def replays(env, table):
         if start_state(env) != (combo, w, e):
             return False
     return True
-
-
-def test_the_start_combinations_of_seeds_0_to_19_stay_as_recorded(make_env):
-    env = make_env()  # the static preset changes no field that the draw of the start reads
-    drawn = []
-    for seed in range(len(FIRST_STARTS)):
-        env.reset(seed)
-        drawn.append(env.initial)
-    assert drawn == FIRST_STARTS
 
 
 def test_a_seed_table_lists_every_start_state_once_and_each_seed_replays_its_start_state(make_env, world):
@@ -73,149 +52,36 @@ def test_combination_seeds_draws_every_candidate_the_asked_number_of_times_with_
         assert sum(1 for s in seeds if s < seed and drawn[seeds.index(s)] == env.initial) == 2
 
 
-def test_sampled_combination_seeds_draws_every_candidate_once_from_its_pool_without_the_reserved_seed_and_replays(make_env):
-    env = make_env(fault_rule={"min_faulty": 1, "max_faulty": 2})
-    seeds = sampled_combination_seeds(env, master_seed=42, pool=4)
-    assert len(seeds) == len(env.candidates)
-    pools = {combo: [] for combo in env.candidates}
-    for seed in range(max(seeds) + 1):
-        env.reset(seed)
-        if len(pools[env.initial]) < 4:
-            pools[env.initial].append(seed)
-    development = combination_seeds(env, 1)
-    for seed, combo, dev in zip(seeds, env.candidates, development):
-        env.reset(seed)
-        assert env.initial == combo and seed in pools[combo][1:] and seed != dev == pools[combo][0]
-    assert sampled_combination_seeds(env, master_seed=42, pool=4) == seeds
-    assert sampled_combination_seeds(env, master_seed=0, pool=4) != seeds
-    clashing = [combo for combo in env.candidates if _state(env, pools[combo][1]) == _state(env, pools[combo][0])]
-    assert clashing  # with one usable seed per pool some start could only replay the episode of its reserved seed
-    with pytest.raises(ValueError, match="episode of its reserved seed"):
-        sampled_combination_seeds(env, master_seed=42, pool=2)
-    with pytest.raises(ValueError, match="at least two seeds"):
-        sampled_combination_seeds(env, master_seed=42, pool=1)
-
-
-def test_combination_seeds_after_the_evaluation_pool_take_the_next_smallest_seeds_of_every_candidate(make_env):
-    """The rollouts of the separability label play seeds outside the evaluation pool of every start, the smallest after the
-    pool, so no label reads the recordings of an evaluation episode."""
-    env = make_env(fault_rule={"min_faulty": 1, "max_faulty": 2})
-    pool = combination_seeds(env, EVALUATION_POOL)
-    after = combination_seeds(env, 2, after=EVALUATION_POOL)
-    assert len(after) == 2 * len(env.candidates) and not set(after) & set(pool)
-    for i, combo in enumerate(env.candidates):
-        own, own_pool = after[2 * i:2 * i + 2], pool[EVALUATION_POOL * i:EVALUATION_POOL * (i + 1)]
-        assert min(own) > max(own_pool)
-        for seed in own:
-            env.reset(seed)
-            assert env.initial == combo
-        # every seed between the pool and the two draws another combination
-        for seed in range(max(own_pool) + 1, max(own)):
-            env.reset(seed)
-            assert seed in own or env.initial != combo
-    assert combination_seeds(env, 2, after=0) == combination_seeds(env, 2)
-
-
-# The draw of the master seed 42 on the default configuration, the test set with one episode per start as it stood before the
-# replicates. It depends on the seed and the candidate list only, as FIRST_STARTS does, so a change of the
-# sampler shows here first.
-TEST_SEEDS_OF_42 = [520, 104, 57, 327, 66, 91, 164, 160, 304, 82, 515, 308, 179, 39, 375, 114, 77, 52, 115, 280, 131, 374, 199, 76, 210, 148,
-                    315, 517, 251, 500, 189, 83, 502, 191, 163, 287, 313, 101, 487, 264, 307, 384, 407, 158, 241, 106, 283]
-# The starts where that draw enters at the start state of the episode of the reserved seed, with the drawn seed and the seed the first
-# replicate takes instead, the first seed of the pool off that start state. Seed 4 of
-# (20, 100, 0, 130) became the smallest inseparable seed of the evaluation set, so fixed_starts.json moved with it.
-MOVED_OFF_DEVELOPMENT = {(3, 100, 0, 115): (91, 121), (3, 100, 0, 130): (164, 183), (20, 100, 0, 130): (114, 4),
-                         (100, 80, 2, 130): (500, 40), (100, 90, 1, 130): (163, 94), (100, 90, 2, 130): (287, 35)}
-
-
 def _state(env, seed):
     env.reset(seed)
     return start_state(env)
 
 
-def test_the_first_replicate_is_the_draw_of_the_master_seed_42_as_it_stood_unless_the_draw_replays_the_episode_of_the_reserved_seed(make_env):
-    """Replicate one is the test set as it stood, the draw of the master seed 42 from the eight smallest seeds of every start
-    less its reserved seed, except on a start where that draw enters at the start state of the episode of the reserved seed,
-    which on a row without hidden processes is that episode itself: there it takes the first seed of the pool that does
-    not, and the draws of every other start stay as they were."""
-    env = make_env()
-    first = sampled_combination_seeds(env, 42, 8)
-    assert first == sampled_combination_seeds(env) == sampler.replicate_seeds(env, 1) and len(first) == len(TEST_SEEDS_OF_42)
-    pools = dict(zip(env.candidates, (combination_seeds(env, 8)[8 * i:8 * i + 8] for i in range(len(env.candidates)))))
-    for seed, drawn, combo in zip(first, TEST_SEEDS_OF_42, env.candidates):
-        development = _state(env, pools[combo][0])
-        if _state(env, drawn) != development:
-            assert seed == drawn  # the draw as it stood
-        else:
-            assert seed == next(s for s in pools[combo][1:] if _state(env, s) != development)
-    assert {combo: (drawn, seed) for seed, drawn, combo in zip(first, TEST_SEEDS_OF_42, env.candidates) if seed != drawn} == MOVED_OFF_DEVELOPMENT
-
-
 def test_every_start_plays_its_replicates_at_distinct_start_states_in_replicate_order_and_they_replay(make_env):
     """The five replicates of a start are five distinct start states of its block, one entry offset each, flat
-    in replicate order (every start under the first replicate, then every start under the second), the first replicate the
-    draw of the master seed, and replicate_seeds names the seeds of the one replicate that one run of a grid line plays."""
+    in replicate order (every start under the first replicate, then every start under the second), and replicate_seeds names
+    the seeds of the one replicate that one run of a grid line plays."""
     env = make_env()
     n = len(env.candidates)
-    five = sampled_combination_seeds(env, 42, 8, sampler.REPLICATES)
-    assert sampler.REPLICATES == 5 and len(five) == 5 * n and five[:n] == sampled_combination_seeds(env, 42, 8)
+    five = sampled_combination_seeds(env, sampler.REPLICATES)
+    assert sampler.REPLICATES == 5 and len(five) == 5 * n and five[:n] == sampled_combination_seeds(env)
     assert [sampler.replicate_seeds(env, k) for k in range(1, 6)] == [five[(k - 1) * n:k * n] for k in range(1, 6)]
-    assert sampled_combination_seeds(env, 42, 8, 3) == five[:3 * n] and sampled_combination_seeds(env, 42, 8, 5) == five
+    assert sampled_combination_seeds(env, 3) == five[:3 * n] and sampled_combination_seeds(env, 5) == five
     for i, combo in enumerate(env.candidates):
         states = [_state(env, seed) for seed in five[i::n]]
         assert {state[0] for state in states} == {combo} and len(set(states)) == 5
     with pytest.raises(ValueError, match="replicates"):
-        sampled_combination_seeds(env, 42, 8, 6)
-
-
-def test_no_replicate_is_a_rollout_of_the_separability_label_or_replays_the_episode_of_the_reserved_seed(make_env):
-    """No seed of a replicate is a rollout seed of the start's separability label, the ROLLOUTS seeds after the
-    evaluation pool in the label's static configuration, and no replicate enters at the start state of the episode of the reserved
-    seed, the start's smallest seed, so no label rollout and no episode of a reserved seed is a test episode. Every further replicate is the
-    smallest seed of its start in seed order that keeps both rules and enters at a start state that no replicate before it plays."""
-    env = make_env()
-    n = len(env.candidates)
-    five = sampled_combination_seeds(env, 42, 8, 5)
-    label_env = HydraulicRigEnv(sorted(env.cycles.values(), key=lambda c: c.index), env.blocks, separability.static_config(env.config))
-    labels = combination_seeds(label_env, separability.ROLLOUTS, after=EVALUATION_POOL)
-    rollouts = {combo: labels[i * separability.ROLLOUTS:(i + 1) * separability.ROLLOUTS] for i, combo in enumerate(label_env.candidates)}
-    development = combination_seeds(env, 1)
-    states = [_state(env, seed) for seed in range(max(five) + 1)]
-    for i, combo in enumerate(env.candidates):
-        own = five[i::n]
-        assert not set(own) & set(rollouts[combo])
-        assert states[development[i]] not in {states[seed] for seed in own}
-        played, expected = {states[development[i]], states[own[0]]}, []
-        for seed, state in enumerate(states):
-            if len(expected) < 4 and state[0] == combo and seed not in rollouts[combo] and state not in played:
-                expected.append(seed)
-                played.add(state)
-        assert expected == own[1:]
-
-
-def test_the_rollout_seeds_the_replicates_avoid_are_those_the_label_table_plays_where_the_config_allows_fewer_starts(world):
-    """The label of a configuration is computed in its static counterpart with every start of the fault rule, so where the
-    configuration allows fewer starts the seeds that draw a start differ, and label_seeds names the seeds that the label table
-    records for every start, which the replicates of the allowed starts leave out."""
-    cycles, blocks = world
-    config = EpisodeConfig(fault_rule={"min_faulty": 1, "max_faulty": 1}, allowed=[[3, 100, 0, 130], [100, 100, 0, 90], [100, 73, 0, 130]])
-    table = separability.compute_table(config, cycles, blocks, classifiers=ObservationModel(cycles, blocks, sharp=False))
-    env = HydraulicRigEnv(cycles, blocks, config)
-    labels = sampler.label_seeds(env)
-    assert len(labels) == len(table["labels"]) > len(env.candidates)
-    assert all(labels[combo] == set(table["labels"][separability.combo_key(combo)]["seeds"]) for combo in labels)
-    five = sampled_combination_seeds(env, 42, 8, 5)
-    assert all(not set(five[i::len(env.candidates)]) & labels[combo] for i, combo in enumerate(env.candidates))
+        sampled_combination_seeds(env, 6)
 
 
 def test_training_plays_the_start_states_of_its_fold_that_no_replicate_of_the_test_set_plays(make_env):
     """The one exclusion that the stream of the online loop of GEPA and the fine tuning share: the start states of
     the combinations that the model of a fold trains on that no replicate of the test set plays, five of the ten of every block, 70
     per model on its 14 training combinations, the episodes of the reserved seeds among them, since no test number scores the
-    episode of a reserved seed or a label rollout. The split is the rule with K = 2 and seed 0, the rig's registered file."""
+    episode of a reserved seed. The split is the rule with K = 2 and seed 0, the rig's registered file."""
     env = make_env()
     n = len(env.candidates)
-    five = sampled_combination_seeds(env, 42, 8, sampler.REPLICATES)
+    five = sampled_combination_seeds(env, sampler.REPLICATES)
     tested = {_state(env, seed) for seed in five}
     folds = sampler.combination_folds(env, 2, 0)
     development = combination_seeds(env, 1)
@@ -226,7 +92,6 @@ def test_training_plays_the_start_states_of_its_fold_that_no_replicate_of_the_te
         assert training == sorted(training) and len(training) == len(set(training)) == (BLOCK_CAP - sampler.REPLICATES) * len(trains) == 70
         assert not set(training) & tested and set(training) | (tested & every) == every
         assert {_state(env, development[i]) for i, combo in enumerate(env.candidates) if combo in trains} <= set(training)
-        assert sampler.training_start_states(env, folds, fold, 42, 8) == training
     assert len(five) == sampler.REPLICATES * n
 
 
@@ -276,142 +141,259 @@ def test_two_environments_keep_their_own_start_states(make_env):
             assert env.start_of(seed) == start_state(env)
 
 
-# The scans as they stood before the start state of a seed was read without a reset, the test's own copies, every one
-# reading the start state through a reset.
+# ----- the count of the seeds over the start states -----
 
-def _reset_state(env, seed):
-    env.reset(seed)
-    return start_state(env)
+class _UnequalSource:
+    """The recorded source with fewer start states on some combinations, the first counts[c] of starts(c), so that a configuration
+    whose combinations hold unequal numbers of start states, which no asset of the fork has, plays through reset."""
+
+    def __init__(self, inner, counts):
+        self._inner, self._counts = inner, counts
+
+    def starts(self, combination):
+        return self._inner.starts(combination)[:self._counts[combination]]
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
 
 
-def _base_combination_seeds(env, per_combination=1, after=0):
+def _unequal_env(make_env, least=1, **overrides):
+    """An environment of the recordings whose i-th start holds least + i mod (BLOCK_CAP - least + 1) start states."""
+    env = make_env(**overrides)
+    env.source = _UnequalSource(env.source, {combo: least + i % (BLOCK_CAP - least + 1) for i, combo in enumerate(env.candidates)})
+    return env
+
+
+def _tiny_env(tiny, tiny_recordings, **overrides):
+    cycles = records.load_cycles(tiny_recordings, tiny)
+    return HydraulicRigEnv(cycles, records.build_blocks(cycles), dataclasses.replace(tiny.default_config(), **overrides))
+
+
+def _most_states(env):
+    return max(len(env.source.starts(combo)) for combo in env.candidates)
+
+
+def test_consecutive_seeds_count_the_start_states_in_rounds(make_env, tiny, tiny_recordings):
+    """The seed s enters the start c_i, i = s mod C, at its (s div C mod n_i)-th start state of the n_i that source.starts lists:
+    the first n_i seeds of a start enter its start states once each in that order, a round of C seeds holds every start once, the
+    seeds 0 to C x n - 1 reach every start state, n the most start states of a start, each once where the counts are equal, and
+    a seed one period later enters the same state there. An anchored configuration keeps its state for every seed, and a negative
+    seed is refused by name. On the two assets of the tests and on a source whose starts hold unequal numbers of start states."""
+    envs = {"hyd_1": make_env(), "tiny": _tiny_env(tiny, tiny_recordings), "unequal": _unequal_env(make_env)}
+    for name, env in envs.items():
+        count, most = len(env.candidates), _most_states(env)
+        equal = all(len(env.source.starts(combo)) == most for combo in env.candidates)
+        assert equal == (name != "unequal"), name
+        for i, combo in enumerate(env.candidates):
+            own = env.source.starts(combo)
+            assert [env.start_of(i + k * count) for k in range(len(own))] == [(combo, *state) for state in own], name
+        for k in range(most + 1):
+            assert [env.start_of(seed)[0] for seed in range(k * count, (k + 1) * count)] == env.candidates, name
+        reached = [env.start_of(seed) for seed in range(count * most)]
+        assert set(reached) == set(start_states(env)), name
+        if equal:
+            assert len(set(reached)) == len(reached) and [env.start_of(seed + count * most) for seed in range(count * most)] == reached, name
+        with pytest.raises(ValueError, match="count the start states from 0"):
+            env.start_of(-1)
+    combo, window, entry = envs["hyd_1"].start_of(len(envs["hyd_1"].candidates) + 1)
+    pinned = make_env(start={"combination": list(combo), "entry_offset": entry})
+    assert {pinned.start_of(seed) for seed in range(2 * len(pinned.candidates))} == {(combo, window, entry)}
+    with pytest.raises(ValueError, match="distinct start states"):
+        sampled_combination_seeds(pinned)
+
+
+def _played(env, seed):
+    """The log of the oracle policy's episode of the seed without the configuration it names, and its first envelope."""
+    from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy, run_episode
+
+    first = env.reset(seed)
+    log = run_episode(env, OraclePolicy(env), seed)
+    return first, [{key: value for key, value in entry.items() if key != "config"} for entry in log]
+
+
+def test_reset_equals_the_anchored_episode_of_the_counted_state(world, tiny, tiny_recordings):
+    """reset(s) plays the episode that the configuration anchored at the state start_of(s) plays for the same seed, the first
+    envelope and every entry of the oracle's log alike but the configuration that the log names: the count draws nothing, so the
+    generator of the episode makes its first draw at the degradation schedule, as in an anchored episode. On every row of the
+    ladder, whose top holds the schedule and the hazard, and on the tiny asset, for seeds of round 0, of a replicate and past the
+    period of the count."""
+    cycles, blocks = world
+    rows = [(cycles, blocks, layers.compose({"layers": list(layers.LADDER[1:k])})) for k in range(1, len(layers.LADDER) + 1)]
+    tiny_cycles = records.load_cycles(tiny_recordings, tiny)
+    rows.append((tiny_cycles, records.build_blocks(tiny_cycles), tiny.default_config()))
+    for row_cycles, row_blocks, config in rows:
+        env = HydraulicRigEnv(row_cycles, row_blocks, config)
+        count = len(env.candidates)
+        for seed in (0, count - 1, count, sampler.REPLICATES * count + 1, count * _most_states(env) + 2):
+            combo, _window, entry = env.start_of(seed)
+            anchored = HydraulicRigEnv(row_cycles, row_blocks, dataclasses.replace(config, start={"combination": list(combo), "entry_offset": entry}))
+            assert _played(env, seed) == _played(anchored, seed), (config.layers if hasattr(config, "layers") else config.asset_id, seed)
+
+
+def test_a_seed_enters_the_same_start_on_every_row_of_the_ladder(world):
+    """The rows of the ladder of the environment table share their start combinations, so a seed enters the same start state on
+    every row, as start_of and as a reset reach it, and the rows of one seed differ by their layers alone."""
+    cycles, blocks = world
+    rows = [HydraulicRigEnv(cycles, blocks, layers.compose({"layers": list(layers.LADDER[1:k])})) for k in range(1, len(layers.LADDER) + 1)]
+    seeds = range(len(rows[0].candidates) * (_most_states(rows[0]) + 1))
+    first = [rows[0].start_of(seed) for seed in seeds]
+    for row in rows:
+        assert row.candidates == rows[0].candidates and [row.start_of(seed) for seed in seeds] == first
+        for seed in seeds[::7]:
+            row.reset(seed)
+            assert start_state(row) == first[seed]
+
+
+class _ThroughReset:
+    """The start state of a seed as its reset reaches it, each seed reset once, for the naive scans below."""
+
+    def __init__(self, env):
+        self.env, self.seen = env, {}
+
+    def __call__(self, seed):
+        if seed not in self.seen:
+            self.env.reset(seed)
+            self.seen[seed] = start_state(self.env)
+        return self.seen[seed]
+
+
+def _far(env):
+    """A bound of the naive scans, fifty times the start states, far beyond the periods of the count that bound the scans."""
+    return 50 * len(start_states(env))
+
+
+def _naive_combination_seeds(env, state_of, per_combination):
     found = {combo: [] for combo in env.candidates}
-    drawn = dict.fromkeys(env.candidates, 0)
-    for seed in range(sampler.MAX_SEED):
-        env.reset(seed)
-        drawn[env.initial] += 1
-        seeds = found[env.initial]
-        if after < drawn[env.initial] and len(seeds) < per_combination:
+    for seed in range(_far(env)):
+        seeds = found[state_of(seed)[0]]
+        if len(seeds) < per_combination:
             seeds.append(seed)
-            if all(len(s) == per_combination for s in found.values()):
-                return [seed for combo in env.candidates for seed in found[combo]]
-    raise RuntimeError("the seeds ran out")
+        if all(len(s) == per_combination for s in found.values()):
+            return [seed for combo in env.candidates for seed in found[combo]]
+    raise AssertionError("the naive scan found too few seeds")
 
 
-def _base_sampled_combination_seeds(env, master_seed=42, pool=EVALUATION_POOL, replicates=1):
-    found = {combo: [] for combo in env.candidates}
-    for seed in range(sampler.MAX_SEED):
-        env.reset(seed)
-        seeds = found[env.initial]
-        if len(seeds) < pool:
-            seeds.append(seed)
-            if all(len(s) == pool for s in found.values()):
-                break
-    rng = random.Random(master_seed)
-    first = [_base_off_reserved(env, found[combo], rng.choice(found[combo][1:])) for combo in env.candidates]
-    if replicates == 1:
-        return first
-    further = _base_further_replicates(env, first, replicates - 1)
-    return first + [further[combo][k] for k in range(replicates - 1) for combo in env.candidates]
-
-
-def _base_off_reserved(env, pool, seed):
-    reserved = _reset_state(env, pool[0])
-    if _reset_state(env, seed) != reserved:
-        return seed
-    for other in pool[1:]:
-        if _reset_state(env, other) != reserved:
-            return other
-    raise ValueError("every seed of the pool replays the start state of the episode of its reserved seed")
-
-
-def _base_further_replicates(env, first, count):
-    labels = _base_label_seeds(env)
-    played = {}
-    for seed in (*_base_combination_seeds(env, 1), *first):
-        state = _reset_state(env, seed)
-        played.setdefault(state[0], set()).add(state)
-    out = {combo: [] for combo in env.candidates}
-    for seed in range(sampler.MAX_SEED):
-        if all(len(seeds) == count for seeds in out.values()):
+def _naive_replicates(env, state_of, replicates):
+    """{start combination: its replicates}: the r-th is the smallest seed of the start after the earlier ones that enters at a start
+    state that neither its reserved seed, its smallest seed, nor an earlier replicate enters."""
+    out, played = {combo: [] for combo in env.candidates}, {}
+    for seed in range(_far(env)):
+        state = state_of(seed)
+        if state[0] not in played:
+            played[state[0]] = {state}  # the reserved seed of the start
+        elif len(out[state[0]]) < replicates and state not in played[state[0]]:
+            out[state[0]].append(seed)
+            played[state[0]].add(state)
+        if all(len(seeds) == replicates for seeds in out.values()):
             return out
-        state = _reset_state(env, seed)
-        combo = state[0]
-        if len(out[combo]) < count and seed not in labels[combo] and state not in played[combo]:
-            out[combo].append(seed)
-            played[combo].add(state)
-    raise RuntimeError("the seeds ran out")
+    raise AssertionError("the naive scan found too few replicates")
 
 
-def _base_label_seeds(env):
-    label_env = HydraulicRigEnv(sorted(env.cycles.values(), key=lambda c: c.index), env.blocks, separability.static_config(env.config))
-    seeds = _base_combination_seeds(label_env, separability.ROLLOUTS, after=EVALUATION_POOL)
-    rollouts = separability.ROLLOUTS
-    return {combo: set(seeds[i * rollouts:(i + 1) * rollouts]) for i, combo in enumerate(label_env.candidates)}
-
-
-def _base_seed_table(env):
-    wanted = set(start_states(env))
-    first = {}
-    for seed in range(sampler.MAX_SEED):
-        env.reset(seed)
-        first.setdefault(start_state(env), seed)
+def _naive_seed_table(env, state_of):
+    wanted, first = set(start_states(env)), {}
+    for seed in range(_far(env)):
+        first.setdefault(state_of(seed), seed)
         if len(first) == len(wanted):
             return [(first[s], *s) for s in sorted(first)]
-    raise RuntimeError("the seeds ran out")
+    raise AssertionError("the naive scan reached too few start states")
 
 
-def _base_training_start_states(env, split, fold, master_seed=42, pool=EVALUATION_POOL):
-    tested = {_reset_state(env, seed) for seed in _base_sampled_combination_seeds(env, master_seed, pool, sampler.REPLICATES)}
-    trains = {combination for combination, (_f, models) in split.items() if fold in models}
-    return [state for state in sorted(start_states(env)) if state[0] in trains and state not in tested]
-
-
-def _base_reserved_seeds(env):
-    return set(_base_combination_seeds(env, 1)) | {seed for seeds in _base_label_seeds(env).values() for seed in seeds}
-
-
-def _base_training_seeds(env, split, sample, fold):
-    states = _base_training_start_states(env, split, fold)
-    reserved = _base_reserved_seeds(env)
+def _naive_training_seeds(env, state_of, split, sample, fold):
+    states = sampler.training_start_states(env, split, fold)
+    reserved = set(_naive_combination_seeds(env, state_of, 1))
     found = {state: [] for state in states}
-    for seed in range(sampler.MAX_SEED):
+    for seed in range(_far(env)):
         if all(len(seeds) == sample for seeds in found.values()):
             return [found[state][-1] for state in states]
-        if seed in reserved:
-            continue
-        state = _reset_state(env, seed)
-        if state in found and len(found[state]) < sample:
+        state = state_of(seed)
+        if seed not in reserved and state in found and len(found[state]) < sample:
             found[state].append(seed)
-    raise RuntimeError("the seeds ran out")
+    raise AssertionError("the naive scan found too few training seeds")
 
 
-def _base_training_stream(env, split, count, fold):
-    states = set(_base_training_start_states(env, split, fold))
-    reserved = _base_reserved_seeds(env)
-    seeds = []
-    for seed in range(sampler.MAX_SEED):
+def _naive_training_stream(env, state_of, split, count, fold, first_seed, skip_per_state):
+    states = set(sampler.training_start_states(env, split, fold))
+    reserved = set(_naive_combination_seeds(env, state_of, 1))
+    seeds, passed_over = [], dict.fromkeys(states, 0)
+    for seed in range(_far(env)):
         if len(seeds) == count:
             break
-        if seed not in reserved and _reset_state(env, seed) in states:
+        state = state_of(seed)
+        if seed in reserved or state not in states:
+            continue
+        if passed_over[state] < skip_per_state:
+            passed_over[state] += 1
+        elif seed >= first_seed:
             seeds.append(seed)
     return seeds
 
 
-@pytest.mark.parametrize("overrides", [{}, RESTRICTED], ids=["default", "restricted"])
-def test_the_seed_tables_are_the_tables_of_the_base(make_env, overrides):
-    """combination_seeds, sampled_combination_seeds with five replicates, seed_table, training_seeds for three samples and
-    training_stream equal the scans that read every start state through a reset, on the default configuration and on one
-    with a restricted start set, each scan on a fresh environment and the reference on another."""
+def test_replicate_r_is_round_r_and_equals_a_naive_scan(make_env, tiny, tiny_recordings):
+    """Replicate r of the test set is round r of the count, the seeds r x C to r x C + C - 1, and round 0 holds the reserved seeds;
+    the replicates of a start enter distinct start states, none that of its reserved seed; and the seeds equal the naive scan
+    through reset for the r-th smallest seed of a start off the state of its reserved seed and off the earlier replicates. A start
+    with fewer than REPLICATES + 1 start states is refused by name, so no replicate repeats a start state."""
+    replicates = sampler.REPLICATES
+    envs = {"hyd_1": make_env(), "restricted": make_env(**RESTRICTED), "tiny": _tiny_env(tiny, tiny_recordings),
+            "unequal": _unequal_env(make_env, least=replicates + 1)}
+    for name, env in envs.items():
+        count, state_of = len(env.candidates), _ThroughReset(env)
+        seeds = sampled_combination_seeds(env, replicates)
+        assert seeds == list(range(count, (replicates + 1) * count)), name
+        assert seeds == [seed for r in range(1, replicates + 1) for seed in sampler.replicate_seeds(env, r)], name
+        assert combination_seeds(env, 1) == sorted(sampler.reserved_seeds(env)) == list(range(count)), name
+        naive = _naive_replicates(env, state_of, replicates)
+        assert [naive[combo][r] for r in range(replicates) for combo in env.candidates] == seeds, name
+        for i, combo in enumerate(env.candidates):
+            states = [state_of(seed) for seed in (i, *seeds[i::count])]
+            assert {state[0] for state in states} == {combo} and len(set(states)) == replicates + 1, name
+    with pytest.raises(ValueError, match="distinct start states"):
+        sampled_combination_seeds(_unequal_env(make_env, least=replicates))
+
+
+def test_the_test_set_is_the_same_for_two_master_seeds():
+    """The master seed orders the combinations of a cut look alone: a run of --starts sampled plays the seeds of the count on
+    every replicate under two master seeds, on the line of the agent without training and on the line of each fold."""
+    pytest.importorskip("mcp")
+    from CausalDiagnosis.experiments.episode_runners import run_episodes
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import load_config, load_world
+
+    _facts, cycles, blocks = load_world()
+    config = load_config("static")[1]
+    env = HydraulicRigEnv(cycles, blocks, config)
+    split = sampler.combination_folds(env, 2, 0)
+
+    def seeds(*extra):
+        return run_episodes.planned_episodes.chosen_seeds(run_episodes.build_parser().parse_args(["--config", "static", "--agent", "causal",
+                                                                                                    "--starts", "sampled", *extra]), config, cycles, blocks)
+
+    for replicate in range(1, sampler.REPLICATES + 1):
+        line = ("--replicate", str(replicate))
+        assert seeds(*line, "--master-seed", "42") == seeds(*line, "--master-seed", "7") == sampler.replicate_seeds(env, replicate)
+        for fold in sampler.split_folds(split):
+            trained = (*line, "--training-variant", "ft", "--training-fold", str(fold))
+            assert seeds(*trained, "--master-seed", "42") == seeds(*trained, "--master-seed", "7")
+
+
+@pytest.mark.parametrize("build", ["default", "restricted", "unequal"])
+def test_the_bounded_scans_equal_a_naive_scan_through_reset(make_env, build):
+    """combination_seeds, seed_table, training_seeds of three samples and training_stream, from seed 0 and from a first seed past
+    the period of the count, with and without seeds passed over per state, end within the periods of the count and give the seeds
+    of the naive scans through reset with a far larger bound, on the default configuration, on one with a restricted start set and
+    on a source whose starts hold unequal numbers of start states."""
+    builders = {"default": lambda: make_env(), "restricted": lambda: make_env(**RESTRICTED),
+                "unequal": lambda: _unequal_env(make_env, least=sampler.REPLICATES + 1)}
+    scan, naive = builders[build](), builders[build]()
+    state_of = _ThroughReset(naive)
     split = sampler.combination_folds(make_env(), 2, 0)
-    fold = sampler.split_folds(split)[0]
-    pairs = [(lambda env: combination_seeds(env, 2), lambda env: _base_combination_seeds(env, 2)),
-             (lambda env: combination_seeds(env, 2, after=EVALUATION_POOL), lambda env: _base_combination_seeds(env, 2, after=EVALUATION_POOL)),
-             (lambda env: sampled_combination_seeds(env, 42, EVALUATION_POOL, sampler.REPLICATES),
-              lambda env: _base_sampled_combination_seeds(env, 42, EVALUATION_POOL, sampler.REPLICATES)),
-             (seed_table, _base_seed_table),
-             (lambda env: [sampler.training_seeds(env, split, sample, fold) for sample in (1, 2, 3)],
-              lambda env: [_base_training_seeds(env, split, sample, fold) for sample in (1, 2, 3)]),
-             (lambda env: sampler.training_stream(env, split, 40, fold), lambda env: _base_training_stream(env, split, 40, fold))]
-    for scan, base in pairs:
-        assert scan(make_env(**overrides)) == base(make_env(**overrides))
+    period = len(scan.candidates) * _most_states(scan)
+    assert combination_seeds(scan, 3) == _naive_combination_seeds(naive, state_of, 3)
+    assert seed_table(scan) == _naive_seed_table(naive, state_of)
+    for fold in sampler.split_folds(split):
+        trains = bool(sampler.training_start_states(scan, split, fold))
+        for sample in (1, 2, 3):
+            assert sampler.training_seeds(scan, split, sample, fold) == _naive_training_seeds(naive, state_of, split, sample, fold), (fold, sample)
+        for first_seed, skip in ((0, 0), (0, 2), (period + 7, 0), (period + 7, 2)):
+            stream = sampler.training_stream(scan, split, 40, fold, first_seed, skip_per_state=skip)
+            assert stream == _naive_training_stream(naive, state_of, split, 40, fold, first_seed, skip), (fold, first_seed, skip)
+            assert len(stream) == (40 if trains else 0) and all(seed >= first_seed for seed in stream)

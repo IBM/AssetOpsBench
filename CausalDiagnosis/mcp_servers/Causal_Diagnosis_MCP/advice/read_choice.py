@@ -15,27 +15,45 @@ and the gain per cost, an informed heuristic without an approximation guarantee 
 IG_EPSILON, and a further read joins when it has the largest gain per cost, above IG_EPSILON, under every simulated outcome of
 the reads before it, so that waiting for those outcomes could not change the choice, while the read prices still fit the
 budget left after the price of the top repair plan and the reads leave the cycles of that plan before the horizon. The
-batch holds the belief fixed between its reads, a stated approximation over the few cycles a batch spans.
+batch holds the belief fixed between its reads, a stated approximation over the few cycles a batch spans. A further read is tested
+against batch_outcomes(alpha) outcomes at the error level of the call, with the rates under each from the sample count of the
+call, so the declared sample count and error level set the Monte Carlo counts of this module, those of the edge cut included.
 
 ec2 is one step edge cutting over repair plan classes, after the EC2 objective of Golovin, Krause and Ray, not their
 algorithm: the expected weight of the edges between the plan classes of the repair loss of E8
 that one reading cuts. It is reported beside the gain for the third arm of the read choice ablation Ag7 and ranks
 nothing here.
 """
+import math
 from collections import namedtuple
 
 import numpy as np
 
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import loss_matrix
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals import DEFAULT_ALPHA
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import MONTE_CARLO_SAMPLES, loss_matrix
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_at_one_cycle import effective_number, entropy
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import Left
 
-BATCH_OUTCOMES = 16  # simulated outcomes of the reads already in the batch against which a further read is tested
-BATCH_INNER_SAMPLES = 64  # draws per group for the rates under one simulated outcome
 ROUNDING = 1e-9  # relative size below which a drop is the rounding of a belief that the reading cannot move
 IG_EPSILON = 1e-9  # information gain per unit cost, in nats, that a read must exceed to be chosen, so that a gain left at zero by ROUNDING never heads a batch
-EC2_DRAWS = 16  # readings of every sensor group drawn under each combination with positive mass, the noise drawn into the hypotheses of the edge cut
 Scores = namedtuple("Scores", "effective_before effective_after elimination standard_error information_gain")
+
+
+def batch_outcomes(alpha):
+    """The simulated outcomes of the reads already in the batch against which a further read is tested, at the error level
+    alpha of the call: the least n with (1 - alpha)^n <= alpha. When n independent outcomes all name one group, the share of
+    outcomes under which the choice would differ lies below alpha with confidence 1 - alpha, the sample size of a one-sided
+    distribution-free tolerance limit with no exceedance (Wilks 1941): 59 at the server's level 0.05, one at a level of one half
+    or more."""
+    if not 0 < alpha < 1:
+        raise ValueError(f"the error level of a batch lies in (0, 1), got {alpha}")
+    return max(1, math.ceil(math.log(alpha) / math.log1p(-alpha)))
+
+
+def ec2_draws(samples, combinations):
+    """The readings of the edge cut drawn under each of the combinations with positive mass, ceil(samples / combinations), so that
+    its readings total about the sample count of the call whatever the number of combinations: 4 of 512 at 144 combinations."""
+    return math.ceil(samples / combinations)
 
 
 def dropped(before, after):
@@ -94,13 +112,20 @@ def scenario_rates(post, groups, units, samples, rng):
 
 
 def read_batch(ahead, cost, decision, budget_left, cycles_left, reserve_price, reserve_cycles, seed, *, calls_left, cap=None,
-               reserve_calls=0):
+               reserve_calls=0, alpha=DEFAULT_ALPHA):
     """E22: the ordered reads of one batch, with no count of its own: the budget, the horizon and the step cap end it beside
     the reserve, and cap, the batch_cap of the decision threshold card, bounds it only where a card sets one. calls_left, the
     calls the step cap leaves, has no default, so no caller can drop the step cap from the fit. reserve_price,
     reserve_cycles and reserve_calls are the price, the cycles to a restored rig and the calls (branches.plan_completion: the
     diagnosis, the orders, the waits, the verifying read and finish) of the repair plans the batch must leave affordable before
-    the horizon and the step cap, the top branch's and, under the card's reserve_plans 2, the cheapest plan of another combination of the credible set."""
+    the horizon and the step cap, the top branch's and, under the card's reserve_plans 2, the cheapest plan of another combination of the credible set.
+    A further read is tested against batch_outcomes(alpha) of the draws of the head read, alpha the error level of the call, with
+    the rates under each from the sample count of the decision, and a decision that drew fewer readings than that is refused,
+    since it would test fewer outcomes than the level asks."""
+    outcomes = batch_outcomes(alpha)
+    if decision.samples < outcomes:
+        raise ValueError(f"the batch tests a further read against {outcomes} simulated outcomes at alpha {alpha:g}, and the decision drew "
+                         f"{decision.samples} samples: state a sample count of at least {outcomes}")
     units, _unit = read_units(decision, cost)
     rate = per_cost({g: s.information_gain for g, s in eliminations(ahead, decision).items()}, units)
     spent, cycles = 0.0, 0
@@ -120,12 +145,12 @@ def read_batch(ahead, cost, decision, budget_left, cycles_left, reserve_price, r
     spent += cost.test_price[head]
     cycles += cost.test_duration[head]
     fields = ahead.space.groups[head]
-    scenarios = [ahead.updated(fields, x) for x in decision.draws[head][:BATCH_OUTCOMES]]
+    scenarios = [ahead.updated(fields, x) for x in decision.draws[head][:outcomes]]
     rng = np.random.default_rng([seed, len(ahead.candidates), 22])
     while cap is None or len(batch) < cap:
         choices, informative = set(), True
         for scenario in scenarios:
-            scenario_rate = scenario_rates(scenario, sorted(cost.test_price), units, BATCH_INNER_SAMPLES, rng)
+            scenario_rate = scenario_rates(scenario, sorted(cost.test_price), units, decision.samples, rng)
             choice = best_group(scenario_rate, cost, sorted(cost.test_price))
             choices.add(choice)
             informative &= choice is not None and scenario_rate[choice] > IG_EPSILON
@@ -169,11 +194,12 @@ def edge_weight(masses):
     return (masses.sum(axis=-1) ** 2 - (masses ** 2).sum(axis=-1)) / 2
 
 
-def ec2_cuts(ahead, cost, seed):
+def ec2_cuts(ahead, cost, seed, samples=MONTE_CARLO_SAMPLES):
     """{group: one step edge cutting over repair plan classes, after the EC2 objective of Golovin, Krause and Ray, not
     their algorithm, the expected weight of the edges between the plan classes of the repair loss of E8 that one reading
-    of the group cuts}, in squared probability. Every combination h with positive mass b(h) carries EC2_DRAWS seeded
-    readings, one cycle of every group, each of weight b(h) / EC2_DRAWS, which draws the noise into the hypotheses. The
+    of the group cuts}, in squared probability. Every combination h with positive mass b(h) carries ec2_draws(samples, K) seeded
+    readings, K the combinations with positive mass and samples the sample count of the call, one cycle of every group, each of
+    weight b(h) over that count, which draws the noise into the hypotheses. The
     outcome of a group's reading is the repair plan of least expected repair loss after it, a few outcomes per group:
     bins of every summary, or the combination of largest mass, let the reading noise split the draws of one combination
     into many outcomes, so that every read cut nearly every edge on the rig whatever it measured. The readings with the
@@ -182,8 +208,9 @@ def ec2_cuts(ahead, cost, seed):
     read whose reading alone never changes the plan, the one step blindness that E10 shares."""
     groups = sorted(cost.test_price)
     sequence = [tuple(ahead.space.groups[g]) for g in groups]
-    x, which = readings_per_hypothesis(ahead, sequence, EC2_DRAWS, np.random.default_rng([seed, len(ahead.candidates), 21]))
-    weight = ahead.probabilities[which] / EC2_DRAWS
+    draws = ec2_draws(samples, len(ahead.live()))
+    x, which = readings_per_hypothesis(ahead, sequence, draws, np.random.default_rng([seed, len(ahead.candidates), 21]))
+    weight = ahead.probabilities[which] / draws
     bounds = np.cumsum([0] + [len(fields) for fields in sequence])
     plans = plan_losses(ahead.candidates, cost)
     outcomes = np.stack([(ahead.update_with(fields, x[:, bounds[i]:bounds[i + 1]]) @ plans.T).argmin(axis=1) for i, fields in enumerate(sequence)],

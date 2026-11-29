@@ -28,6 +28,7 @@ import numpy as np
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import STOPPED, cost_unit  # the environment's rule of the cost unit of a row, kept in one place
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import ABSTENTION_CREDIT  # the public constant of the reward for a correct declaration; no verdict and no label is read
+from CausalDiagnosis.utils.public_rules.decision_threshold import one_component_threshold  # E11, one copy that the greedy reference reads too  # noqa: F401
 
 MONTE_CARLO_SAMPLES = 512  # draws of the next reading per candidate test, a design parameter printed in every result
 MONTE_CARLO_SEED = 0  # the draws of E9 are seeded so that a replayed call answers as the first one did
@@ -229,10 +230,3 @@ def declare_above(mass):
     zero gives None without a division. The worth under the reward is the verifier's public constant ABSTENTION_CREDIT;
     the server reads no verdict and no label."""
     return {measure: mass / worth if mass < worth else None for measure, worth in DECLARATION_WORTH.items()}
-
-
-def one_component_threshold(c_test, c_unnecessary, c_misdiagnosis=0.0):
-    """E11: with one uncertain component, one resolving test, a replacement that is unnecessary with probability 1 - p
-    and a wrong diagnosis priced C_d, acting now is cheaper than testing when
-    p >= 1 - C_t / (C_u + C_d). It shows what a fixed confidence cut stands for."""
-    return 1 - c_test / (c_unnecessary + c_misdiagnosis)

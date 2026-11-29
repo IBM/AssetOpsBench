@@ -348,9 +348,9 @@ def test_the_oracle_cost_of_a_seed_is_played_once_and_belongs_to_its_gym():
 @pytest.mark.parametrize("name", ["base", "deterioration"])
 def test_the_default_gym_plays_no_start_of_the_test_set(name):
     """Two hundred episodes of the gym built with its defaults on a preset start on development starts alone, none of the test
-    set (development_split.starts_of_test_set). The starts are drawn by the reset of the environment the gym plays, without the
+    set (development_split.starts_of_test_set). The starts are entered by the reset of the environment the gym plays, without the
     oracle episode that the gym's own reset adds. The gym plays no clock that charges thinking time, so a preset with one plays
-    in the instant mode of its row, whose reset draws the start before the clock."""
+    in the instant mode of its row, whose reset enters the start before the clock."""
     from CausalDiagnosis.datasets.splits.development_split import starts_of_test_set
 
     config = preset(name)
@@ -403,3 +403,20 @@ def test_gymnasium_check_env_passes(name):
     from gymnasium.utils.env_checker import check_env
 
     check_env(HydraulicRigGym(without_thinking_clock(preset(name)), FACTS, label_of=None), skip_render_check=True)
+
+
+def test_resets_without_a_seed_visit_every_start_state_once(tiny, tiny_recordings):
+    """A training loop that calls reset() with no seed plays consecutive seeds from the seed offset, and consecutive seeds count
+    the start states, so as many resets as the configuration has start states visit every one of them once, from any seed
+    offset where every start holds the same number of start states, as on the tiny asset."""
+    from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import start_state, start_states
+
+    for offset in (0, 7):
+        gym = HydraulicRigGym(tiny.default_config(), tiny_recordings, seed_offset=offset, label_of=None, starts="test")
+        states = start_states(gym.env)
+        assert len({len(gym.env.source.starts(combo)) for combo in gym.env.candidates}) == 1
+        visited = []
+        for _ in states:
+            gym.reset()
+            visited.append(start_state(gym.env))
+        assert sorted(visited) == sorted(states), offset

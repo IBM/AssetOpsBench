@@ -1,7 +1,7 @@
 """The presets of the environment rows: base.json, priced.json, real_time.json,
 advanced_real_time.json, repair_rules.json and deterioration.json each name the big layers of their row, the row below
 with one more big layer, so turning the last layer off gives the preset below field by field and episode by episode. They
-leave every rule card they do not select at the off value of the rule library, draw the hidden start of static.json for
+leave every rule card they do not select at the off value of the rule library, enter the hidden start of static.json for
 every seed, move the clock as their row states and brief only the rules of the cards they select. scheduled.json, the arm
 of a small switch ablation, is the deterioration row with the fixed schedule of level drops in place of the random hazard
 rates. Every preset holds the off value of each process card its clock draws nothing from."""

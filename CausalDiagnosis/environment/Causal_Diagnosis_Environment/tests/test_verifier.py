@@ -1372,18 +1372,23 @@ def test_the_repair_delay_of_a_fault_present_at_the_start_counts_from_cycle_zero
 
 
 def _seed_15_rule_only_episode():
-    """The episode of seed 15 on the real-time clock row with the decisions of the rule-only CausalDiagnosis agent: the
-    cooler and the accumulator are faulty from the start, the valve stays healthy, and the agent reads the three groups,
-    diagnoses the start and replaces all three. Returns the environment, its released evidence and its verdict."""
+    """The episode of seed 15 on the real-time clock row, at the start state it entered before the seeds counted the start
+    states, with the decisions of the rule-only CausalDiagnosis agent: the cooler and the accumulator are faulty from the start,
+    the valve stays healthy, and the agent reads the three groups, diagnoses the start and replaces all three. Returns the
+    environment, its released evidence and its verdict."""
     EpisodeConfig, HydraulicRigEnv, *_rest = _environment()
+    from dataclasses import replace
     from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 
     preset = CONFIGS / "layer_presets" / "real_time.json"
     cycles = load_cycles(default_facts_path())
-    env = HydraulicRigEnv(cycles, build_blocks(cycles), layers.compose(json.loads(preset.read_text(encoding="utf-8"))))
+    wanted = {"cooler": 20, "valve": 100, "pump": 0, "accumulator": 100}
+    # the start state that seed 15 entered before the seeds counted the start states, pinned so the episode stays the one described
+    config = replace(layers.compose(json.loads(preset.read_text(encoding="utf-8"))), start={"combination": [wanted[c] for c in COMPONENTS], "entry_offset": 8})
+    env = HydraulicRigEnv(cycles, build_blocks(cycles), config)
     env.reset(15)
     start = dict(zip(COMPONENTS, env.log[0]["hidden"]))
-    assert start == {"cooler": 20, "valve": 100, "pump": 0, "accumulator": 100}
+    assert start == wanted
     for group in ("tier1", "tier2", "tier3"):
         env.step({"type": "read_sensors", "sensor_group": group, "cycles": 1}, think_cycles=1)
     env.step({"type": "submit_diagnosis", "diagnosis": start, "evidence_ids": []}, think_cycles=1)

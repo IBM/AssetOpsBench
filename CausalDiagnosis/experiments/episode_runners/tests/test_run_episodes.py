@@ -349,7 +349,7 @@ def test_starts_sampled_plays_one_replicate_per_run_and_run_json_records_it_with
     cycles = load_cycles(default_facts_path())
     env = HydraulicRigEnv(cycles, build_blocks(cycles), load_config(str(tmp_path / "three.json"))[1])
     assert meta_first["seeds"] == start_states.replicate_seeds(env, 1) and meta_third["seeds"] == start_states.replicate_seeds(env, 3)
-    assert (meta_first["replicate"], meta_third["replicate"], meta_third["master_seed"], meta_third["seed_pool"]) == (1, 3, 42, 8)
+    assert (meta_first["replicate"], meta_third["replicate"], meta_third["master_seed"]) == (1, 3, 42) and not any("pool" in key for key in meta_third)
     assert meta_first["replicate_rule"] == meta_third["replicate_rule"] == start_states.REPLICATE_RULE
     assert meta_third["episodes_planned"] == len(third) == 3 and [int(r["seed"]) for r in third] == meta_third["seeds"]
     entry = {r["block"]: r["entry_offset"] for r in first}

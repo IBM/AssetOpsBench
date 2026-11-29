@@ -524,7 +524,7 @@ def page(runs, since, running, left_out=(), chosen_starts=()):
            "passes, shown once every episode of the run has a verdict. The cost ratio is the mean over the episodes of the cost, prices "
            "plus downtime, over the cost of the oracle policy on the same seed. The delay of an episode is the larger of its "
            "detection and repair delay. The combinations set plays every start combination under its smallest seed, and the evaluation "
-           "set plays each at five start states, one run per replicate, the first under a seed drawn with the master seed, so a line "
+           "set plays each at five start states, one run per replicate, replicate r at the r-th start state of every combination, so a line "
            "counts the episodes of every replicate played.", "",
            "The main table plays layer 0, the base preset, with the six rows of the agents and the CausalDiagnosis MCP, and the environment "
            "table plays the three agents with the MCP on every layer, each row adding one big layer to the row above it.", ""]

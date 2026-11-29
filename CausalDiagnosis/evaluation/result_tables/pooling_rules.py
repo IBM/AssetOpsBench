@@ -104,7 +104,7 @@ CONDITION_FIELDS = (
     ("asset_id", "asset_id", False),  # a table set is one asset: load_episodes refuses two
     (TRAINING_FOLD_KEY, "training_fold", False),  # the trained rows pool their folds by cross-fitting
     # the episode set of a line: a registered root plays one set per line, and RUNS and the leaderboard keep a line's set apart
-    ("master_seed", "master_seed", False), ("seed_pool", "seed_pool", False), ("replicate_rule", "replicate_rule", False),
+    ("master_seed", "master_seed", False), ("replicate_rule", "replicate_rule", False),
     ("start_cap", "start_cap", False),
 )
 CONDITION_KEYS = tuple(key for key, _, _ in CONDITION_FIELDS)

@@ -2,7 +2,9 @@
 the rules, an observation model that reads every level labels every start separable and a blind one labels none, and the
 gym and the verifier read the label. No test states a value computed from the rig data."""
 import dataclasses
+import hashlib
 import json
+import math
 import threading
 import time
 
@@ -19,7 +21,7 @@ from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, LEVELS, TIER
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv, served_values
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.gymnasium_wrapper import HydraulicRigGym
 from CausalDiagnosis.environment.reference_policies.policies import OraclePolicy
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import EVALUATION_POOL, combination_seeds
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import state_seeds
 
 ONE_FAULT = {"fault_rule": {"min_faulty": 1, "max_faulty": 1}}  # ten starts, so a table takes a second
 
@@ -58,8 +60,9 @@ def test_the_label_table_is_deterministic_and_keyed_by_the_rules(world, tmp_path
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
     env = HydraulicRigEnv(cycles, blocks, config)
     assert set(first["labels"]) == {separability.combo_key(c) for c in env.candidates}
+    assert first["rollouts"] == sum(len(env.source.starts(c)) for c in env.candidates)  # one rollout per start state
     for entry in first["labels"].values():
-        assert len(entry["seeds"]) == separability.ROLLOUTS and entry["separable"] == (entry["share"] > 0.5)
+        assert set(entry) == {"separable", "share"} and entry["separable"] == (entry["share"] > 0.5)
     # a timed preset is labelled by its static counterpart, a new budget is a new table
     timed = EpisodeConfig(**ONE_FAULT, schedule={"mode": "seeded", "components": 1, "first_drop": [5, 30], "interval": 10})
     assert separability.ensure_labels(timed, cycles, blocks, tmp_path / "a.json") == first
@@ -115,25 +118,11 @@ class RecordingModel(ObservationModel):
         return super().predict(tier, values)
 
 
-def test_the_seeds_of_the_label_lie_after_the_evaluation_pool_of_every_start(world):
-    """No rollout of the label replays an episode of the evaluation set or of the development set: the ten seeds of a start
-    are the smallest after the eight of its evaluation pool."""
-    cycles, blocks = world
-    config = EpisodeConfig(**ONE_FAULT)
-    table = separability.compute_table(config, cycles, blocks, classifiers=ObservationModel(cycles, blocks, sharp=False))
-    env = HydraulicRigEnv(cycles, blocks, separability.static_config(config))
-    pool = combination_seeds(env, EVALUATION_POOL)
-    after = combination_seeds(env, separability.ROLLOUTS, after=EVALUATION_POOL)
-    for i, start in enumerate(env.candidates):
-        seeds = table["labels"][separability.combo_key(start)]["seeds"]
-        assert seeds == after[i * separability.ROLLOUTS:(i + 1) * separability.ROLLOUTS]
-        assert min(seeds) > max(pool[EVALUATION_POOL * i:EVALUATION_POOL * (i + 1)])
-
-
 def test_every_rollout_of_the_label_reads_the_prehistory_of_its_seed_before_any_reading_of_its_own(world):
-    """The AssetOpsBench rows record the five recordings of the start at the entry offset before cycle 0, so the reference
-    policy of the label reads them first, every channel through the full group, as the rows serve them. The blind model
-    never buys a reading, so the predictions it is asked for are the prehistory of every rollout and nothing else."""
+    """The AssetOpsBench rows record the five recordings of the start at the entry offset before cycle 0, so the reader of the
+    label reads them first, every channel through the full group, as the rows serve them, before any reading of its own. The
+    prices of the row pay every live recording through the full group, so the blind model is asked, rollout by rollout, for the
+    prehistory and then for that many live recordings through the same group, none of them a recording of the prehistory."""
     cycles, blocks = world
     config = EpisodeConfig(**ONE_FAULT)
     model = RecordingModel(cycles, blocks)
@@ -142,26 +131,32 @@ def test_every_rollout_of_the_label_reads_the_prehistory_of_its_seed_before_any_
     env = HydraulicRigEnv(cycles, blocks, separability.static_config(config))
     assert table["history"]["recordings"] == SEGMENT and set(env.config.sensor_groups[group]) == set(env.profile.channels)
     tier = next(t for t in TIERS if set(TIER_SENSORS[t]) == set(env.config.sensor_groups[group]))
-    expected = []
+    live = separability.live_recordings(env)
+    asked = iter(model.asked)
     for start in env.candidates:
-        for seed in table["labels"][separability.combo_key(start)]["seeds"]:
+        for seed in state_seeds(env)[start]:
             env.reset(seed)
             assert env.initial == tuple(start)
-            expected += [(tier, signature(env.source.served_values(index, env.config.sensor_groups[group])))
-                         for index in env.source.prehistory(env.initial)]
-    assert model.asked == expected and len(expected) == SEGMENT * separability.ROLLOUTS * len(env.candidates)
+            history = [(tier, signature(env.source.served_values(index, env.config.sensor_groups[group])))
+                       for index in env.source.prehistory(env.initial)]
+            assert [next(asked) for _ in history] == history and len(history) == SEGMENT
+            own = [next(asked) for _ in range(live)]
+            assert {t for t, _key in own} == {tier} and not set(own) & set(history) and len(set(own)) == live
+    assert next(asked, None) is None
 
 
 def test_the_table_records_the_prehistory_its_rollouts_read_and_keeps_the_budget_of_the_rules(world):
     """The prehistory is read without charge, so the rules of the table are the static rules of the preset, and the table
-    says what its rollouts read before their first action and which seeds they play."""
+    says what its rollouts read before their first action and how many start states they play."""
     cycles, blocks = world
     config = EpisodeConfig(**ONE_FAULT)
     static = separability.static_config(config)
     table = separability.compute_table(config, cycles, blocks, classifiers=ObservationModel(cycles, blocks, sharp=False))
     assert table["rules"] == separability.rules_of(static) and table["rules"]["budget"] == static.budget
     assert table["history"] == {"recordings": SEGMENT, "sensor_group": separability.history_group(static)}
-    assert table["seeds_after"] == EVALUATION_POOL and table["rule"] == separability.RULE and "without charge" in table["rule"]
+    env = HydraulicRigEnv(cycles, blocks, static)
+    assert table["rollouts"] == sum(len(env.source.starts(c)) for c in env.candidates) and not any("seeds" in key for key in table)
+    assert table["rule"] == separability.RULE and "without charge" in table["rule"]
 
 
 def test_the_label_table_is_the_file_labels_path_names_when_it_is_asked(tmp_path, monkeypatch):
@@ -230,7 +225,7 @@ def test_two_writers_of_the_label_file_at_once_keep_both_tables(world, tmp_path,
     cycles, blocks = world
     path = tmp_path / "labels.json"
 
-    def slow(config, cycles, blocks, rollouts=separability.ROLLOUTS, classifiers=None):
+    def slow(config, cycles, blocks, classifiers=None):
         time.sleep(0.3)  # the window in which the other writer reads the file before this one writes it
         return {"rules_key": separability.rules_key(separability.rules_of(separability.static_config(config))), "labels": {}}
 
@@ -387,8 +382,8 @@ def test_a_label_is_read_from_the_file_as_it_stands_now(world, tmp_path, monkeyp
     code = separability.code_digest(env.config.asset_id)
 
     def table(share, code=code):
-        return {"rules_key": key, "rollouts": separability.ROLLOUTS, "code": code,
-                "labels": {separability.combo_key(env.initial): {"separable": share > 0.5, "share": share, "seeds": []}}}
+        return {"rules_key": key, "rollouts": len(env.source.starts(env.initial)), "code": code,
+                "labels": {separability.combo_key(env.initial): {"separable": share > 0.5, "share": share}}}
 
     def write(share, code=code):
         stored = {"format": separability.LABELS_FORMAT, "facts_sha256": env.facts_sha256, "tables": {key: table(share, code)}}
@@ -423,7 +418,7 @@ def test_a_row_without_a_clock_is_labeled_on_the_prehistory_alone(world):
     static = separability.static_config(still)
     env = HydraulicRigEnv(cycles, blocks, static)
     model = ObservationModel(cycles, blocks, sharp=True)
-    seed = combination_seeds(env, 1, after=EVALUATION_POOL)[0]
+    seed = state_seeds(env)[env.candidates[0]][0]
     got = separability.first_diagnosis(env, GreedyPolicy(model), seed, separability.history_group(static), live=False)
     assert got == tuple(env.initial) and not any(entry["event"] == "read" for entry in env.log)
     table = separability.compute_table(still, cycles, blocks, classifiers=model)
@@ -438,7 +433,7 @@ def test_the_label_key_tells_a_row_with_a_clock_from_one_without():
     timed = EpisodeConfig(durations=zero_durations(), clock_mode="generation_time")
     assert not still.has_clock() and timed.has_clock() and not separability.static_config(timed).has_clock()
     assert separability.rules_key(separability.rules_of(still)) != separability.rules_key(separability.rules_of(timed))
-    assert separability.LABELS_FORMAT == 6
+    assert separability.LABELS_FORMAT == 7
 
 
 def test_a_process_that_only_reads_the_tables_never_computes_a_label_table(tmp_path, monkeypatch):
@@ -455,3 +450,83 @@ def test_a_process_that_only_reads_the_tables_never_computes_a_label_table(tmp_p
     with pytest.raises(GeneratedTableMissing, match="precompute_tables.sbatch"):
         separability.ensure_labels(config, records.Recordings([], "a" * 64), None, path)
     assert path.read_bytes() == before and separability.current_label_table(config, "a" * 64, path) is None
+
+
+def test_label_reader_spends_within_budget_less_reserve_on_three_price_tables(world):
+    """The reader of a rollout of the label on a row with a clock (ExhaustiveReader) never spends more than the budget less the
+    reserve R, the part and repair charge of every component and one visit charge, reads min(live, floor((budget - R) / p))
+    cycles of the group of every channel, p its price, all live recordings where p is zero or the row has no budget, and repeats
+    no recording, the prehistory included: on the default prices, the price table full_tier_high, a table with a free group of
+    every channel, and a row without a budget. R, the count and the live window are computed here from the prices and the
+    source, and the reserve binds on one table at least, so that a reader without it fails."""
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import loop
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import apply_price_table, load_price_table
+
+    cycles, blocks = world
+    base = EpisodeConfig(**ONE_FAULT)
+    full = separability.history_group(base)
+    rows = {"default": base, "full_tier_high": apply_price_table(base, load_price_table("full_tier_high")),
+            "free group of every channel": EpisodeConfig(**ONE_FAULT, prices={**base.prices, "read": {**base.prices["read"], full: 0}}),
+            "no budget": EpisodeConfig(**ONE_FAULT, budget=None)}
+    bound = []
+    for name, config in rows.items():
+        static = separability.static_config(config)
+        env = HydraulicRigEnv(cycles, blocks, static)
+        live, prices = separability.live_recordings(env), static.prices
+        assert live == loop(env.profile)[0] and static.has_clock()
+        reserve = sum(prices["parts"][c] + prices["repair_charge"] for c in static.components) + prices["visit"]
+        price = prices["read"][full]
+        if static.budget is None or price == 0:
+            want = live
+        else:
+            want = min(live, math.floor((static.budget - reserve) / price))
+            bound.append(want < min(live, math.floor(static.budget / price)))
+        for seed in range(len(env.candidates)):
+            policy = separability.ExhaustiveReader(ObservationModel(cycles, blocks, sharp=False), live)
+            separability.first_diagnosis(env, policy, seed, full)
+            reads = [e for e in env.log if e["event"] == "read"]
+            groups = [e["sensor_group"] for e in reads]
+            served = [s["cycle"] for e in reads for s in e["served"]]
+            spent = sum(prices["read"][g] for g in groups)
+            assert static.budget is None or spent <= static.budget - reserve, (name, seed, spent)
+            assert groups[:want] == [full] * want and groups.count(full) == want and len(reads) <= live, (name, seed, groups)
+            assert len(set(served)) == len(served) == len(reads) and not set(served) & set(env.source.prehistory(env.initial)), (name, seed)
+            assert static.budget is not None or len(reads) == live, (name, seed)
+    assert any(bound)
+
+
+class PatchyModel(ObservationModel):
+    """The sharp stand in on the recordings whose served values hash to an even number and the first level on the others, so the
+    rollouts of one start name it from some of its start states and not from others."""
+
+    def __init__(self, cycles, blocks):
+        super().__init__(cycles, blocks, sharp=True)
+
+    def predict(self, tier, values):
+        key = signature(values)
+        return self.truth[tier][key] if int(hashlib.sha256(repr(key).encode()).hexdigest(), 16) % 2 == 0 else (0,) * len(COMPONENTS)
+
+
+def test_share_is_exact_over_the_start_states_and_equals_a_naive_loop(world):
+    """The label plays one rollout from every start state of a start, its first n seeds under the count, so the share of a start
+    is the number of its start states whose rollout names it over its n start states, the share that a naive loop over its entry
+    offsets finds when it plays each state anchored and under one seed for all. A start is separable when its share is above one
+    half, rollouts is the number of start states played, and two computations give the same bytes."""
+    cycles, blocks = world
+    config = EpisodeConfig(**ONE_FAULT)
+    table = separability.compute_table(config, cycles, blocks, classifiers=PatchyModel(cycles, blocks))
+    static = separability.static_config(config)
+    env = HydraulicRigEnv(cycles, blocks, static)
+    group, live, window = separability.history_group(static), config.has_clock(), separability.live_recordings(env)
+    model = PatchyModel(cycles, blocks)
+    for start in env.candidates:
+        states = env.source.starts(start)
+        named = 0
+        for _window_start, entry in states:
+            anchored = HydraulicRigEnv(cycles, blocks, dataclasses.replace(static, start={"combination": list(start), "entry_offset": entry}))
+            named += separability.first_diagnosis(anchored, separability.ExhaustiveReader(model, window), 0, group, live) == tuple(start)
+        assert table["labels"][separability.combo_key(start)] == {"separable": named / len(states) > 0.5, "share": named / len(states)}
+    assert table["rollouts"] == sum(len(env.source.starts(start)) for start in env.candidates)
+    assert any(0 < label["share"] < 1 for label in table["labels"].values())  # the start states of a start tell its rollouts apart
+    again = separability.compute_table(config, cycles, blocks, classifiers=PatchyModel(cycles, blocks))
+    assert json.dumps(again, sort_keys=True) == json.dumps(table, sort_keys=True)

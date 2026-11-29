@@ -52,7 +52,7 @@ def _run(root, sample, passes, agent="plan_execute", calls=CHAT_CALLS, mode=TRAI
     write_json(run / "run.json", {"mode": mode, "agent": agent, "agent_label": f"{agent}_granite", "model": "granite", "config_name": "base",
                                   "starts": "training", "training_sample": sample, "training_variant": variant, "seeds": seeds,
                                   "training_fold": fold,
-                                  "master_seed": 42, "seed_pool": 8,
+                                  "master_seed": 42,
                                   "started": f"2026-11-2{sample}T09:00:00", "ended": f"2026-11-2{sample}T10:00:00"})
     with open(run / "scores.csv", "w", encoding="utf-8") as f:
         f.write(",".join(COLUMNS) + "\n")
@@ -294,13 +294,12 @@ def test_a_seed_outside_the_training_states_stops_the_build(tmp_path, monkeypatc
     development = start_states.combination_seeds(env, 1)[0]
     other_fold = start_states.training_seeds(env, FOLDS, 1, 2)[0]
     asked, states_of = [], start_states.training_start_states
-    monkeypatch.setattr(start_states, "training_start_states", lambda env, split, fold, master_seed, pool: asked.append((fold, master_seed, pool))
-                        or states_of(env, split, fold, master_seed, pool))
-    rft_data.check_training_starts([{"seed": seed, "config": "base", "test_set": (42, 8), "fold": 1} for seed in good])
+    monkeypatch.setattr(start_states, "training_start_states", lambda env, split, fold: asked.append(fold) or states_of(env, split, fold))
+    rft_data.check_training_starts([{"seed": seed, "config": "base", "fold": 1} for seed in good])
     for seed in (test_seed, development, other_fold):
         with pytest.raises(SystemExit, match="training start state of fold 1"):
-            rft_data.check_training_starts([{"seed": seed, "config": "base", "test_set": (42, 8), "fold": 1}])
-    assert asked == [(1, 42, 8)] * 4  # the fold and the test set the run recorded decide the states it is checked against
+            rft_data.check_training_starts([{"seed": seed, "config": "base", "fold": 1}])
+    assert asked == [1] * 4  # the fold the run recorded decides the states it is checked against
 
 
 def test_the_gate_counts_kept_episodes_against_the_training_states_and_asks_for_one_more_round(tmp_path):
@@ -345,7 +344,7 @@ def test_the_count_of_training_states_comes_from_the_split_of_the_fold(tmp_path)
     env = HydraulicRigEnv(cycles, blocks, load_config("base")[1])
     for fold in (1, 2):
         seeds = start_states.training_seeds(env, FOLDS, 1, fold)[:2]
-        info = rft_data.check_training_starts([{"seed": s, "config": "base", "test_set": (42, 8), "fold": fold, "run": "r", "episode": str(s)}
+        info = rft_data.check_training_starts([{"seed": s, "config": "base", "fold": fold, "run": "r", "episode": str(s)}
                                                for s in seeds])
         assert info["training_states"] == len(start_states.training_start_states(env, FOLDS, fold))
         assert set(info["states"]) == {("r", str(s)) for s in seeds}
@@ -402,8 +401,8 @@ def test_each_episode_is_checked_on_the_world_and_the_preset_of_its_asset(monkey
     _, cycles, blocks = load_world()
     seeds = start_states.training_seeds(HydraulicRigEnv(cycles, blocks, load_config("base")[1]), FOLDS, 1, 1)[:2]
     other = "made_up_asset"
-    episodes = [{"seed": seeds[0], "config": "base", "test_set": (42, 8), "fold": 1, "asset_id": DEFAULT_ASSET},
-                {"seed": seeds[1], "config": "base", "test_set": (42, 8), "fold": 1, "asset_id": other}]
+    episodes = [{"seed": seeds[0], "config": "base", "fold": 1, "asset_id": DEFAULT_ASSET},
+                {"seed": seeds[1], "config": "base", "fold": 1, "asset_id": other}]
     rft_data.check_training_starts(episodes)
     assert sorted(worlds) == sorted([DEFAULT_ASSET, other]) and sorted(presets) == sorted([("base", DEFAULT_ASSET), ("base", other)])
 
