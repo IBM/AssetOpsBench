@@ -205,12 +205,13 @@ def data_reasons(facts_path, asset_id=None):
     return []
 
 
-def tables_reasons(asset_id=None):
-    """Rule 5 for the generated tables: the check of precompute_grid_tables.py finds every table of the asset written by the code of
-    this tree. It runs in its own process, which reads the tables and writes none, as a module of the package from the root of the
-    tree with the root and its src on the import path, as the jobs run it, so a shell without PYTHONPATH gets the outcome of the
-    check. A check that fails otherwise than on a missing table is named with its status and the last line of its error output."""
-    root = _root(None)
+def tables_reasons(asset_id=None, root=None):
+    """Rule 5 for the generated tables of the given tree, by default that of run_data.ROOT as it stands at the call: the check of
+    precompute_grid_tables.py finds every table of the asset written by the code of this tree. It runs in its own process, which
+    reads the tables and writes none, as a module of the package from the root of the tree with the root and its src on the import
+    path, as the jobs run it, so a shell without PYTHONPATH gets the outcome of the check. A check that fails otherwise than on a
+    missing table is named with its status and the last line of its error output."""
+    root = _root(root)
     path = [str(root), str(Path(root) / "src"), *([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])]
     command = [sys.executable, "-m", "CausalDiagnosis.experiments.cluster_runs.precompute_grid_tables", "--check", *(["--asset", asset_id] if asset_id else [])]
     done = subprocess.run(command, cwd=root, env={**os.environ, "PYTHONPATH": os.pathsep.join(path)}, capture_output=True, text=True)
@@ -236,7 +237,7 @@ def open_reasons():
 def record_reasons(facts_path=None, asset_id=None, root=None, tables=True):
     """The reasons of rules 1, 2, 4, 5 and 6 and of rule 3 for the files of the lists of role identity, which need no run line and no
     endpoint; [] for a tree that can play runs of record."""
-    return [*tree_record_reasons(root), *data_reasons(facts_path, asset_id), *(tables_reasons(asset_id) if tables else []), *open_reasons()]
+    return [*tree_record_reasons(root), *data_reasons(facts_path, asset_id), *(tables_reasons(asset_id, root) if tables else []), *open_reasons()]
 
 
 def code_files(meta):
