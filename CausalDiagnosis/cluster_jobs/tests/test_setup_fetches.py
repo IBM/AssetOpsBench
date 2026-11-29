@@ -671,8 +671,9 @@ def _kernel_of(args_file):
 def test_two_couchdb_starts_on_one_node_each_take_a_distribution_port_of_their_own(tmp_path):
     """Two jobs on one node start CouchDB one after the other through start_couchdb, from the vm.args of the image, which fixes
     the Erlang distribution at port 9100: both answer, and each listens for the distribution at a free port of its own on the
-    loopback address alone, apart from its HTTP port. The control: the CouchDB stand-in started twice on the args of the image
-    stops the second with eaddrinuse, as the second job on the cluster did."""
+    loopback address alone, apart from its HTTP port. The control: the CouchDB stand-in started on the args of the image, their
+    one fixed port moved to the distribution port that the CouchDB of job 101 holds, stops with eaddrinuse, as the second job on
+    the cluster did."""
     tree, _root, fake, env = _tree(tmp_path)
     framework = _jobs(tree).parent / "frameworks" / "AssetOpsBench" / "cluster_jobs"
     framework.mkdir(parents=True)
@@ -708,18 +709,20 @@ def test_two_couchdb_starts_on_one_node_each_take_a_distribution_port_of_their_o
                 assert answer.status == 200 and b"Welcome" in answer.read()
         control = tmp_path / "control"
         control.mkdir()
-        (control / "vm.args").write_text(IMAGE_VM_ARGS + "\n", encoding="utf-8")
+        args = control / "vm.args"
+        args.write_text(IMAGE_VM_ARGS + "\n", encoding="utf-8")
+        image = _kernel_of(args)
+        assert image["inet_dist_listen_min"] == image["inet_dist_listen_max"], image
+        # the one port of the image moved to the one that the CouchDB of job 101 holds, as the first job held it on the cluster: the
+        # control needs no port of the host to be free, since a host may hold the port of the image for a service of its own (the
+        # Prometheus node exporter listens at 9100)
+        with args.open("a", encoding="utf-8") as moved:
+            moved.write(f"-kernel inet_dist_listen_min {ports['101'][1]}\n-kernel inet_dist_listen_max {ports['101'][1]}\n")
         (control / "aob.ini").write_text(f"[chttpd]\nport = {_free_port()}\nbind_address = 127.0.0.1\n", encoding="utf-8")
         inside = {"PATH": os.environ["PATH"], "FAKE_PIDS": str(pids), "APPTAINERENV_COUCHDB_ARGS_FILE": str(control / "vm.args"),
                   "APPTAINERENV_COUCHDB_INI_FILES": f"/opt/couchdb/etc/default.ini {control / 'aob.ini'}"}
-        first = subprocess.Popen([sys.executable, str(server)], stdout=subprocess.PIPE, text=True, env=inside)
-        assert first.stdout.readline().split()[:2] == ["DISTRIBUTION", "9100"]
-        (control / "aob.ini").write_text(f"[chttpd]\nport = {_free_port()}\nbind_address = 127.0.0.1\n", encoding="utf-8")
         second = subprocess.run([sys.executable, str(server)], capture_output=True, text=True, env=inside, timeout=60)
         assert second.returncode == 1 and "register/listen error: eaddrinuse" in second.stdout
-        first.terminate()
-        first.wait(timeout=30)
-        first.stdout.close()
     finally:
         for pid in pids.read_text(encoding="utf-8").split() if pids.exists() else ():
             try:
