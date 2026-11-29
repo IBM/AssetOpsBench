@@ -387,13 +387,18 @@ def test_a_name_added_to_a_list_of_the_module_is_reported_and_its_planted_value_
     it until it is written here too."""
     set_scores(made_up_shell, **{LATER: str(COUNT)})
     profiled = export.profiled
+    cell_summary = export.cells.cell_summary
 
     def with_later(paths):
         rows, summaries, views = profiled(paths)
-        for summary in summaries:
-            summary["cost"][LATER] = COUNT
         return [{**row, LATER: COUNT} for row in rows], summaries, views
+
+    def summary_with_later(*given):
+        summary = cell_summary(*given)
+        summary["cost"][LATER] = COUNT
+        return summary
     monkeypatch.setattr(export, "profiled", with_later)
+    monkeypatch.setattr(export.cells, "cell_summary", summary_with_later)
     payload = built(made_up_shell)[0]
     assert COUNT not in leaves(payload) and LATER not in str(leaves(payload)) and outside_allow_list(payload) == []
     added = {"TABLE_SCORES": (LATER, "column"), "MEAN_SCORES": (LATER, "summary"), "TABLE_PROFILE": (LATER, "column"),

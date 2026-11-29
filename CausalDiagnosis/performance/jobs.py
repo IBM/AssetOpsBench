@@ -214,8 +214,8 @@ def rate_windows(events, n, runs, final=True):
                {event["name"] for event in events if event["loop"] == LINES_LOOP} if name not in named}
     blocked.update({process_name(run): f"its run {run['dir'].name} records no {', '.join(run['missing'])}" for run in runs
                     if run["missing"] and process_name(run)})
-    blocked.update({process_name(run): f"its run {run['dir'].name} {run_files.agent_unknown(run['meta'])}" for run in runs
-                    if not run["missing"] and process_name(run) and run_files.agent_unknown(run["meta"])})
+    blocked.update({process_name(run): f"its run {run['dir'].name} {why}" for run in runs
+                    if not run["missing"] and process_name(run) and (why := run_files.unknown_kind(run["meta"]))})
     windows, block_notes = unblocked(alive_windows([event for event in events if event["name"] not in without_model], n), blocked)
     last_ends = {name: max((b for _a, b in episode_spans(run["rows"])), default=None) for name, run in named.items()}
     windows, close_notes = close_open(windows, last_ends, final)
@@ -308,8 +308,7 @@ def job_view(grid, job, runs):
     cost = job_cost(rows, elapsed)
     undivided = [why for why, holds in (("a model run of the job records its cell in part", len(complete) < len(model_runs)),
                                         ("a run of the job records no agent", any("agent" in run["missing"] for run in others))) if holds]
-    undivided += [f"{run['dir'].name} {run_files.agent_unknown(run['meta'])}" for run in others
-                  if "agent" not in run["missing"] and run_files.agent_unknown(run["meta"])]
+    undivided += [f"{run['dir'].name} {why}" for run in others if (why := run_files.unknown_kind(run["meta"]))]
     if undivided:
         cost = {**cost, "card_s_per_episode": None, "card_s_per_passed_episode": None}
         notes += [f"{why}, so the card-seconds of the job are not divided" for why in undivided]

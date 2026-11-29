@@ -48,10 +48,15 @@ def unfinished_runs(grid):
 def agent_unknown(meta):
     """Why the kind of a run's agent is not known here, None when it is: the run records no agent, or the agent that it records is
     none of the kinds that the tree declares, which is no evidence that no model ran."""
+    return "records no agent" if not meta.get("agent") else unknown_kind(meta)
+
+
+def unknown_kind(meta):
+    """Why the agent that a run records is not known here, None when the run records no agent or one of the kinds that the tree
+    declares; both producers of meta name the agent under unrecorded exactly when the record holds none, so the absence of the
+    agent alone separates this reason from the one of a run that records no agent."""
     agent = meta.get("agent")
-    if not agent or "agent" in (meta.get("unrecorded") or []):
-        return "records no agent"
-    return None if agent in AGENTS else f"records the agent {agent}, which is not known here"
+    return f"records the agent {agent}, which is not known here" if agent and agent not in AGENTS else None
 
 
 def ledger_meta(run_dir):

@@ -35,7 +35,7 @@ from CausalDiagnosis.experiments.run_verification.check_grid_complete import GRI
 from CausalDiagnosis.experiments.table_definitions.training_variants import ADAPTER_MANIFEST, REGISTERED, TRAINING_SPLIT_KEY
 from CausalDiagnosis.training.train_lora import SOURCE
 from CausalDiagnosis.utils.json_files import read_json
-from . import profile_table, run_files, tracking_client
+from . import cells, profile_table, run_files, tracking_client
 
 RECORD = "record"  # the kind of a run of record, as RUN_KIND names it; every other run is a development run, STAMP of start_check.py
 RUN, GRID_FOLDER, TRAINING = "run", "grid", "training"  # the kinds of a folder of the command
@@ -129,7 +129,10 @@ TABLE_SCORES = ("pass", "diagnosis_all_correct", "faulty_set_right", "recovered"
                 "downtime_total", "detection_delay", "repair_delay", "turns_to_correct_diagnosis", "abstained", "abstention_cites_reading",
                 "end_reason", "time_used", "steps", "provenance_ok", "write_count_ok", "timing_ok", "ordering_ok", "read_gate",
                 "judge_pass", "static_faulty_set_correct", "static_repairs_match_oracle")
-MEAN_SCORES = TABLE_SCORES  # the outcome columns whose mean over the episodes of a run its summary holds
+# the outcome columns whose mean over the episodes of a run its summary holds; a name of its own although it equals TABLE_SCORES,
+# since the summary list and the table list may part: the leak test of test_tracking_export.py holds the summary list as an entry of
+# its own in its allow list, with a planted control of its own that adds a name to this list alone
+MEAN_SCORES = TABLE_SCORES
 # the columns of scores.csv that the summary of a run sums over its episodes, each over the episodes whose cell holds a number
 SCORE_TOTALS = ("wall_s", "input_tokens", "output_tokens", "cached_tokens")
 # the summary of a run, five sections: the summary of a cell (cells.cell_summary) over the run's own episodes and over its cell,
@@ -282,12 +285,13 @@ def refusals(folders):
     return out
 
 
-def tags_of(kind, config, notes):
-    """The tags of a tracked run: its kind, then each name of TAGS that its configuration holds, a tag longer than the client
-    takes left out with a note."""
+def tags_of(kind, config):
+    """(tags, dropped_notes) of a tracked run: its kind, then each name of TAGS that its configuration holds, and a note for each
+    tag longer than the client takes, which the tags leave out."""
     tags = [kind, *(f"{prefix}:{str(config[name])[:kept]}" for prefix, name, kept in TAGS if config.get(name) not in (None, ""))]
-    notes += [f"the tag {tag} is longer than the {TAG_LIMIT} characters the client takes and is not sent" for tag in tags if len(tag) > TAG_LIMIT]
-    return [tag for tag in tags if len(tag) <= TAG_LIMIT]
+    dropped_notes = [f"the tag {tag} is longer than the {TAG_LIMIT} characters the client takes and is not sent" for tag in tags
+                     if len(tag) > TAG_LIMIT]
+    return [tag for tag in tags if len(tag) <= TAG_LIMIT], dropped_notes
 
 
 def score_columns(scores):
@@ -331,19 +335,23 @@ def run_entry(path, rows, cell, view, projects):
     config = {name: scalar(value_at(meta if source == run_files.RUN_FILE else record, keys)) for name, (source, keys) in RUN_CONFIG.items()}
     config.update(kind=kind, cell=digest)
     scores = read_rows(path)
-    (own,) = profiled([path])[1]  # the summary of the run's cell over the run's own episodes alone
+    # the summary of the run's cell over the run's own episodes alone, from its rows of the profile of every run folder given; the
+    # parts of RUN_PARTS read the episode rows alone, so it takes no call seconds, no joined calls, no job and no note
+    own = cells.cell_summary(cell["cell"], cell["key"], [path.name], rows, [], [], [], [])
     summary = {**sectioned(kind, "run", picked(own, RUN_PARTS)), **sectioned(kind, "cell", picked(cell, CELL_PARTS)),
                **sectioned(kind, "job", picked(view or {}, JOB_PARTS)),
                **sectioned(kind, "outcome", {name: sum(found) / len(found) for name in MEAN_SCORES if (found := numbers_of(scores, name))}),
                **sectioned(kind, "totals", {name: sum(found) for name in SCORE_TOTALS if (found := numbers_of(scores, name))})}
     if view is None:
         notes.append("no view of a job that played the cell of the run alone, so the summary holds no rate of a job")
+    tags, dropped_notes = tags_of(kind, config)
+    notes += dropped_notes
     columns = list(dict.fromkeys([*TABLE_IDENTITY, *TABLE_PROFILE, *score_columns(scores)]))
     by_episode = {episode_folder(path, row).name: row for row in scores}
     table = {"key": f"{kind}/{EPISODES}", "columns": columns,
              "rows": [[table_cell(name, row, by_episode.get(row["episode"]) or {}, digest) for name in columns] for row in rows]}
     entry = {"id": ledger.canonical_sha256({key: record[key] for key in ID_RECORD}), "name": path.name, "project": projects.get(kind),
-             "group": f"{kind}:{digest}", "job_type": EPISODES, "tags": tags_of(kind, config, notes), "config": config,
+             "group": f"{kind}:{digest}", "job_type": EPISODES, "tags": tags, "config": config,
              "summary": summary, "table": table, "history": []}
     return entry, notes
 
@@ -529,18 +537,24 @@ def parser():
     return ap
 
 
+def login_command():
+    """The --login of the command line: the login of the pinned client for the declared address, refused without an address or
+    with a key file that others may read, and its exit status."""
+    address = place_of(os.environ)["address"]
+    if not address:
+        print(f"{ADDRESS} is not set, which declares the address of the service whose key the login keeps", file=sys.stderr)
+        return 2
+    if path := open_key_file():
+        return refuse_open_key_file(path)
+    uv = client_uv()
+    return login(uv, address) if uv else no_uv()
+
+
 def main(argv=None):
     ap = parser()
     a = ap.parse_args(argv)
     if a.login:
-        address = place_of(os.environ)["address"]
-        if not address:
-            print(f"{ADDRESS} is not set, which declares the address of the service whose key the login keeps", file=sys.stderr)
-            return 2
-        if path := open_key_file():
-            return refuse_open_key_file(path)
-        uv = client_uv()
-        return login(uv, address) if uv else no_uv()
+        return login_command()
     if not a.folders:
         ap.error("name at least one folder, or --login")
     refused = refusals(a.folders)
@@ -549,13 +563,14 @@ def main(argv=None):
         return 2
     place = place_of(os.environ)
     payload, notes = build_payload(a.folders, place)
+    refused_place = place_refusals(place)
     if a.dry_run:
         print(render(payload, notes))
-        print("".join(f"\na send would be refused: {reason}" for reason in place_refusals(place)) + "\na dry run: nothing is sent")
+        print("".join(f"\na send would be refused: {reason}" for reason in refused_place) + "\na dry run: nothing is sent")
         return 0
-    if place_refusals(place):
+    if refused_place:
         print(render(payload, notes))
-        print("\n" + "\n".join(place_refusals(place)) + "\nso nothing is sent", file=sys.stderr)
+        print("\n" + "\n".join(refused_place) + "\nso nothing is sent", file=sys.stderr)
         return tracking_client.NOTHING_SENT
     handed = handed_part(payload)
     kept_back = [entry for entry in payload["runs"] if not entry["project"]]

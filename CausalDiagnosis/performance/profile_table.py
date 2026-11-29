@@ -125,8 +125,7 @@ def engine_join(runs, exports):
     model = [run for run in runs.values() if run["model_agent"]]
     flights = sorted({str(run["meta"].get("runs_in_flight")) for run in model})
     unknown = [run["dir"].name for run in runs.values() if "agent" in run["missing"]]
-    unknown_kinds = [f"{run['dir'].name} {why}" for run in runs.values()
-                     if "agent" not in run["missing"] and (why := run_files.agent_unknown(run["meta"]))]
+    unknown_kinds = [f"{run['dir'].name} {why}" for run in runs.values() if (why := run_files.unknown_kind(run["meta"]))]
     if not exports:
         return {}, [], {"note": NO_EXPORT}
     if unknown:
