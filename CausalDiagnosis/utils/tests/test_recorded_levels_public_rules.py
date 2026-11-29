@@ -441,7 +441,7 @@ def test_public_rules_the_served_bands_judge_healthy_and_faulty_recordings_for_e
         for spec in profile.observation_kinds.values():
             for combination, block in source.blocks.items():
                 observed = {not channels_outside(book.ranges(), source.served_values(index, tuple(spec["channels"])))
-                            for index in block[:evidence_source.BLOCK_CAP]}
+                            for index in block[:source.cap]}
                 assert observed == {combination == profile.healthy_state()}, (asset, combination)
         checked.append(asset)
     assert checked

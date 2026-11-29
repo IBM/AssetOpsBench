@@ -221,8 +221,8 @@ def fixed_texts(asset, cycles, blocks):
         modes = env.step({"type": "get_failure_modes", "component": ""})[0]
         rows = RecordedRigEnv(cycles, blocks, config)
         rows.reset(0)
-        questions = [briefing(profile, dataclasses.replace(config, guidance_level=level)) for level in (1, 2, 3)]
-        row_questions = [rows_briefing(rows.public_profile(), dataclasses.replace(config, guidance_level=level)) for level in (1, 2, 3)]
+        questions = [briefing(profile, dataclasses.replace(config, guidance_level=level), env.readings_loop()) for level in (1, 2, 3)]
+        row_questions = [rows_briefing(rows.public_profile(), dataclasses.replace(config, guidance_level=level), rows.readings_loop()) for level in (1, 2, 3)]
         texts += [*questions, *row_questions, *descriptions(get_profile(asset_id), config).values()]
         for with_mcp, row_texts in port_texts(config, record, row_questions[0]).items():
             by_row[with_mcp] += row_texts

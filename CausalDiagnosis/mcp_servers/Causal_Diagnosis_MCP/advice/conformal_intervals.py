@@ -18,12 +18,22 @@ and a reading of the block the episode started in, which a monitor prediction sc
 block more than the fits of the calibration. The only constant is the declared error level alpha, printed in every result.
 """
 import math
+from statistics import NormalDist
 
 import numpy as np
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tool_result_schemas import PredictedSummary
 
 DEFAULT_ALPHA = 0.05  # the declared error level of the intervals and of the verdict; an error level, not a fitted threshold
+
+
+def one_sided_quantile(alpha):
+    """The multiple of a one-sided test at the error level alpha under the normal approximation: the quantile of the standard
+    normal distribution at 1 - alpha (NormalDist.inv_cdf), which a standard normal statistic exceeds with probability alpha. A
+    level outside 0 to one half is refused by name, since from one half on the multiple is not positive."""
+    if not 0 < alpha < 0.5:
+        raise ValueError(f"the error level alpha of a one-sided multiple lies strictly between 0 and one half, got {alpha}")
+    return NormalDist().inv_cdf(1 - alpha)
 
 
 class Calibration:

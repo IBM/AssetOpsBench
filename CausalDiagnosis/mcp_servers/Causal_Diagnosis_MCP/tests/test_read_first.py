@@ -71,6 +71,6 @@ def test_both_briefings_carry_the_new_step_at_guidance_level_3(world):
     env.reset(7)
     profile = env.public_profile()
     for module in (rig_briefing, aob_briefing):
-        text = module.briefing(profile, config)
+        text = module.briefing(profile, config, env.readings_loop())
         assert NEW_STEP in text and OLD_STEP not in text
         assert not re.search(r"(?:Procedure: |; )\d+\. declare", text)

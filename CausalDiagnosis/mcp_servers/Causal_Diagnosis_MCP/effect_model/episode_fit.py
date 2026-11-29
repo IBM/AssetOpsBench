@@ -179,9 +179,9 @@ def fit_episode(recorded, pairs, left_out, resamples, seed, covariance=covarianc
     the pool's fit without the second block (second_block), so each is scored by a fit that leaves out the same number of
     blocks. The within covariance of a hypothesis pools the same blocks as its mean, by the estimator covariance of the
     start's form, and its block covariance is the covariance of the leave one block out misfits among them, by
-    block_covariance_estimator of it. grouping, (component index, weight) or None for the pooled form, mixes into both
-    covariances of every hypothesis, at one minus the weight, the centred sample covariances of the blocks at its level of that
-    component without the same left out block (_grouped)."""
+    block_covariance_estimator of it. grouping, a component index or None for the pooled form, replaces both covariances of
+    every hypothesis by the centred sample covariances of the blocks at its level of that component without the same left out
+    block (_grouped)."""
     space = recorded.space
     design = model_terms.design_matrix(space, recorded.combos, pairs)
     grid = model_terms.design_matrix(space, space.combinations, pairs)
@@ -217,10 +217,7 @@ def fit_episode(recorded, pairs, left_out, resamples, seed, covariance=covarianc
         sigma_within[h] = within_without(j)
         sigma_block[h] = block_without(j)
     if grouping is not None:
-        component, weight = grouping
-        group_within, group_block = _grouped(recorded, rows, fit, pool, b, component)
-        sigma_within = (1 - weight) * group_within + weight * sigma_within
-        sigma_block = (1 - weight) * group_block + weight * sigma_block
+        sigma_within, sigma_block = _grouped(recorded, rows, fit, pool, b, grouping)
     position = {h: j for j, h in enumerate(pool)}
 
     def coefficients(combo):

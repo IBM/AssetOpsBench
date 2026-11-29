@@ -1,6 +1,6 @@
 """Start states of an environment (CausalDiagnosis/docs/environment.md): the (combination, window start, entry offset)
-triples that env.reset can enter. Every combination gives one window start and BLOCK_CAP entry offsets, whatever the length
-of its block.
+triples that env.reset can enter. Every combination gives one window start and cap entry offsets, cap the recordings that the
+source serves per combination (RecordingSource.cap), whatever the length of its block.
 A seed is a count over the start states (env.start_of): the seed s enters the candidate c_i, i = s mod C, of the C start
 combinations at its start state s div C, so round k, the seeds kC to kC + C - 1, holds every start combination once at its
 start state k, and the first n seeds of a start, i, i + C and so on, enter its n start states once each. Round 0 holds the

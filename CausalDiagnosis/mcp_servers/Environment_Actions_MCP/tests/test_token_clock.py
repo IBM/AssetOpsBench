@@ -107,8 +107,9 @@ def test_the_briefing_states_the_token_rule_in_the_token_mode_alone(tmp_path):
         folder.mkdir()
         config = dataclasses.replace(token_config(), clock_mode=mode, guidance_level=2)
         path = started(folder, config)
-        profile = episode.replay(episode.load_state(path)).public_profile()
-        text = briefing(profile, config)
+        replayed = episode.replay(episode.load_state(path))
+        profile = replayed.public_profile()
+        text = briefing(profile, config, replayed.readings_loop())
         rule = f"and by the tokens you generate between two calls, each counted as {RATE} seconds, whose seconds add up"
         assert (rule in text) is stated and ("seconds_per_cycle, think_seconds_per_cycle and seconds_per_token" in text) is stated, mode
         assert ("seconds_per_token" in text) is stated, mode

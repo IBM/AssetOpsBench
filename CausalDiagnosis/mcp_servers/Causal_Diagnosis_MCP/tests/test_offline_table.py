@@ -12,11 +12,19 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.conformal_intervals
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.effect_model import COVARIANCE_ESTIMATORS, combo_key, fit_episode
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import fit
 
+
+def served_counts(models):
+    """(cap, segment) of the fitted blocks by the naive rule, the length of the shortest block and half of it rounded down, so
+    that the rows are checked against counts that the table does not compute."""
+    cap = min(len(block) for block in models.blocks.values())
+    return cap, cap // 2
+
 VERDICTS = ("fewer_wrong", "gap_two_sided", "gap_one_sided")
 
 
 def test_the_offline_table_of_a_hand_made_world_follows_what_its_readings_show_and_ships_its_header_alone(tiny, tiny_recordings):
-    """The four single fault starts of the tiny sampler at the ten entry offsets give 40 episodes per row. The prehistory holds
+    """The four single fault starts of the tiny sampler at every entry offset of the cap give four times the cap episodes per
+    row, and the rows with a prehistory state one segment. The prehistory holds
     every summary, and so does the second live reading, of the full group, so every such episode names its start and repairs
     it, under the selected pairs and under the main effects fit alike. The first live reading, of the basic group, shows the fan
     alone, so it leaves wrong first candidates and wrong repairs, and E17 rejects none of them, since with 11 calibration blocks
@@ -26,8 +34,10 @@ def test_the_offline_table_of_a_hand_made_world_follows_what_its_readings_show_a
     view = asset_view(tiny.asset_id)
     rows = offline_table.table(models, view)
     assert rows == offline_table.table(models, view, starts=start_sets(view, models.blocks)[1])  # the starts of the test set by default
-    assert [(r["prehistory"], r["readings"]) for r in rows] == [(p, k) for p in (5, 0) for k in offline_table.READINGS if p or k]
-    assert all(r["episodes"] == 40 and (r["e14_covers_truth"] is None if r["readings"] == 0 else 0 <= r["e14_covers_truth"] <= 1) for r in rows)
+    cap, segment = served_counts(models)
+    assert len(start_sets(view, models.blocks)[1]) == 4
+    assert [(r["prehistory"], r["readings"]) for r in rows] == [(p, k) for p in (segment, 0) for k in offline_table.READINGS if p or k]
+    assert all(r["episodes"] == 4 * cap and (r["e14_covers_truth"] is None if r["readings"] == 0 else 0 <= r["e14_covers_truth"] <= 1) for r in rows)
     for row in rows:
         if row["prehistory"] or row["readings"] > 1:
             assert (row["top1_rate"], row["exact_wrong"], row["wrong_repairs"], row["e17_rejects_wrong_repair"]) == (1.0, 0, 0, None)
@@ -84,8 +94,9 @@ def test_the_table_reads_the_development_starts_when_asked_and_the_command_keeps
     development, test = start_sets(view, models.blocks)
     assert development and test and not set(development) & set(test)
     rows = offline_table.table(models, view, starts=development)
-    assert [(r["prehistory"], r["readings"]) for r in rows] == [(p, k) for p in (5, 0) for k in offline_table.READINGS if p or k]
-    assert all(r["episodes"] == 10 * len(development) and tuple(r) == offline_table.COLUMNS for r in rows)
+    cap, segment = served_counts(models)
+    assert [(r["prehistory"], r["readings"]) for r in rows] == [(p, k) for p in (segment, 0) for k in offline_table.READINGS if p or k]
+    assert all(r["episodes"] == cap * len(development) and tuple(r) == offline_table.COLUMNS for r in rows)
     with pytest.raises(SystemExit):
         offline_table.main(["--starts", "development"])
 
@@ -99,19 +110,20 @@ def test_a_start_set_without_a_recorded_start_is_refused_by_name(tiny, tiny_reco
 
 
 def test_the_table_holds_the_row_of_the_record_before_the_episode_alone(tiny, tiny_recordings, tmp_path):
-    """The row of prehistory 5 and no live reading is the evidence of the two rows without a clock: it is built, its coverage
+    """The row of the prehistory, one segment, and no live reading is the evidence of the two rows without a clock: it is built, its coverage
     cell is empty in the file, since it released no live summary, and the pair of no prehistory and no live reading, which
     holds no evidence, is not built. The count of rows follows READINGS."""
     models = Models(fit(tiny_recordings, asset_id=tiny.asset_id, resamples=0))
     rows = offline_table.table(models, asset_view(tiny.asset_id))
     assert offline_table.READINGS[0] == 0 and len(rows) == 2 * len(offline_table.READINGS) - 1
     record = [r for r in rows if r["readings"] == 0]
-    assert [(r["prehistory"], r["e14_covers_truth"]) for r in record] == [(5, None)]
+    _cap, segment = served_counts(models)
+    assert [(r["prehistory"], r["e14_covers_truth"]) for r in record] == [(segment, None)]
     path = tmp_path / "offline.csv"
     offline_table.write(rows, path)
     lines = path.read_text(encoding="utf-8").splitlines()
     cells = dict(zip(offline_table.COLUMNS, lines[1 + rows.index(record[0])].split(",")))
-    assert (cells["prehistory"], cells["readings"], cells["e14_covers_truth"]) == ("5", "0", "")
+    assert (cells["prehistory"], cells["readings"], cells["e14_covers_truth"]) == (str(segment), "0", "")
 
 
 def test_the_marked_readings_of_the_table_give_the_observations_of_the_unmarked_ones(tiny, tiny_recordings, monkeypatch):

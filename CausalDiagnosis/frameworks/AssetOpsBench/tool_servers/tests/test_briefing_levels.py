@@ -25,7 +25,7 @@ def question(world, preset, ours, level):
     config = dataclasses.replace(preset_config(preset, diagnostics_server=ours), guidance_level=level)
     env = RecordedRigEnv(cycles, blocks, config)
     env.reset(7)
-    return briefing(env.public_profile(), config), config
+    return briefing(env.public_profile(), config, env.readings_loop()), config
 
 
 @pytest.mark.parametrize("preset", PRESETS)

@@ -1,5 +1,6 @@
 import dataclasses
 from CausalDiagnosis.experiments.episode_runners.run_folder_layout import episode_name
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
 from CausalDiagnosis.datasets.splits.development_split import DEVELOPMENT_SEED, coverage_order, development_starts, faulty_levels, on_starts
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
@@ -19,9 +20,10 @@ def episode_plan(config, seeds, cycles, blocks, scenario_ids=None):
     anchors = scenario_set(config.asset_id)
     date0 = config.anchors.get("date0", anchors.DATE0)
     plan = []
+    cap = block_cap(blocks)
     for scenario in named_scenarios(anchors.load_scenarios()["scenarios"], scenario_ids):
         anchored = anchors.anchor(scenario["date"], cycles, blocks, date0)
-        episode_config = dataclasses.replace(config, start=anchors.start_of(anchored), question=scenario["text"],
+        episode_config = dataclasses.replace(config, start=anchors.start_of(anchored, cap), question=scenario["text"],
                                              anchors={"date0": scenario["date"], "asset_alias": anchors.ASSET_ALIAS})
         for seed in seeds:
             plan.append((episode_name(seed, scenario["id"]), seed, {**scenario, "anchor": anchored}, episode_config))

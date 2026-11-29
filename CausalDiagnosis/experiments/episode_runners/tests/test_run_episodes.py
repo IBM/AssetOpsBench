@@ -314,7 +314,7 @@ def test_scripted_plan_runs_the_base_row_through_the_assetopsbench_servers(tmp_p
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import episode_start_and_replay as aob_rows
     prehistory = [t for t in aob_rows.replay(state).recorded_cycles() if t < 0]  # the start window, recorded before the first call
     released = read_json(ep_dir / "released.json")
-    assert prehistory and [o["t"] for o in released["observations"]][:5] == prehistory[:5]  # the history page, served from the record
+    assert prehistory and [o["t"] for o in released["observations"]][:len(prehistory)] == prehistory  # the history page, served from the record
     documents = read_json(ep_dir / "aob_documents.json")
     assert {d["assetnum"] for d in documents["asset"]} == {"hyd_1", "hyd_1_cooler", "hyd_1_valve", "hyd_1_pump", "hyd_1_accumulator"}
     assert [(d["wonum"], d["status"]) for d in documents["workorder"]] == [("wo-1", "COMP")]  # closed inside its call without a clock
@@ -1207,6 +1207,7 @@ def test_an_anchored_episode_takes_the_day_of_its_scenario_at_cycle_0_and_the_as
     the scenario set name as another id of its asset, while its start stays the anchor of that day counted from the first
     recorded day of the preset, which the preset itself keeps."""
     from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
 
     ids = _scenario_file(tmp_path, monkeypatch)
     _facts, cycles, blocks = load_world()
@@ -1216,7 +1217,7 @@ def test_an_anchored_episode_takes_the_day_of_its_scenario_at_cycle_0_and_the_as
     for _name, _seed, scenario, episode_config in plan:
         assert episode_config.anchors == {"date0": scenario["date"], "asset_alias": anchors.ASSET_ALIAS}
         assert episode_config.date_of(0) == scenario["date"] and episode_config.question == scenario["text"]
-        assert episode_config.start == anchors.start_of(anchors.anchor(scenario["date"], cycles, blocks, anchors.DATE0))
+        assert episode_config.start == anchors.start_of(anchors.anchor(scenario["date"], cycles, blocks, anchors.DATE0), block_cap(blocks))
 
 
 def test_the_cap_draws_k_development_starts_that_cover_every_faulty_level_and_is_the_same_for_the_same_seed():

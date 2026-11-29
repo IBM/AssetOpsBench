@@ -129,7 +129,7 @@ def test_both_briefings_state_that_only_a_closed_repair_averts_the_failure(make_
         env.reset(0)
         rows = RecordedRigEnv(cycles, blocks, env.config)
         rows.reset(0)
-        for text in (briefing(env.public_profile(), env.config), rows_briefing(rows.public_profile(), env.config)):
+        for text in (briefing(env.public_profile(), env.config, env.readings_loop()), rows_briefing(rows.public_profile(), env.config, rows.readings_loop())):
             assert (CLOSED_REPAIR in text) is (failure["patience"] > 0) and "without an open work order" not in text
 
 

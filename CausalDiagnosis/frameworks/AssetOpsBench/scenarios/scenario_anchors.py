@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 from CausalDiagnosis.frameworks.AssetOpsBench.scenarios.download_scenarios import source_block
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP, SEGMENT
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import segment_length
 from CausalDiagnosis.datasets.hyd_1 import records as hyd_1
 
 DATE0 = "2022-07-01"  # the first day of the hyd_1 file, cycle_index 0 of the facts file
@@ -83,13 +83,14 @@ def anchor(day, cycles, blocks, date0=DATE0):
     }
 
 
-def start_of(anchored):
-    """The start field of EpisodeConfig for an anchor: the entry offset whose live segment opens with the anchored recording,
-    five positions before it, or a ValueError when the block serves no such recording."""
+def start_of(anchored, cap):
+    """The start field of EpisodeConfig for an anchor, cap the recordings that the source of the blocks serves per combination
+    (evidence_source.block_cap): the entry offset whose live segment opens with the anchored recording, one segment before it
+    modulo the cap, or a ValueError when the block serves no such recording."""
     position = anchored["block_position"]
-    if position >= BLOCK_CAP:
-        raise ValueError(f"{anchored['date']} is anchored at block position {position}, and only the first {BLOCK_CAP} recordings of a combination are served")
-    return {"combination": list(anchored["combination"]), "entry_offset": (position + SEGMENT) % BLOCK_CAP}
+    if position >= cap:
+        raise ValueError(f"{anchored['date']} is anchored at block position {position}, and only the first {cap} recordings of a combination are served")
+    return {"combination": list(anchored["combination"]), "entry_offset": (position - segment_length(cap)) % cap}
 
 
 # The scenario set "anchored" of the declaration of AssetOpsBench (SCENARIO_SETS): this module itself, whose DATE0, ASSET_ALIAS, ASSUMPTIONS,

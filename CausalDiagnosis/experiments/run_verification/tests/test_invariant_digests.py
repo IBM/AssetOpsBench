@@ -181,7 +181,7 @@ def aob_texts(monkeypatch=None):
     profile = env.reset(0)["result"]
     envelope = env.step({"type": "get_failure_modes", "component": ""})[0]
     detail = {}
-    out = families.aob_agent_texts(briefing(profile, config), profile, envelope, default_facts_path(), detail)
+    out = families.aob_agent_texts(briefing(profile, config, env.readings_loop()), profile, envelope, default_facts_path(), detail)
     return out, detail
 
 

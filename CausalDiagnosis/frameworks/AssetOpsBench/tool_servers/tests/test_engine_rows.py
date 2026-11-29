@@ -12,8 +12,9 @@ import pytest
 
 import servers.iot.main as iot_server
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, default_facts_path
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import BLOCK_CAP, HydraulicRigEnv
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import HISTORY_CYCLES, RecordedRigEnv
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract, episode_start_and_replay as rows
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import ROWS, TASK_SERVER, history_wonum
@@ -118,7 +119,9 @@ def test_the_prehistory_and_the_live_cycles_never_share_a_recording(world, row):
         # the same start and the same live segment as the rig's, the prehistory from the other segment of the block
         assert (env.initial, env.window_start, env.entry_offset) == (rig.initial, rig.window_start, rig.entry_offset)
         assert live == rig.clock._window["cycles"]
-        assert len(set(history)) == HISTORY_CYCLES and sorted(history + live) == sorted(blocks[env.initial][:BLOCK_CAP])
+        cap = block_cap(blocks)
+        served = set(history) | set(live)
+        assert len(set(history)) == segment_length(cap) and len(served) == 2 * segment_length(cap) and served <= set(blocks[env.initial][:cap])
     env = RecordedRigEnv(cycles, blocks, config)
     env.reset(HORIZON_SEED)
     history = {env._recorded[t][0] for t in env.recorded_cycles()}

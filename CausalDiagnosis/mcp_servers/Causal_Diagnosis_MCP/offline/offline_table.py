@@ -7,12 +7,12 @@ server reads: the starts of the test set by default, or the development starts w
 must read no start of the test set. An episode is one start entered at one offset of its block, scored by the fits of an
 episode of that start
 (Models.without), which leave its block out of every fit, through the filter of the server under the default ranking model and
-the default rules of the asset. Its readings are those the environment serves. With prehistory 5 they open with the five
-recordings of the start's block that the AssetOpsBench rows release before cycle 0, every summary of each, and k live readings
-follow, the reading of cycle t serving the cycle t mod 5 of the live window through the sensor groups in turn from the one of
-fewest summaries, so that a wrapped cycle adds the summaries of a richer group. With prehistory 0 the live readings come alone.
-The row of prehistory 5 and no live reading is the evidence of the two rows without a clock, and the pair of no prehistory and no
-live reading holds no evidence and is not built. Every reading carries the mark of a record, as on the AssetOpsBench rows, and
+the default rules of the asset. Its readings are those the environment serves. With a prehistory they open with the
+recordings of one segment of the start's block that the AssetOpsBench rows release before cycle 0, every summary of each, and k
+live readings follow, the reading of cycle t serving the cycle t modulo the segment of the live window through the sensor groups
+in turn from the one of fewest summaries, so that a wrapped cycle adds the summaries of a richer group. With prehistory 0 the
+live readings come alone. The row of the prehistory and no live reading is the evidence of the two rows without a clock, and the
+pair of no prehistory and no live reading holds no evidence and is not built. Every reading carries the mark of a record, as on the AssetOpsBench rows, and
 each has a cycle of its own. Values carry six significant digits, as the environment releases them.
 
 A row holds, for one kind of row and one number of live readings over every start and entry offset, the mean probability of the
@@ -22,7 +22,7 @@ the post repair check of the repair of the
 faults the first candidate names. That repair is wrong when it leaves the rig, under the repair kernel of the rules, in another
 combination than the one the MCP predicts, the most probable combination of its belief after the repair, and E16
 and E17 then score the first reading after it, through the next sensor group in turn, against that combination's mean, as
-verify_outcome does. Since that reading can fall on any of the five cycles of the live window
+verify_outcome does. Since that reading can fall on any cycle of the live window
 of the combination the repair leaves, the share of those cycles found inconsistent, averaged over the wrong repairs, is the power
 of the check.
 
@@ -44,7 +44,7 @@ from pathlib import Path
 import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import replaced_atomically
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, released_value
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics
@@ -162,7 +162,7 @@ def table(models, view, starts=None, readings=READINGS, alpha=DEFAULT_ALPHA):
     prehistory and the segment after it as the live window, as the environment does, so the rows with a prehistory release all
     of its recordings and the others none. A start set without a recorded start is refused, since a row divides by the
     count of the summaries it scored."""
-    segments = served_segments()
+    segments = served_segments(block_cap(models.blocks))
     size = len(segments[0])
     starts = [h for h in (start_sets(view, models.blocks)[1] if starts is None else starts) if h in models.blocks]
     if not starts:

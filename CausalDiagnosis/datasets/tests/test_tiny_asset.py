@@ -315,13 +315,14 @@ def test_the_tool_table_and_the_briefing_offer_the_emergency_mode_only_while_its
     cycles = records.load_cycles(tiny_recordings, tiny)
     config = tiny.default_config()
     off_config = dataclasses.replace(config, emergency={**config.emergency, "hold": 0})
-    profiles = [HydraulicRigEnv(cycles, records.build_blocks(cycles), c).reset(0)["result"] for c in (config, off_config)]
+    envs = [HydraulicRigEnv(cycles, records.build_blocks(cycles), c) for c in (config, off_config)]
+    profiles = [env.reset(0)["result"] for env in envs]
     on, off = ({row["name"]: row for row in profile["tools"]} for profile in profiles)
     assert config.emergency_on() and not off_config.emergency_on()
     assert "mode" in on["create_work_order"]["parameters"] and "mode" not in off["create_work_order"]["parameters"]
     assert "emergency" not in off["create_work_order"]["duration"] + off["create_work_order"]["price"]
     assert [name for name in on if on[name] != off[name]] == ["create_work_order"]
-    on_text, off_text = (briefing(profile, dataclasses.replace(c, guidance_level=2)) for profile, c in zip(profiles, (config, off_config)))
+    on_text, off_text = (briefing(profile, dataclasses.replace(c, guidance_level=2), env.readings_loop()) for profile, c, env in zip(profiles, (config, off_config), envs))
     assert "create_work_order(component, prediction_id, evidence_ids, mode)" in on_text
     assert "create_work_order(component, prediction_id, evidence_ids)" in off_text and "evidence_ids, mode)" not in off_text
 
@@ -358,7 +359,7 @@ def test_the_action_server_of_a_tiny_episode_takes_its_components_and_nouns_from
 def test_the_briefing_of_a_tiny_episode_names_its_components_and_never_the_rig(tiny, tiny_recordings):
     env = _tiny_env(tiny, tiny_recordings)
     profile = env.reset(0)["result"]
-    texts = [briefing(profile, dataclasses.replace(env.config, guidance_level=level)) for level in (1, 2, 3)]
+    texts = [briefing(profile, dataclasses.replace(env.config, guidance_level=level), env.readings_loop()) for level in (1, 2, 3)]
     assert all("submit_diagnosis(fan, belt, bearing, evidence_ids)" in text for text in texts[1:])
     assert not [text for text in texts if re.search(r"\b(rig|cooler|valve|pump|accumulator)\b", text)]
 

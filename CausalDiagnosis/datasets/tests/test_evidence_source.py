@@ -1,6 +1,12 @@
 """The recording source of the recorded levels kind (CausalDiagnosis/datasets/dataset_loader/evidence_source.py) on worlds of the tiny asset: a served
 reading is formatted once per source and handed out as a copy, and the tables of a world, the normal ranges and the start
-set, belong to the very objects of that world. No test needs the facts file."""
+set, belong to the very objects of that world. The recordings served per combination are the shortest stable block of the
+world, and a block too short for two segments is refused by name. No test needs the facts file."""
+import random
+import re
+
+import pytest
+
 from CausalDiagnosis.datasets.splits import development_split
 from CausalDiagnosis.datasets.dataset_loader import evidence_source as evidence, recordings as records
 from CausalDiagnosis.datasets.dataset_loader.evidence_source import RecordingSource
@@ -12,6 +18,22 @@ from CausalDiagnosis.datasets.tests.conftest import write_recordings
 def _world(profile, path):
     cycles = records.load_cycles(path, profile)
     return cycles, records.build_blocks(cycles)
+
+
+def _cut(blocks, lengths):
+    """The blocks cut to the lengths, taken in turn over the combinations in sorted order."""
+    return {c: blocks[c][:lengths[i % len(lengths)]] for i, c in enumerate(sorted(blocks))}
+
+
+def _served(source, combination, entry):
+    """The prehistory and the live window that the source serves to an episode entering the combination at the entry offset."""
+    source.forget()
+    source.open(combination, 0, random.Random(0), entry)
+    return source.prehistory(combination), list(source.window["cycles"])
+
+
+def _every_served(source, blocks):
+    return {(c, entry): _served(source, c, entry) for c in sorted(blocks) for _start, entry in source.starts(c)}
 
 
 def test_a_served_reading_is_a_copy_and_a_second_source_serves_its_own(tiny, tmp_path):
@@ -49,3 +71,39 @@ def test_two_worlds_have_their_own_bands_and_start_sets(tiny, tmp_path):
     for name, world in (("one", one), ("two", two), ("one", one), ("two", two)):
         env = HydraulicRigEnv(*world, config)
         assert (env.normal_ranges, env.candidates) == expected[name], name
+
+
+def test_cap_is_the_shortest_stable_block_on_mixed_lengths(tiny, tmp_path):
+    """On blocks of 7, 10 and 19 stable recordings, and of 19 and 10, the cap is the shortest length and a segment half of it,
+    rounded down. Every combination serves exactly cap entry offsets, and each entry offset serves two disjoint segments taken
+    from the first cap recordings of its block, so an odd cap leaves one recording of every start state unserved. Recordings
+    appended to a block that is not the shortest change nothing that any entry offset serves."""
+    cycles, blocks = _world(tiny, write_recordings(tmp_path / "long.jsonl", tiny, stable=25))
+    by_index = {c.index: c for c in cycles}
+    for lengths in ((7, 10, 19), (19, 10)):
+        cut = _cut(blocks, lengths)
+        source = RecordingSource(tiny, by_index, cut)
+        cap = min(len(block) for block in cut.values())
+        assert (source.cap, source.segment) == (cap, cap // 2) and cap == min(lengths)
+        served = _every_served(source, cut)
+        for combination in cut:
+            assert source.starts(combination) == [(0, entry) for entry in range(cap)]
+        for (combination, _entry), (before, live) in served.items():
+            assert len(before) == len(live) == source.segment and not set(before) & set(live)
+            assert set(before) | set(live) <= set(cut[combination][:cap])
+        longer = next(c for c in sorted(cut) if len(cut[c]) > cap)
+        grown = {**cut, longer: blocks[longer]}
+        assert len(grown[longer]) > len(cut[longer]) and _every_served(RecordingSource(tiny, by_index, grown), grown) == served
+
+
+def test_a_block_below_two_recordings_is_refused_by_name(tiny, tmp_path):
+    """A shortest block of no recording or of one, whose segment would hold none, is refused when the source is built, naming
+    the first such combination in sorted order and its length; a shortest block of two serves segments of one."""
+    cycles, blocks = _world(tiny, write_recordings(tmp_path / "cycles.jsonl", tiny))
+    by_index = {c.index: c for c in cycles}
+    first, second = sorted(blocks)[1], sorted(blocks)[-1]
+    for n in (0, 1):
+        with pytest.raises(ValueError, match=re.escape(f"of {first}, holds {n} recordings")):
+            RecordingSource(tiny, by_index, {**blocks, second: blocks[second][:n], first: blocks[first][:n]})
+    source = RecordingSource(tiny, by_index, {**blocks, first: blocks[first][:2]})
+    assert (source.cap, source.segment) == (2, 1)

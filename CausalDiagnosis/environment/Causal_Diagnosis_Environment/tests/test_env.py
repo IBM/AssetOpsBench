@@ -13,8 +13,8 @@ from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data, write_recor
 from CausalDiagnosis.datasets.hyd_1.tests import knowledge_tables as knowledge
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, LEVELS, SENSORS, TIER_SENSORS, percentile
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT, segment_positions
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import (BAND_QUANTILES, BLOCK_CAP, DIAGNOSIS_COMPONENTS_REASON, DIAGNOSIS_LEVEL_REASON, EVIDENCE_IDS_REASON,
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length, segment_positions
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import (BAND_QUANTILES, DIAGNOSIS_COMPONENTS_REASON, DIAGNOSIS_LEVEL_REASON, EVIDENCE_IDS_REASON,
                                     HEALTHY_COMBO, HIDDEN_FIELDS, ORDER_BEFORE_WRITE_REASON, SEPARATING_TEST_REASON, WRITE_LOCK_REASON,
                                     HydraulicRigEnv, mean_field, served_values)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import released_from_env
@@ -46,17 +46,19 @@ def test_a_fixed_start_at_an_entry_offset_the_data_does_not_serve_is_refused_whe
     does not serve for the combination is refused by name, with the count of the offsets it serves, rather than played at
     another offset."""
     cycles, blocks = world
-    last = HydraulicRigEnv(cycles, blocks, EpisodeConfig(start={"combination": list(HAND_START), "entry_offset": BLOCK_CAP - 1}))
+    cap = block_cap(blocks)
+    last = HydraulicRigEnv(cycles, blocks, EpisodeConfig(start={"combination": list(HAND_START), "entry_offset": cap - 1}))
     last.reset(0)
-    assert last.entry_offset == BLOCK_CAP - 1
-    beyond = EpisodeConfig(start={"combination": list(HAND_START), "entry_offset": BLOCK_CAP})
-    with pytest.raises(ValueError, match=rf"the start entry offset {BLOCK_CAP} is not among the {BLOCK_CAP} entry offsets that the data of hyd_1 serves"):
+    assert last.entry_offset == cap - 1
+    beyond = EpisodeConfig(start={"combination": list(HAND_START), "entry_offset": cap})
+    with pytest.raises(ValueError, match=rf"the start entry offset {cap} is not among the {cap} entry offsets that the data of hyd_1 serves"):
         HydraulicRigEnv(cycles, blocks, beyond)
 
 
 def anchored(make_env, combination=HAND_START, **overrides):
-    """A hand start whose live segment opens with the first recording of its block."""
-    return make_env(start={"combination": list(combination), "entry_offset": SEGMENT}, **overrides)
+    """A hand start whose live segment opens with the first recording of its block, at the entry offset one segment before it."""
+    source = make_env().source
+    return make_env(start={"combination": list(combination), "entry_offset": (-source.segment) % source.cap}, **overrides)
 
 
 def scripted_log(env, seed):
@@ -136,15 +138,16 @@ def test_the_profile_lists_the_diagnostics_tools_only_when_the_server_is_configu
 
 def test_anchored_episodes_carry_the_day_and_start_at_the_named_recording(make_env, world):
     cycles, blocks = world
+    cap = block_cap(blocks)
     env = anchored(make_env, anchors={"date0": "2022-07-01"})
     obs = env.reset(4)
-    assert obs["day"] == "2022-07-01" and env.initial == HAND_START and env.window_start == 0 and env.entry_offset == SEGMENT
+    assert obs["day"] == "2022-07-01" and env.initial == HAND_START and env.window_start == 0 and env.entry_offset == cap - segment_length(cap)
     obs, *_ = read(env, "tier1", 3)
     assert obs["day"] == "2022-07-04"
     served = events(env.log, "read")[0]["served"]
     assert [o["cycle"] for o in served] == blocks[HAND_START][:3] and [o["t"] for o in served] == [0, 1, 2]
     position = 4
-    env = make_env(start={"combination": list(HAND_START), "entry_offset": (position + SEGMENT) % BLOCK_CAP})
+    env = make_env(start={"combination": list(HAND_START), "entry_offset": (position - segment_length(cap)) % cap})
     env.reset(0)
     read(env, "tier1", 1)
     assert events(env.log, "read")[0]["served"][0]["cycle"] == blocks[HAND_START][position]
@@ -197,20 +200,22 @@ def test_the_log_keeps_copies_so_a_policy_cannot_rewrite_its_diagnosis_afterward
 # ----- reads -----
 def test_reads_serve_the_recording_of_the_current_combination_cycle_by_cycle(make_env, world):
     cycles, blocks = world
+    cap = block_cap(blocks)
+    segment = segment_length(cap)
     by_index = {c.index: c for c in cycles}
     env = make_env()
     for seed in range(10):
         env.reset(seed)
-        read(env, "tier1", SEGMENT + 2)
+        read(env, "tier1", segment + 2)
         entry = events(env.log, "read")[0]
         served = entry["served"]
-        assert entry["t_start"] == 0 and entry["t_end"] == SEGMENT + 2 and entry["class"] == "read" and entry["stopped"] == 0
-        assert [o["t"] for o in served] == list(range(SEGMENT + 2)) and [o["n"] for o in served] == list(range(1, SEGMENT + 3))
+        assert entry["t_start"] == 0 and entry["t_end"] == segment + 2 and entry["class"] == "read" and entry["stopped"] == 0
+        assert [o["t"] for o in served] == list(range(segment + 2)) and [o["n"] for o in served] == list(range(1, segment + 3))
         assert all(o["combination"] == list(env.initial) for o in served)
-        window = [o["cycle"] for o in served[:SEGMENT]]
+        window = [o["cycle"] for o in served[:segment]]
         # the live segment of the seeded entry offset, in its order, then the wrap inside it
-        assert window == [blocks[env.initial][p] for p in segment_positions(env.entry_offset + SEGMENT)]
-        assert [o["cycle"] for o in served[SEGMENT:]] == window[:2] and [o["repeated"] for o in served] == [False] * SEGMENT + [True] * 2
+        assert window == [blocks[env.initial][p] for p in segment_positions(env.entry_offset + segment, cap)]
+        assert [o["cycle"] for o in served[segment:]] == window[:2] and [o["repeated"] for o in served] == [False] * segment + [True] * 2
         for o in served:
             assert o["values"] == served_values(by_index[o["cycle"]], TIER_SENSORS[1])
             assert set(o["values"]) == {f"{HYD1_FIELDS[s]}_{stat}" for s in TIER_SENSORS[1] for stat in ("mean", "std")}
@@ -223,9 +228,10 @@ def test_the_repeat_flag_stays_in_the_hidden_log_and_leaves_every_public_view(ma
     tell the agent that a repair changed nothing."""
     env = make_env()
     env.reset(0)
-    envelope, *_ = read(env, "tier1", SEGMENT + 2)
+    segment = env.source.segment
+    envelope, *_ = read(env, "tier1", segment + 2)
     logged = events(env.log, "read")[0]["served"]
-    assert [o["repeated"] for o in logged] == [False] * SEGMENT + [True] * 2
+    assert [o["repeated"] for o in logged] == [False] * segment + [True] * 2
     assert all("repeated" not in o for o in envelope["result"]["served"])
     assert all("repeated" not in o for e in env.public_events() if e["event"] == "read" for o in e["served"])
     assert "repeated" not in keys_of(released_from_env(env))
@@ -236,7 +242,7 @@ def test_the_entry_offset_varies_with_the_seed_and_a_new_combination_opens_its_l
     starts = set()
     for seed in range(40):
         env.reset(seed)
-        assert env.window_start == 0 and 0 <= env.entry_offset < BLOCK_CAP
+        assert env.window_start == 0 and 0 <= env.entry_offset < block_cap(blocks)
         starts.add((env.initial, env.window_start, env.entry_offset))
     assert len({entry for _combination, _start, entry in starts}) > 1
     env = anchored(make_env, durations={**EpisodeConfig().durations, "lead_time": {c: 0 for c in COMPONENTS}, "repair_downtime": {c: 0 for c in COMPONENTS}})
@@ -245,7 +251,8 @@ def test_the_entry_offset_varies_with_the_seed_and_a_new_combination_opens_its_l
     order(env, "cooler")
     read(env, "tier1", 2)
     served = events(env.log, "read")[0]["served"]
-    live = [blocks[repaired(HAND_START, "cooler")][p] for p in segment_positions(env.entry_offset + SEGMENT)]
+    cap = block_cap(blocks)
+    live = [blocks[repaired(HAND_START, "cooler")][p] for p in segment_positions(env.entry_offset + segment_length(cap), cap)]
     assert all(o["combination"] == list(repaired(HAND_START, "cooler")) for o in served) and [o["cycle"] for o in served] == live[:2]
 
 
@@ -262,15 +269,19 @@ def test_a_later_window_shares_the_entry_offset_and_draws_nothing(make_env, worl
 
 def test_every_combination_has_one_start_state_per_entry_offset_whatever_the_length_of_its_block(make_env, world):
     source = make_env().source
-    assert {tuple(source.starts(c)) for c in world[1]} == {tuple((0, entry) for entry in range(BLOCK_CAP))}
+    assert {tuple(source.starts(c)) for c in world[1]} == {tuple((0, entry) for entry in range(block_cap(world[1])))}
 
 
-def test_a_combination_with_too_few_recordings_for_every_entry_offset_is_refused(world):
-    """The refusal names the number of the short blocks and the first of them, as the porting page says."""
+def test_a_shorter_block_lowers_the_entry_offsets_of_every_combination_and_one_below_two_recordings_is_refused(world):
+    """The source serves as many recordings of every combination as the shortest block holds, so one block cut by a
+    recording takes one entry offset from every combination, and a block too short for a segment is refused by name."""
     cycles, blocks = world
+    cap = block_cap(blocks)
     short = next(iter(blocks))
-    with pytest.raises(ValueError, match=re.escape(f"at least {BLOCK_CAP} stable recordings, and 1 hold fewer, first {short}")):
-        HydraulicRigEnv(cycles, {**blocks, short: blocks[short][:BLOCK_CAP - 1]}, EpisodeConfig())
+    cut = HydraulicRigEnv(cycles, {**blocks, short: blocks[short][:cap - 1]}, EpisodeConfig())
+    assert cut.source.cap == cap - 1 and {tuple(cut.source.starts(c)) for c in blocks} == {tuple((0, e) for e in range(cap - 1))}
+    with pytest.raises(ValueError, match=re.escape(f"the shortest stable block, of {short}, holds 1 recordings")):
+        HydraulicRigEnv(cycles, {**blocks, short: blocks[short][:1]}, EpisodeConfig())
 
 
 def test_normal_ranges_are_the_band_quantiles_of_the_healthy_block_on_served_values(make_env, world):
@@ -306,7 +317,7 @@ def test_no_healthy_recording_is_outside_a_band_while_every_single_fault_recordi
     assert singles
     for tier in TIER_SENSORS:
         assert not [i for i in blocks[HEALTHY_COMBO] if outside(i, tier)], tier
-        assert all(outside(i, tier) for combination in singles for i in blocks[combination][:BLOCK_CAP]), tier
+        assert all(outside(i, tier) for combination in singles for i in blocks[combination][:block_cap(blocks)]), tier
     for combination in singles:
         for group in TIER_SENSORS:
             faulty_rig = anchored(make_env, combination)

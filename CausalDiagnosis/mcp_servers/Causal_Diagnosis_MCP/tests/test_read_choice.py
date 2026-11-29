@@ -282,7 +282,7 @@ def test_the_reads_of_the_rule_follow_one_another_on_groups_that_are_not_nested(
     """A view with two sensor groups that share no channel and a third inside the first: the rule reads the first group for
     its cycles, then the second, and the third never, since the first holds its summaries. With money for one read alone the
     list ends after it. On the nested groups of the rig the list is the one read of the rule."""
-    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import LIVE_WINDOW, profile_view
+    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import costs
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.read_choice import reads_in_turn
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import left_to_serve
@@ -292,7 +292,7 @@ def test_the_reads_of_the_rule_follow_one_another_on_groups_that_are_not_nested(
     groups = {"wide": channels[:6], "other": channels[6:10], "inside": channels[:3]}
     view = profile_view({**rig.rules, "sensor_groups": groups, "prices": {**rig.rules["prices"], "read": {"wide": 3, "other": 2, "inside": 1}}})
     cost = costs(view, 0)
-    reserve = (0.0, 0, 0)
+    reserve, window = (0.0, 0, 0), 5  # window: an input of left_to_serve, the live window of hyd_1
 
     def turn(view, cost, budget):
         def first(serving, spent):
@@ -302,11 +302,11 @@ def test_the_reads_of_the_rule_follow_one_another_on_groups_that_are_not_nested(
             group, cycles = read
             return cost.test_price[group] * cycles, 1, cycles * cost.test_duration[group]
 
-        return reads_in_turn(first, view, left_to_serve(view, [], LIVE_WINDOW), spend)
+        return reads_in_turn(first, view, left_to_serve(view, [], window), spend)
 
-    assert turn(view, cost, 1000.0) == [("wide", LIVE_WINDOW), ("other", LIVE_WINDOW)]
-    assert turn(view, cost, 3.0 * LIVE_WINDOW + 1) == [("wide", LIVE_WINDOW)]
-    assert turn(rig, costs(rig, 0), 1000.0) == [(max(rig.sensor_groups, key=lambda g: len(rig.group_fields(g))), LIVE_WINDOW)]
+    assert turn(view, cost, 1000.0) == [("wide", window), ("other", window)]
+    assert turn(view, cost, 3.0 * window + 1) == [("wide", window)]
+    assert turn(rig, costs(rig, 0), 1000.0) == [(max(rig.sensor_groups, key=lambda g: len(rig.group_fields(g))), window)]
 
 
 def test_a_read_whose_reserve_ends_at_the_horizon_is_not_bought():

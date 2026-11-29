@@ -36,7 +36,7 @@ def text_of(world, row, level=2, **overrides):
     config = dataclasses.replace(preset_config(row, **overrides), guidance_level=level)
     env = RecordedRigEnv(cycles, blocks, config)
     env.reset(7)
-    return briefing(env.public_profile(), config), config
+    return briefing(env.public_profile(), config, env.readings_loop()), config
 
 
 @pytest.mark.parametrize("row", ROWS)
@@ -197,7 +197,7 @@ def test_the_briefing_of_a_tiny_episode_names_the_bench_and_never_the_rig_at_eve
     env = RecordedRigEnv(cycles, records.build_blocks(cycles), config)
     env.reset(0)
     for level in (1, 2, 3):
-        text = briefing(env.public_profile(), dataclasses.replace(config, guidance_level=level))
+        text = briefing(env.public_profile(), dataclasses.replace(config, guidance_level=level), env.readings_loop())
         assert not re.search(r"\b(rig|cooler|valve|pump|accumulator)\b", text), (row, level)
         assert "tiny_1_belt" in text and "bench" in text
 
@@ -214,7 +214,7 @@ def test_a_tiny_asset_that_states_its_five_sentences_shows_each_once(tiny_data, 
         config = tiny_row(profile, "real_time")
         env = RecordedRigEnv(cycles, records.build_blocks(cycles), config)
         env.reset(0)
-        text = briefing(env.public_profile(), dataclasses.replace(config, guidance_level=2))
+        text = briefing(env.public_profile(), dataclasses.replace(config, guidance_level=2), env.readings_loop())
         for key in ("opening", "scoring", "level_meaning", "readings"):
             assert text.count(STATED[key]) == 1, key
         assert text.count("Which level does each of the fan, belt, bearing of the bench stand at, within a budget of ") == 1

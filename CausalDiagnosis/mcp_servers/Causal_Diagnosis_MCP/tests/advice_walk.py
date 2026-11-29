@@ -11,7 +11,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier
@@ -105,7 +105,7 @@ def main(argv):
     preset = argv[0] if argv else "base"
     episodes = declarations = reads = differ = 0
     for start in development_combinations():
-        for entry in range(BLOCK_CAP):
+        for entry in range(block_cap(world()[1])):
             log, verdict, replies = walk(start, entry, preset)
             episodes += 1
             declarations += sum(1 for r in replies if r.advice is not None and r.advice.action == "declare")

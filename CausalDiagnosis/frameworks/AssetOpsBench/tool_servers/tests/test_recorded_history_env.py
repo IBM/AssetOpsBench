@@ -5,11 +5,11 @@ import copy
 
 import pytest
 
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT, segment_positions
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length, segment_positions
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig, default_prices
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, SENSORS
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import BLOCK_CAP, HIDDEN_FIELDS, HydraulicRigEnv, served_values
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import HISTORY_CYCLES, UNRECORDED_REASON, RecordedRigEnv
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HIDDEN_FIELDS, HydraulicRigEnv, served_values
+from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import UNRECORDED_REASON, RecordedRigEnv
 from CausalDiagnosis.datasets.hyd_1.former_field_names import HYD1_FIELDS
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.tests.conftest import advance, events, submit_truth, summary
@@ -56,25 +56,29 @@ def test_the_prehistory_is_the_segment_at_the_entry_offset_and_the_start_is_the_
     _cycles, blocks = world
     env, rig = make("base"), make("base", cls=HydraulicRigEnv)
     assert (env.initial, env.window_start, env.entry_offset) == (rig.initial, rig.window_start, rig.entry_offset)
-    block = blocks[env.initial]
-    assert prehistory(env) == list(range(-HISTORY_CYCLES, 0))
-    assert [env._recorded[t] for t in prehistory(env)] == [(block[p], False) for p in segment_positions(env.entry_offset)]
+    block, cap = blocks[env.initial], block_cap(blocks)
+    segment = segment_length(cap)
+    assert prehistory(env) == list(range(-segment, 0))
+    assert [env._recorded[t] for t in prehistory(env)] == [(block[p], False) for p in segment_positions(env.entry_offset, cap)]
     # the live cycles play the other segment as the rig does, then wrap among themselves with the repeats marked
-    live = [rig.clock.next_cycle() for _ in range(SEGMENT)]
-    assert [index for index, _ in live] == [block[p] for p in segment_positions(env.entry_offset + SEGMENT)]
+    live = [rig.clock.next_cycle() for _ in range(segment)]
+    assert [index for index, _ in live] == [block[p] for p in segment_positions(env.entry_offset + segment, cap)]
     assert [env.clock.next_cycle() for _ in range(2 * len(live))] == live + [(index, True) for index, _ in live]
 
 
-def test_the_nineteen_recording_block_serves_its_first_ten_recordings_five_as_prehistory_and_five_live(make, world):
+def test_a_block_longer_than_the_cap_serves_its_first_cap_recordings_one_segment_as_prehistory_and_one_live(make, world):
     _cycles, blocks = world
-    combination = next(k for k, block in blocks.items() if len(block) == 19)
-    for entry in range(BLOCK_CAP):
+    cap = block_cap(blocks)
+    segment = segment_length(cap)
+    combination = next(k for k, block in sorted(blocks.items()) if len(block) > cap)
+    for entry in range(cap):
         env = make("real_time", start={"combination": list(combination), "entry_offset": entry})
         assert env.window_start == 0 and env.entry_offset == entry
         history = [env._recorded[t][0] for t in prehistory(env)]
-        live = [env.clock.next_cycle() for _ in range(2 * SEGMENT)]
-        fresh, repeats = live[:SEGMENT], live[SEGMENT:]
-        assert len(set(history)) == HISTORY_CYCLES and sorted(history + [index for index, _ in fresh]) == sorted(blocks[combination][:BLOCK_CAP])
+        live = [env.clock.next_cycle() for _ in range(2 * segment)]
+        fresh, repeats = live[:segment], live[segment:]
+        served = set(history) | {index for index, _ in fresh}
+        assert len(set(history)) == segment and len(served) == 2 * segment and served <= set(blocks[combination][:cap])
         assert not any(repeated for _, repeated in fresh) and repeats == [(index, True) for index, _ in fresh]
 
 
@@ -84,13 +88,15 @@ def test_a_change_of_combination_enters_its_live_segment(make, world):
     submit_truth(env)
     component = next(c for c, level in zip(COMPONENTS, env.initial) if level != HEALTHY[c])
     env.step({"type": "create_work_order", "component": component, "prediction_id": "", "evidence_ids": []})
-    env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=SEGMENT + 1)
+    cap = block_cap(blocks)
+    segment = segment_length(cap)
+    env.step({"type": "aob_read", "server": "iot", "tool": "sites"}, think_cycles=segment + 1)
     combination, window = tuple(env.hidden), env.clock._window
     # the order closed in cycle 0 before the rig played it, so every live cycle comes from the new combination's window
     assert combination != env.initial and window["t"] == 0
-    played = [env._recorded[t] for t in range(SEGMENT + 1)]
-    assert [index for index, _ in played[:SEGMENT]] == [blocks[combination][p] for p in segment_positions(env.entry_offset + SEGMENT)]
-    assert [repeated for _, repeated in played] == [False] * SEGMENT + [True]
+    played = [env._recorded[t] for t in range(segment + 1)]
+    assert [index for index, _ in played[:segment]] == [blocks[combination][p] for p in segment_positions(env.entry_offset + segment, cap)]
+    assert [repeated for _, repeated in played] == [False] * segment + [True]
 
 
 def test_a_read_of_the_prehistory_serves_negative_cycles_with_the_asked_fields_only(make):

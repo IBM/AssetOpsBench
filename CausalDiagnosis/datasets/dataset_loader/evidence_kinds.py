@@ -3,7 +3,7 @@
 The evidence kind of an asset says how the engine plays its episodes: whether it plays them at all, whether the records
 show the asset after a change of its condition, the keys of the records table beside the data keys, the check of a raw
 asset file that only the kind can make, the loader of the data file, the source that serves the records, the truth model of
-the verifier and the loop of the readings. The engine builds none of them by name. The built in kinds are recorded_levels,
+the verifier and whether the readings of its source loop. The engine builds none of them by name. The built in kinds are recorded_levels,
 the recorded condition levels with their segments, and scripted_cases, whose episodes the engine does not play. The
 package of an asset registers a further kind with register_kind, and a field may name its object by a "module:attribute"
 reference, resolved on first use, so that the package imports no module outside the asset layer.
@@ -25,7 +25,7 @@ class EvidenceKind:
     loader: object = None  # loader(path, profile) -> (records, blocks)
     source: object = None  # source(profile, records by index, blocks) -> an EvidenceSource
     truth: object = None  # truth(profile) -> a TruthModel, LevelsTruth when None
-    loop: object = None  # loop(profile) -> (live, before), None for a kind whose source does not loop
+    loops: bool = False  # the readings of its source loop, and the source states the two lengths of the loop (EvidenceSource.loop)
 
     def part(self, name):
         """The object of a field, its "module:attribute" reference resolved on first use."""
@@ -35,7 +35,7 @@ class EvidenceKind:
 
 BUILTIN_KINDS = {kind.name: kind for kind in (
     EvidenceKind("recorded_levels", record_keys=("label_keys", "stable_flag_stable"), check=records.record_problems,
-                 loader=records.load_recordings, source=evidence.RecordingSource, truth=truth.LevelsTruth, loop=evidence.loop),
+                 loader=records.load_recordings, source=evidence.RecordingSource, truth=truth.LevelsTruth, loops=True),
     EvidenceKind("scripted_cases", plays_episodes=False, replays_repairs=False),
 )}
 _REGISTERED = {}

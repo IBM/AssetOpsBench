@@ -3,7 +3,6 @@ from CausalDiagnosis.experiments.table_definitions.experiment_tables import MCP,
 from . import table_cells, thinking_tables
 
 
-OFFLINE_PREHISTORY = 5
 OFFLINE_READINGS = (0, 1, 2, 3, 5, 10)
 # the columns of the offline table, each head as the lines the LaTeX form stacks, a prediction of the MCP named as one
 OFFLINE_CELLS = ((("Predicted top-1", "probability"), "top_mass"), (("Top-1 rate",), "top1_rate"), (("Exact wrong",), "exact_wrong"),
@@ -19,9 +18,19 @@ def share(row, field):
     return table_cells.plain(table_cells.NO_VALUE if value is None else f"{value:.0f}" if field in OFFLINE_COUNTS else f"{value:.2f}")
 
 
+def offline_prehistory(rows):
+    """The prehistory of the rows of offline_mcp.csv that serve one, the recordings of the initial state that the writer served
+    before the live readings, as the rows carry it, or None for a file without such a row."""
+    return next((row["prehistory"] for row in rows if as_float(row.get("prehistory"))), None)
+
+
 def offline_table(sheet):
+    prehistory = offline_prehistory(sheet.tables["OFFLINE"])
+    served = f"the {table_cells.in_words(int(as_float(prehistory)))} recordings" if prehistory else "the recordings"
+
     def cells(readings):
-        row = sheet.cite("mcpoffline", str(readings), "offline_mcp", sheet.first("OFFLINE", prehistory=OFFLINE_PREHISTORY, readings=readings))
+        found = None if prehistory is None else sheet.first("OFFLINE", prehistory=prehistory, readings=readings)
+        row = sheet.cite("mcpoffline", str(readings), "offline_mcp", found)
         out = [share(row, field) for _, field in OFFLINE_CELLS]
         if row:  # the page names the episodes behind the rates and the wrong repairs behind the last one, which has none without them
             out[1] = table_cells.Cell(out[1].short, f"{out[1].full} of {row['episodes']} episodes")
@@ -29,7 +38,7 @@ def offline_table(sheet):
         return out
 
     return table_cells.MainTable("mcpoffline", f"The {MCP} offline",
-                     "No model and no agent, on the episodes of the test set with the five recordings that precede the initial state served before the live readings. "
+                     f"No model and no agent, on the episodes of the test set with {served} that precede the initial state served before the live readings. "
                      "Every "
                      "initial state is scored by fits that leave out its block, the predicted top-1 probability is the mean probability that the CausalDiagnosis "
                      "MCP gives its first "

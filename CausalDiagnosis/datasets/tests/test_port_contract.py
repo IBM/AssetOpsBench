@@ -267,7 +267,7 @@ def test_both_task_servers_serve_the_port(port_records, tmp_path):
     rig_env.reset(0)
     rows_env.reset(0)
     leveled = dataclasses.replace(config, guidance_level=2)
-    rig_text, rows_text = rig_briefing(rig_env.public_profile(), leveled), rows_briefing(rows_env.public_profile(), leveled)
+    rig_text, rows_text = rig_briefing(rig_env.public_profile(), leveled, rig_env.readings_loop()), rows_briefing(rows_env.public_profile(), leveled, rows_env.readings_loop())
     for brief in (rig_text, rows_text):
         assert all(brief.count(sentence) == 1 for sentence in stated), brief
         assert not re.search(OTHER_ASSETS, brief), brief

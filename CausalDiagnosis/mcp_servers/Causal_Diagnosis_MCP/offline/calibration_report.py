@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import replaced_atomically
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, released_value, segment_length
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics
@@ -39,7 +39,7 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models import 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_at_one_cycle import RANKING_MODELS, Posterior
 
 RESULTS_DIR = RESULTS
-READINGS, ROLLOUTS, SEED, BINS = 5, 20, 0, 10  # a rollout reads at most the recordings of one segment
+ROLLOUTS, SEED, BINS = 20, 0, 10
 START_SETS = ("development", "all")  # the starts the report scores: the development blocks, or every recorded combination
 
 
@@ -88,18 +88,26 @@ def score_healthy_block(episode, models, view, alpha, tallies):
             tally["shares"].append(float(np.mean([low <= observed <= high for _f, _m, observed, low, high, _s in checks])))
 
 
-def evaluate(models, view, blocks, readings=READINGS, rollouts=ROLLOUTS, seed=SEED, ranking_models=RANKING_MODELS, alpha=DEFAULT_ALPHA,
+def default_readings(blocks):
+    """The readings of a rollout when none are given: the recordings of one segment of the cap of the blocks, the most distinct
+    cycles that a rollout draws from the live segment."""
+    return segment_length(block_cap(blocks))
+
+
+def evaluate(models, view, blocks, readings=None, rollouts=ROLLOUTS, seed=SEED, ranking_models=RANKING_MODELS, alpha=DEFAULT_ALPHA,
              starts=None):
     """Records per (ranking model, number of readings): predicted fault probabilities with their truth, top combination
     hits; per number of readings the share of summaries inside the conformal interval of the true combination; and per
     sensor group {group: (inconsistent, scored, share inside)} of the healthy block under the fits of each episode
-    (score_healthy_block). starts are the combinations scored, every recorded one when None."""
+    (score_healthy_block). starts are the combinations scored, every recorded one when None, and readings the most readings
+    of a rollout, default_readings when None."""
     space = models.space
     group = rich_group(view)
     fields = view.group_fields(group)
     rng = np.random.default_rng(seed)
     grid = space.combinations
-    segments = served_segments()
+    segments = served_segments(block_cap(blocks))
+    readings = default_readings(blocks) if readings is None else readings
     faulty = np.array([[h[j] != space.healthy[j] for j in range(len(space.components))] for h in grid], dtype=float)
     records = {(m, n): {"p": [], "y": [], "top": []} for m in ranking_models for n in range(1, readings + 1)}
     coverage = {n: [] for n in range(1, readings + 1)}
@@ -185,7 +193,7 @@ def report(records, coverage, models, view, blocks, readings, rollouts, seed, ra
     return "\n".join(lines) + "\n"
 
 
-def run(out_dir=RESULTS_DIR, readings=READINGS, rollouts=ROLLOUTS, seed=SEED, ranking_models=RANKING_MODELS, alpha=DEFAULT_ALPHA, facts_path=None,
+def run(out_dir=RESULTS_DIR, readings=None, rollouts=ROLLOUTS, seed=SEED, ranking_models=RANKING_MODELS, alpha=DEFAULT_ALPHA, facts_path=None,
         asset_id=None, models_path=None, starts=START_SETS[0]):
     models = load_models(models_path)
     view = asset_view(asset_id)
@@ -193,6 +201,7 @@ def run(out_dir=RESULTS_DIR, readings=READINGS, rollouts=ROLLOUTS, seed=SEED, ra
     require_same_data("The models file of this report", models.raw["facts_sha256"], facts_sha256(path), REFIT)
     blocks, _records = recorded_blocks(view, path)
     chosen = starts_of(view, blocks, starts)
+    readings = default_readings(blocks) if readings is None else readings
     records, coverage, healthy = evaluate(models, view, blocks, readings, rollouts, seed, ranking_models, alpha, starts=set(chosen))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -210,14 +219,15 @@ def main(argv=None):
     parser.add_argument("--models", type=Path, help="the models file of the asset, models.json of the default asset when omitted")
     parser.add_argument("--starts", choices=START_SETS, default=START_SETS[0],
                         help="the combinations scored: the development blocks, or every recorded combination")
-    parser.add_argument("--readings", type=int, default=READINGS)
+    parser.add_argument("--readings", type=int, help="the most readings of a rollout, the recordings of one segment when omitted")
     parser.add_argument("--rollouts", type=int, default=ROLLOUTS)
     parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--out", type=Path, default=RESULTS_DIR)
     args = parser.parse_args(argv)
     refuse_default_files(parser, args, models=models_file(), out=RESULTS_DIR)
     path = run(args.out, args.readings, args.rollouts, args.seed, asset_id=args.asset_id, models_path=args.models, starts=args.starts)
-    print(f"wrote {path} ({args.starts} starts, {args.readings} readings, {args.rollouts} rollouts per combination, seed {args.seed}); nothing "
+    readings = "the readings of one segment" if args.readings is None else f"{args.readings} readings"
+    print(f"wrote {path} ({args.starts} starts, {readings}, {args.rollouts} rollouts per combination, seed {args.seed}); nothing "
           f"from it enters code, tests or docs")
 
 

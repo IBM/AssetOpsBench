@@ -22,6 +22,7 @@ from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env 
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import PRESETS
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import diagnosability_grade as gr
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools.fitted_models import load_models
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view, recorded_blocks
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.decision_rule import downtime_rate
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_at_one_cycle import Posterior
@@ -54,9 +55,14 @@ STILL = {**FREE_CLOCK, "clock_mode": "declared", "durations": zero_durations(VIE
 PRICED_STILL = {**VIEW.rules, "clock_mode": "declared", "durations": zero_durations(VIEW.rules)}  # prices, no clock
 
 
+def served_cap():
+    """The recordings that the evidence source serves per combination, the shortest of the recorded blocks."""
+    return block_cap(recorded_blocks(VIEW)[0])
+
+
 def segments(block, entry=0):
     """The record before cycle 0 and the live window that the evidence source serves at the entry offset."""
-    before, live = gr.served_pairs()[entry]
+    before, live = gr.served_pairs(served_cap())[entry]
     return block[before], block[live]
 
 
@@ -269,7 +275,7 @@ def test_a_rollout_reads_the_fits_of_an_episode_of_its_start_and_a_live_segment_
     assert table["grades"][gr.combo_key(START)] is None
     (effect, record, live), = asked
     assert effect is episode_models(START).effect
-    assert any(np.array_equal(record, block[before]) and np.array_equal(live, block[after]) for before, after in served_pairs())
+    assert any(np.array_equal(record, block[before]) and np.array_equal(live, block[after]) for before, after in served_pairs(served_cap()))
 
 
 def test_two_graders_of_one_file_at_once_keep_both_grades(tmp_path, monkeypatch):
@@ -434,7 +440,7 @@ def test_what_a_rollout_is_served_is_what_the_row_releases():
     presets = sorted(path.stem for path in preset_files(PRESETS).values())
     assert {"base", "priced"} <= set(presets)
     for entry in (0, 7):
-        _effect, record, _live = gr.serving_of(episode_models(tuple(start)), block)(SimpleNamespace(integers=lambda n: entry))
+        _effect, record, _live = gr.serving_of(episode_models(tuple(start)), block, block_cap(blocks))(SimpleNamespace(integers=lambda n: entry))
         for preset in presets:
             config = aw.started(preset, start, entry)
             env = RecordedRigEnv(cycles, blocks, config)

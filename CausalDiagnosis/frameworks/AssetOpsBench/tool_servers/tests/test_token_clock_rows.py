@@ -71,6 +71,6 @@ def test_the_briefing_of_the_rows_names_seconds_per_token_in_the_token_mode_alon
         config = dataclasses.replace(token_rows_config(), clock_mode=mode, guidance_level=2)
         env = RecordedRigEnv(cycles, blocks, config)
         env.reset(7)
-        text = briefing(env.public_profile(), config)
+        text = briefing(env.public_profile(), config, env.readings_loop())
         assert ("seconds_per_cycle, think_seconds_per_cycle and seconds_per_token" in text) is stated, mode
         assert ("tokens you generate between two calls" in text) is stated, mode

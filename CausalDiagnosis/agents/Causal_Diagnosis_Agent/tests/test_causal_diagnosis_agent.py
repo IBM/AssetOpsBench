@@ -2729,7 +2729,7 @@ def test_on_the_min_to_max_bands_every_healthy_recording_passes_and_every_record
         healthy = profile.healthy_state()
         for group, spec in profile.observation_kinds.items():
             for combination, block in source.blocks.items():
-                verdicts = {band_verdict(source.normal_ranges, [source.served_values(i, tuple(spec["channels"]))]) for i in block[:evidence.BLOCK_CAP]}
+                verdicts = {band_verdict(source.normal_ranges, [source.served_values(i, tuple(spec["channels"]))]) for i in block[:source.cap]}
                 assert verdicts == {combination == healthy}, (profile.asset_id, group, combination, verdicts)
 
 def test_the_rule_only_switch_left_the_driver_and_the_options_of_a_run():
@@ -3794,7 +3794,7 @@ def test_the_texts_the_agent_builds_for_the_tiny_asset_hold_no_word_of_another_a
         cycles = records.load_cycles(write_recordings(tmp_path / "tiny_cycles.jsonl", tiny), tiny)
         env = HydraulicRigEnv(cycles, records.build_blocks(cycles), tiny.default_config())
         profile = env.reset(0)["result"]
-        question = briefing(profile, env.config)
+        question = briefing(profile, env.config, env.readings_loop())
         modes = env.step({"type": "get_failure_modes", "component": ""})[0]
         group = next(iter(profile["sensor_groups"]))
         reading = env.step({"type": "read_sensors", "sensor_group": group, "cycles": 1})[0]

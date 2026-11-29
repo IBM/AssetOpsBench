@@ -159,16 +159,17 @@ def level_line(profile):
     return f"Condition levels: {levels}." + (f" {meaning}" if meaning else "")
 
 
-def readings_sentence(profile, noun, with_history=False):
-    """What a reading of the asset is: for an evidence kind whose readings loop the rule of the replay with the two lengths
-    of the kind, with the cycles recorded before the episode where the surface serves them, else the sentence of the asset
-    file. For a kind that replays no repair the rule follows that no reading is recorded after the first close."""
+def readings_sentence(profile, noun, loop, with_history=False):
+    """What a reading of the asset is: for a source whose readings loop the rule of the replay with the two lengths of its
+    loop, loop the (live, before) of the source of the episode (HydraulicRigEnv.readings_loop), with the cycles recorded
+    before the episode where the surface serves them, else, loop None, the sentence of the asset file. For a kind that
+    replays no repair the rule follows that no reading is recorded after the first close."""
     asset = _asset(profile)
     kind = kinds.kind_of(asset.evidence_kind)
-    if kind.loop is None:
+    if loop is None:
         sentence = asset.text["readings"]
     else:
-        live, before = kind.part("loop")(asset)
+        live, before = loop
         sentence = replay_sentence(noun, live, before if with_history else None)
     if not kind.replays_repairs:
         sentence += (f" The records of this {asset.text['unit_noun']} end at its first repair: from the close of the first work order "
@@ -239,9 +240,10 @@ def _repair_sentences(config, noun):
     return [manual] + [sentences[card] for card in cards]
 
 
-def briefing(profile, config):
-    """Compose the question from the asset profile and the episode configuration at config.guidance_level."""
-    parts = [_level1(profile, config)]
+def briefing(profile, config, loop):
+    """Compose the question from the asset profile and the episode configuration at config.guidance_level, with loop the
+    lengths of the loop of the readings of the environment that plays the episode (readings_sentence)."""
+    parts = [_level1(profile, config, loop)]
     if config.guidance_level >= 2:
         parts.append(_level2(profile, config))
     if config.guidance_level >= 3:
@@ -249,7 +251,7 @@ def briefing(profile, config):
     return "\n\n".join(parts)
 
 
-def _level1(profile, config):
+def _level1(profile, config, loop):
     asset = profile.get("asset") or {}
     described = f"{asset['asset_type']}, {asset['description']}, at site {asset['site']}" if asset else "an industrial asset"
     text = asset_text(profile)
@@ -259,7 +261,7 @@ def _level1(profile, config):
     return (f"Asset {profile['asset_id']} ({described}). {opening} {question_sentence(profile, config, unit)} "
             "Answer through the tools: submit exactly one diagnosis, or one declaration of insufficient evidence, "
             f"create the work orders that restore the {unit}, and finish with a summary. "
-            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit), time_sentence(noun), *deterioration_sentences(config),
+            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop), time_sentence(noun), *deterioration_sentences(config),
                         *_repair_sentences(config, noun))))
 
 

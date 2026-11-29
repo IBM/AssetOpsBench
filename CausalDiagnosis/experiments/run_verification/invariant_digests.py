@@ -206,17 +206,18 @@ def text_digests(world, detail, facts):
            "texts.tools.causal_diagnosis": digest([t.model_dump(mode="json") for t in diagnostics])}
     for name in presets():
         config = preset(name)
-        profile = HydraulicRigEnv(cycles, blocks, config).reset(0)["result"]
+        env = HydraulicRigEnv(cycles, blocks, config)
+        profile = env.reset(0)["result"]
         out[f"texts.profile.{name}"] = digest(profile)
         for level in (1, 2, 3):
-            out[f"texts.briefing.{name}.{level}"] = digest(briefing(profile, dataclasses.replace(config, guidance_level=level)))
+            out[f"texts.briefing.{name}.{level}"] = digest(briefing(profile, dataclasses.replace(config, guidance_level=level), env.readings_loop()))
         for family in digest_families():
             out.update(family.texts(world, name, config, facts))
     config = preset("static")
     env = HydraulicRigEnv(cycles, blocks, config)
     profile = env.reset(0)["result"]
     envelope = env.step({"type": "get_failure_modes", "component": ""})[0]
-    question = briefing(profile, config)
+    question = briefing(profile, config, env.readings_loop())
     # the agent's texts as the driver builds them on the action server of the asset: its surface and the question of the episode
     surface = run_episodes.causal_surface(config.asset_id)
     board = Board(evidence_form=surface.evidence_form, reads_take_time=surface.reads_take_time, noun=surface.noun, question=question)

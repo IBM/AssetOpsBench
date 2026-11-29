@@ -258,9 +258,9 @@ def _check_text(data, kind, channels):
         if key in text and (not isinstance(text[key], str) or not text[key]):
             problems.append(f"text.{key} must be a non-empty string")
     if recorded:
-        if kind.loop is not None and "readings" in text:
+        if kind.loops and "readings" in text:
             problems.append(f"text.readings is stated by the evidence kind {kind.name}, whose readings loop")
-        elif kind.loop is None and "readings" not in text:
+        elif not kind.loops and "readings" not in text:
             problems.append(f"text.readings must say what a reading of the asset is, since the evidence kind {kind.name} declares no loop")
     patterns = text.get("whole_asset_patterns")
     if not _names(patterns):

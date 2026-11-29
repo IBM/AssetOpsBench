@@ -28,7 +28,7 @@ import random
 import re
 
 from CausalDiagnosis.datasets.dataset_loader import evidence_source as evidence, evidence_kinds as kinds
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BAND_QUANTILES, BLOCK_CAP, RecordingSource  # noqa: F401  (served under their former names)
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import BAND_QUANTILES, RecordingSource  # noqa: F401  (served under their former names)
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.dataset_loader.profile_validation import is_int
 from CausalDiagnosis.datasets.dataset_loader.profile_data import processes_block
@@ -214,6 +214,11 @@ class HydraulicRigEnv:
         combination = self.candidates[seed % len(self.candidates)]
         states = self.source.starts(combination)
         return combination, states[seed // len(self.candidates) % len(states)][1]
+
+    def readings_loop(self):
+        """The (live, before) lengths of the loop of the readings that the source of the episode serves, which the briefing
+        states, or None for an evidence kind whose readings do not loop (EvidenceKind.loops)."""
+        return self.source.loop() if kinds.kind_of(self.profile.evidence_kind).loops else None
 
     @property
     def time(self):

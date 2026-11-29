@@ -156,7 +156,7 @@ async def test_task_calls_go_through_the_state_file_and_the_next_process_replays
     meter = harness.state_file_episode(state_path, "priced", store)
     started = json.loads(episode.released_path(state_path).read_text(encoding="utf-8"))
     engine = rows.replay(episode.load_state(state_path))
-    assert started["task_text"] == briefing(engine.public_profile(), engine.config)  # the question of the rows, not the rig's
+    assert started["task_text"] == briefing(engine.public_profile(), engine.config, engine.readings_loop())  # the question of the rows, not the rig's
     assert started["rules"]["tools"] == layer_contract.public_table(engine.config)
     diagnosis = truth(engine)
     first = await meter.call(TASK_SERVER, "submit_diagnosis", {**diagnosis, "evidence_ids": ""})

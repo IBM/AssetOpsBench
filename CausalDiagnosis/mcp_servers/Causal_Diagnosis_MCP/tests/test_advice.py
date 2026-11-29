@@ -411,18 +411,18 @@ def test_on_a_row_with_a_clock_the_first_advice_reads_every_recorded_cycle_and_t
     """k cycles played before the first ranking: the advice reads the window recorded before the episode and the k played
     cycles through the richest group the budget pays, and after that read the advice is the diagnosis of rank 1 although the
     clock has recorded further cycles, since every group has been shown a window of recordings."""
-    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import LIVE_WINDOW
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 
-    k = 3
-    episode = clock_episode(start, LIVE_WINDOW + k + 2)
+    k, window = 3, segment_length(block_cap(aw.world()[1]))
+    episode = clock_episode(start, window + k + 2)
     episode.env.step({"type": "get_current_time"}, think_cycles=k)
     first = episode.rank()
-    assert len(episode.env.recorded_cycles()) == LIVE_WINDOW + k
-    assert (first.advice.action, first.advice.sensor_group, first.advice.cycles) == ("read", richest(episode.view()), LIVE_WINDOW + k)
+    assert len(episode.env.recorded_cycles()) == window + k
+    assert (first.advice.action, first.advice.sensor_group, first.advice.cycles) == ("read", richest(episode.view()), window + k)
     episode.read(first.advice.sensor_group, first.advice.cycles)
     episode.env.step({"type": "get_current_time"}, think_cycles=2)
     after = episode.rank()
-    assert len(episode.env.recorded_cycles()) == LIVE_WINDOW + k + 2
+    assert len(episode.env.recorded_cycles()) == window + k + 2
     assert after.advice.action == "diagnose" and not after.read_first and after.read_batch == []
 
 
@@ -451,13 +451,14 @@ def test_after_a_repair_the_flag_names_the_cycles_recorded_since_the_closure(sta
 def test_the_reply_says_what_every_group_can_still_be_read(start):
     """left_to_read holds, for every sensor group, the cycles of the count of what the row can still serve, and it is zero for
     every group once nothing is left."""
-    from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import LIVE_WINDOW
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import left_in_episode
 
-    episode = clock_episode(start, LIVE_WINDOW + 4)
+    window = segment_length(block_cap(aw.world()[1]))
+    episode = clock_episode(start, window + 4)
     episode.env.step({"type": "get_current_time"}, think_cycles=2)
     ranking = episode.rank()
-    left = left_in_episode(episode.view(), released_episode(episode), LIVE_WINDOW)
+    left = left_in_episode(episode.view(), released_episode(episode), window)
     assert ranking.left_to_read == {g: left[g].cycles for g in left} and all(ranking.left_to_read.values())
     episode.read(ranking.advice.sensor_group, ranking.advice.cycles)
     assert set(episode.rank().left_to_read.values()) == {0}

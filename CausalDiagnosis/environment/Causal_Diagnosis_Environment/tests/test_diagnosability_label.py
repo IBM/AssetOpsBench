@@ -12,7 +12,7 @@ import pytest
 
 from CausalDiagnosis.datasets.dataset_loader import recordings as records
 from CausalDiagnosis.datasets.dataset_loader import dataset_packages as ports
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data  # noqa: F401
 from CausalDiagnosis.environment.reference_policies import diagnosability_label as separability
 from CausalDiagnosis.environment.reference_policies.tier_classifiers import COMBOS, TIERS, signature
@@ -119,7 +119,7 @@ class RecordingModel(ObservationModel):
 
 
 def test_every_rollout_of_the_label_reads_the_prehistory_of_its_seed_before_any_reading_of_its_own(world):
-    """The AssetOpsBench rows record the five recordings of the start at the entry offset before cycle 0, so the reader of the
+    """The AssetOpsBench rows record the segment of the start at the entry offset before cycle 0, so the reader of the
     label reads them first, every channel through the full group, as the rows serve them, before any reading of its own. The
     prices of the row pay every live recording through the full group, so the blind model is asked, rollout by rollout, for the
     prehistory and then for that many live recordings through the same group, none of them a recording of the prehistory."""
@@ -129,7 +129,8 @@ def test_every_rollout_of_the_label_reads_the_prehistory_of_its_seed_before_any_
     table = separability.compute_table(config, cycles, blocks, classifiers=model)
     group = table["history"]["sensor_group"]
     env = HydraulicRigEnv(cycles, blocks, separability.static_config(config))
-    assert table["history"]["recordings"] == SEGMENT and set(env.config.sensor_groups[group]) == set(env.profile.channels)
+    segment = segment_length(block_cap(blocks))
+    assert table["history"]["recordings"] == segment and set(env.config.sensor_groups[group]) == set(env.profile.channels)
     tier = next(t for t in TIERS if set(TIER_SENSORS[t]) == set(env.config.sensor_groups[group]))
     live = separability.live_recordings(env)
     asked = iter(model.asked)
@@ -139,7 +140,7 @@ def test_every_rollout_of_the_label_reads_the_prehistory_of_its_seed_before_any_
             assert env.initial == tuple(start)
             history = [(tier, signature(env.source.served_values(index, env.config.sensor_groups[group])))
                        for index in env.source.prehistory(env.initial)]
-            assert [next(asked) for _ in history] == history and len(history) == SEGMENT
+            assert [next(asked) for _ in history] == history and len(history) == segment
             own = [next(asked) for _ in range(live)]
             assert {t for t, _key in own} == {tier} and not set(own) & set(history) and len(set(own)) == live
     assert next(asked, None) is None
@@ -153,7 +154,7 @@ def test_the_table_records_the_prehistory_its_rollouts_read_and_keeps_the_budget
     static = separability.static_config(config)
     table = separability.compute_table(config, cycles, blocks, classifiers=ObservationModel(cycles, blocks, sharp=False))
     assert table["rules"] == separability.rules_of(static) and table["rules"]["budget"] == static.budget
-    assert table["history"] == {"recordings": SEGMENT, "sensor_group": separability.history_group(static)}
+    assert table["history"] == {"recordings": segment_length(block_cap(blocks)), "sensor_group": separability.history_group(static)}
     env = HydraulicRigEnv(cycles, blocks, static)
     assert table["rollouts"] == sum(len(env.source.starts(c)) for c in env.candidates) and not any("seeds" in key for key in table)
     assert table["rule"] == separability.RULE and "without charge" in table["rule"]

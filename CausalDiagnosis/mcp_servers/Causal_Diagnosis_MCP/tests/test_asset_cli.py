@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data, write_recordings  # noqa: F401
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import calibration_report as calibration, fit_models as fit, diagnosability_grade as grade
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_view, development_blocks, recorded_blocks
@@ -82,6 +83,38 @@ def test_another_asset_refuses_a_default_file_it_names_as_one_it_omits(tiny, tmp
     with pytest.raises(SystemExit):
         command(["--asset-id", tiny.asset_id, *others, *given])
     assert f"needs its own {option}," in capsys.readouterr().err
+
+
+def test_the_window_of_the_fits_is_the_segment_of_the_shortest_recorded_block_a_test_block_included(tiny, tiny_cycles, monkeypatch):
+    """The cap of the fits comes from every recorded block, as the source of the environment serves them, and not from the
+    development blocks that choose the form: a test combination whose block is cut to six stable recordings, shorter than
+    every development block, gives the fits the window of three."""
+    view = asset_view(tiny.asset_id)
+    blocks, records = recorded_blocks(view, tiny_cycles)
+    development = set(development_blocks(view, blocks))
+    cut = min(h for h in blocks if h not in development)
+    shorter = {**blocks, cut: blocks[cut][:6]}
+    assert block_cap({h: shorter[h] for h in development}) > 6 and block_cap(shorter) == 6
+    monkeypatch.setattr(fit, "recorded_blocks", lambda view, facts_path=None: (shorter, records))
+    assert fit.fit(tiny_cycles, resamples=20, asset_id=tiny.asset_id)["form"]["window"] == segment_length(block_cap(shorter)) == 3
+
+
+def test_without_readings_a_rollout_of_the_calibration_report_reads_one_segment_of_the_shortest_block(tmp_path, tiny, tiny_cycles, monkeypatch):
+    """Without --readings a rollout of the calibration report reads at most the recordings of one segment of the shortest
+    recorded block, here a test combination cut to six stable recordings, so three, while the development blocks that the
+    report draws from hold more."""
+    view = asset_view(tiny.asset_id)
+    blocks, records = recorded_blocks(view, tiny_cycles)
+    development = set(development_blocks(view, blocks))
+    cut = min(h for h in blocks if h not in development)
+    shorter = {**blocks, cut: blocks[cut][:6]}
+    assert block_cap({h: shorter[h] for h in development}) > 6 and segment_length(block_cap(shorter)) == 3
+    models, reports = tmp_path / "models.json", tmp_path / "reports"
+    fit.main(["--asset-id", tiny.asset_id, "--resamples", "20", "--out", str(models)])
+    monkeypatch.setattr(calibration, "recorded_blocks", lambda view, facts_path=None: (shorter, records))
+    calibration.main(["--asset-id", tiny.asset_id, "--models", str(models), "--rollouts", "1", "--out", str(reports)])
+    report, = reports.glob("calibration_*.md")
+    assert f"up to {segment_length(block_cap(shorter))} distinct cycles per rollout" in report.read_text(encoding="utf-8")
 
 
 def test_ensure_models_fits_the_asset_it_is_asked_for(tmp_path, tiny, tiny_cycles):

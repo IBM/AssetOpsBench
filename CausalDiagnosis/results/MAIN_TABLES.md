@@ -397,7 +397,7 @@ Layer 0, a secondary table. The label is the separability of the reference polic
 
 #### The CausalDiagnosis MCP offline (`tab:mcpoffline`)
 
-No model and no agent, on the episodes of the test set with the five recordings that precede the initial state served before the live readings. Every initial state is scored by fits that leave out its block, the predicted top-1 probability is the mean probability that the CausalDiagnosis MCP gives its first candidate, printed beside the top-1 rate, exact wrong counts the episodes whose first candidate is not the true combination, the fifth column is the share of the released summaries that lie inside the E14 prediction interval of the true combination, and the last column is the share of the wrong repairs whose first reading after the repair E17 finds inconsistent.
+No model and no agent, on the episodes of the test set with the recordings that precede the initial state served before the live readings. Every initial state is scored by fits that leave out its block, the predicted top-1 probability is the mean probability that the CausalDiagnosis MCP gives its first candidate, printed beside the top-1 rate, exact wrong counts the episodes whose first candidate is not the true combination, the fifth column is the share of the released summaries that lie inside the E14 prediction interval of the true combination, and the last column is the share of the wrong repairs whose first reading after the repair E17 finds inconsistent.
 
 | Live readings | Predicted top-1 probability | Top-1 rate | Exact wrong | E14 prediction interval covers the truth | E17 rejects a wrong repair |
 |---|---|---|---|---|---|

@@ -196,7 +196,7 @@ def test_a_replay_starts_the_episode_again_and_names_a_changed_briefing(scripted
     written = episode.write_released
 
     def with_a_word(state_path, env, compose=episode.briefing):
-        return written(state_path, env, compose=lambda profile, config: compose(profile, config) + " Changed.")
+        return written(state_path, env, compose=lambda profile, config, loop: compose(profile, config, loop) + " Changed.")
 
     monkeypatch.setattr(episode, "write_released", with_a_word)
     problems = replay_check.replay_run(run)["problems"]

@@ -287,7 +287,7 @@ def test_the_briefing_states_the_charge_and_no_text_says_no_tool_charges(world):
         rig, rows = engine(world, config), engine(world, config, RecordedRigEnv)
         rig.reset(SEED)
         rows.reset(SEED)
-        for text in (rig_briefing(rig.public_profile(), config), rows_briefing(rows.public_profile(), config)):
+        for text in (rig_briefing(rig.public_profile(), config, rig.readings_loop()), rows_briefing(rows.public_profile(), config, rows.readings_loop())):
             assert (sentence in text) == stated and ("misdiagnosis" in text) == stated, name
     phrase = " ".join(("no", "tool", "charges"))
     stale = [str(p.relative_to(ROOT)) for p in _text_files() if phrase in p.read_text(encoding="utf-8", errors="replace")]

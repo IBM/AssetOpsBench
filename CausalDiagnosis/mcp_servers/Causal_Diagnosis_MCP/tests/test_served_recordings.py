@@ -9,7 +9,8 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import default_facts_path
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import RecordedRigEnv
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import LIVE_WINDOW, profile_view
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import Reading
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import Left, left_to_serve
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tests import advice_walk as aw
@@ -18,6 +19,7 @@ from CausalDiagnosis.mcp_servers.Environment_Actions_MCP import episode_state as
 VIEW = profile_view()
 GROUPS = sorted(VIEW.sensor_groups, key=lambda g: len(VIEW.group_fields(g)))  # the smallest group first, the covering group last
 SMALLEST, COVERING = GROUPS[0], GROUPS[-1]
+WINDOW = 5  # an input of the rules below, which count from the readings and the window length passed to them, the live window of hyd_1
 
 
 def values(fields, base):
@@ -25,9 +27,9 @@ def values(fields, base):
 
 
 def test_before_any_reading_every_group_has_the_whole_window_left():
-    left = left_to_serve(VIEW, [], LIVE_WINDOW)
+    left = left_to_serve(VIEW, [], WINDOW)
     assert set(left) == set(VIEW.sensor_groups)
-    assert all(left[g] == Left(LIVE_WINDOW, LIVE_WINDOW * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups)
+    assert all(left[g] == Left(WINDOW, WINDOW * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups)
 
 
 def test_a_second_group_reading_one_cycle_joins_its_recording():
@@ -38,19 +40,19 @@ def test_a_second_group_reading_one_cycle_joins_its_recording():
     small, large = set(VIEW.group_fields(SMALLEST)), set(VIEW.group_fields(COVERING))
     assert small < large
     first = Reading(1, -1, SMALLEST, values(small, 0), recorded=True)
-    left = left_to_serve(VIEW, [first], LIVE_WINDOW)
-    assert left[SMALLEST] == Left(LIVE_WINDOW - 1, (LIVE_WINDOW - 1) * len(small))
-    assert left[COVERING] == Left(LIVE_WINDOW, LIVE_WINDOW * len(large) - len(small))
+    left = left_to_serve(VIEW, [first], WINDOW)
+    assert left[SMALLEST] == Left(WINDOW - 1, (WINDOW - 1) * len(small))
+    assert left[COVERING] == Left(WINDOW, WINDOW * len(large) - len(small))
     second = Reading(2, -1, COVERING, values(large - small, 100), recorded=True)
-    left = left_to_serve(VIEW, [first, second], LIVE_WINDOW)
-    assert left[COVERING] == Left(LIVE_WINDOW - 1, (LIVE_WINDOW - 1) * len(large))
-    assert left[SMALLEST] == Left(LIVE_WINDOW - 1, (LIVE_WINDOW - 1) * len(small))
+    left = left_to_serve(VIEW, [first, second], WINDOW)
+    assert left[COVERING] == Left(WINDOW - 1, (WINDOW - 1) * len(large))
+    assert left[SMALLEST] == Left(WINDOW - 1, (WINDOW - 1) * len(small))
 
 
 def test_a_reading_of_a_covering_group_leaves_nothing_for_the_groups_it_covers():
     fields = VIEW.group_fields(COVERING)
-    readings = [Reading(n, t, COVERING, values(fields, 10 * n)) for n, t in enumerate(range(-LIVE_WINDOW, 0), start=1)]
-    left = left_to_serve(VIEW, readings, LIVE_WINDOW)
+    readings = [Reading(n, t, COVERING, values(fields, 10 * n)) for n, t in enumerate(range(-WINDOW, 0), start=1)]
+    left = left_to_serve(VIEW, readings, WINDOW)
     assert all(left[g] == Left(0, 0) for g in VIEW.sensor_groups)
 
 
@@ -59,11 +61,11 @@ def test_a_recording_served_again_counts_once_and_the_count_never_falls_below_ze
     recording per read. A reading that agrees with an earlier one on every summary they share is that recording again."""
     small = set(VIEW.group_fields(SMALLEST))
     one, other = Reading(1, 0, SMALLEST, values(small, 0)), Reading(2, 0, SMALLEST, values(small, 50))
-    assert left_to_serve(VIEW, [one, other], LIVE_WINDOW)[SMALLEST].cycles == LIVE_WINDOW - 2
+    assert left_to_serve(VIEW, [one, other], WINDOW)[SMALLEST].cycles == WINDOW - 2
     again = Reading(3, 0, SMALLEST, dict(one.values))
-    assert left_to_serve(VIEW, [one, other, again], LIVE_WINDOW)[SMALLEST].cycles == LIVE_WINDOW - 2
-    many = [Reading(n, 0, SMALLEST, values(small, 1000 * n)) for n in range(1, LIVE_WINDOW + 3)]
-    assert left_to_serve(VIEW, many, LIVE_WINDOW)[SMALLEST] == Left(0, 0)
+    assert left_to_serve(VIEW, [one, other, again], WINDOW)[SMALLEST].cycles == WINDOW - 2
+    many = [Reading(n, 0, SMALLEST, values(small, 1000 * n)) for n in range(1, WINDOW + 3)]
+    assert left_to_serve(VIEW, many, WINDOW)[SMALLEST] == Left(0, 0)
 
 
 # ----- one recording, one rule, and what every row can still serve -----
@@ -119,15 +121,15 @@ def test_a_wrapped_repeat_joins_its_recording_and_a_later_read_of_the_repeat_joi
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import merge_observations, parse_released
     small, large = set(VIEW.group_fields(SMALLEST)), set(VIEW.group_fields(COVERING))
     t = -2
-    reads = [(SMALLEST, t, values(small, 0), "history", t), (SMALLEST, t + LIVE_WINDOW, values(small, 0), "history", 0),
-             (COVERING, t + LIVE_WINDOW, values(large - small, 100), "history", 0)]
+    reads = [(SMALLEST, t, values(small, 0), "history", t), (SMALLEST, t + WINDOW, values(small, 0), "history", 0),
+             (COVERING, t + WINDOW, values(large - small, 100), "history", 0)]
     episode = parse_released(released_of(reads))
     assert [r.standing for r in episode.readings] == [True, False, False]
     observations = merge_observations(episode.readings, space())
     assert [(o.numbers, o.t, o.standing) for o in observations] == [((1, 2, 3), t, True)]
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import group_recordings
     (recording,) = group_recordings(episode.readings)
-    assert recording.cycles == {t, t + LIVE_WINDOW} and set(recording.values) == large
+    assert recording.cycles == {t, t + WINDOW} and set(recording.values) == large
 
 
 def test_the_filter_and_the_serving_group_the_readings_alike():
@@ -164,7 +166,7 @@ def test_what_the_server_counts_as_the_record_is_what_the_engine_holds(row, tmp_
     def same():
         server.write_released(state, env)
         episode = parse_released(json.loads(server.released_path(state).read_text(encoding="utf-8")))
-        assert recorded_cycles(episode, LIVE_WINDOW) == env.recorded_cycles()
+        assert recorded_cycles(episode, segment_length(block_cap(blocks))) == env.recorded_cycles()
 
     def read(think):
         newest = max(env.recorded_cycles())
@@ -225,12 +227,12 @@ def test_the_first_read_of_a_row_with_a_clock_takes_every_recorded_cycle():
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import left_in_episode
     view, k = record_view(), 4
     assert view.reads_record
-    before = left_in_episode(view, Episode(k, [], [], None, [], True), LIVE_WINDOW)
-    assert before == {g: Left(LIVE_WINDOW + k, (LIVE_WINDOW + k) * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
+    before = left_in_episode(view, Episode(k, [], [], None, [], True), WINDOW)
+    assert before == {g: Left(WINDOW + k, (WINDOW + k) * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
     large = VIEW.group_fields(COVERING)
-    readings = [Reading(n, t, COVERING, values(large, 100 * n), recorded=True) for n, t in enumerate(range(-LIVE_WINDOW, k), start=1)]
+    readings = [Reading(n, t, COVERING, values(large, 100 * n), recorded=True) for n, t in enumerate(range(-WINDOW, k), start=1)]
     for time in (k, k + 3):
-        assert left_in_episode(view, Episode(time, readings, [], None, [], True), LIVE_WINDOW) == {g: Left(0, 0) for g in VIEW.sensor_groups}
+        assert left_in_episode(view, Episode(time, readings, [], None, [], True), WINDOW) == {g: Left(0, 0) for g in VIEW.sensor_groups}
 
 
 def test_a_stopped_cycle_is_no_cycle_of_the_record_and_the_count_starts_again_at_a_closure():
@@ -244,13 +246,13 @@ def test_a_stopped_cycle_is_no_cycle_of_the_record_and_the_count_starts_again_at
     executed = {"event": "work_order_executed", "id": "wo/1", "t_start": a, "t_end": a}
     closed = {"event": "work_order_closed", "id": "wo/1", "component": component, "t_end": a + 2}
     during = parse_released(released_of([], rules, {"time": a + 1}, [created, executed]))
-    assert during.stops == ((a, a + 1),) and recorded_cycles(during, LIVE_WINDOW) == [*range(-LIVE_WINDOW, a)]
+    assert during.stops == ((a, a + 1),) and recorded_cycles(during, WINDOW) == [*range(-WINDOW, a)]
     after = parse_released(released_of([], rules, {"time": a + 5}, [created, executed, closed]))
-    assert after.stops == ((a, a + 2),) and recorded_cycles(after, LIVE_WINDOW) == [*range(-LIVE_WINDOW, a), a + 2, a + 3, a + 4]
-    assert since_closure(after, LIVE_WINDOW) == ([], a + 2)
+    assert after.stops == ((a, a + 2),) and recorded_cycles(after, WINDOW) == [*range(-WINDOW, a), a + 2, a + 3, a + 4]
+    assert since_closure(after, WINDOW) == ([], a + 2)
     view = record_view()
-    assert left_in_episode(view, during, LIVE_WINDOW) == {g: Left(LIVE_WINDOW + a, (LIVE_WINDOW + a) * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
-    assert left_in_episode(view, after, LIVE_WINDOW) == {g: Left(3, 3 * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
+    assert left_in_episode(view, during, WINDOW) == {g: Left(WINDOW + a, (WINDOW + a) * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
+    assert left_in_episode(view, after, WINDOW) == {g: Left(3, 3 * len(VIEW.group_fields(g))) for g in VIEW.sensor_groups}
 
 
 def test_a_group_is_closed_after_one_window_of_recordings():
@@ -260,10 +262,10 @@ def test_a_group_is_closed_after_one_window_of_recordings():
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.belief_filter import Episode
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.served_recordings import left_in_episode
     small, large = VIEW.group_fields(SMALLEST), VIEW.group_fields(COVERING)
-    marked = [Reading(n, t, SMALLEST, values(small, 100 * n), recorded=True) for n, t in enumerate(range(-LIVE_WINDOW, 0), start=1)]
-    on_record = left_in_episode(record_view(), Episode(3, marked, [], None, [], True), LIVE_WINDOW)
+    marked = [Reading(n, t, SMALLEST, values(small, 100 * n), recorded=True) for n, t in enumerate(range(-WINDOW, 0), start=1)]
+    on_record = left_in_episode(record_view(), Episode(3, marked, [], None, [], True), WINDOW)
     assert on_record[SMALLEST] == Left(0, 0)
-    assert on_record[COVERING] == Left(LIVE_WINDOW + 3, LIVE_WINDOW * (len(large) - len(small)) + 3 * len(large))
-    played = [Reading(n, 0, SMALLEST, values(small, 100 * n)) for n in range(1, LIVE_WINDOW + 1)]
-    per_read = left_in_episode(VIEW, Episode(0, played, [], None, [], False), LIVE_WINDOW)
-    assert per_read[SMALLEST] == Left(0, 0) and per_read[COVERING].cycles == LIVE_WINDOW
+    assert on_record[COVERING] == Left(WINDOW + 3, WINDOW * (len(large) - len(small)) + 3 * len(large))
+    played = [Reading(n, 0, SMALLEST, values(small, 100 * n)) for n in range(1, WINDOW + 1)]
+    per_read = left_in_episode(VIEW, Episode(0, played, [], None, [], False), WINDOW)
+    assert per_read[SMALLEST] == Left(0, 0) and per_read[COVERING].cycles == WINDOW

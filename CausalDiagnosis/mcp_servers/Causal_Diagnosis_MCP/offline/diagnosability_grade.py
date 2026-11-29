@@ -44,7 +44,7 @@ import numpy as np
 
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked, refuse_writing, write_json_atomically
 from CausalDiagnosis.datasets.dataset_loader.dataset_packages import table_path
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import released_value
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, released_value
 
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import asset_view, default_facts_path, profile_view, recorded_blocks, require_same_data, served_pairs
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import cost_unit, has_clock
@@ -171,10 +171,10 @@ def rollout(view, effect, start, prehistory, live, budget, rng, samples=GRADE_SA
         calls += cost.test_price[group]
 
 
-def serving_of(episode, block):
+def serving_of(episode, block, cap):
     """serving(rng) of grade: the fits of an episode of the start, and the recordings before cycle 0 and the live window that
-    the evidence source serves at a drawn entry offset."""
-    pairs = served_pairs()
+    the evidence source serves at a drawn entry offset, cap the recordings it serves per combination (served_pairs)."""
+    pairs = served_pairs(cap)
 
     def serving(rng):
         before, live = pairs[int(rng.integers(len(pairs)))]
@@ -277,7 +277,7 @@ class GradeTable(Mapping):
                     refuse_writing(f"the grade of the combination {key} of the grade table {self.header['rules_key'][:12]}")
                     start = tuple(int(v) for v in key.split(","))
                     rng = np.random.default_rng([self.header["seed"], self.view.combinations.index(start)])
-                    serving = serving_of(self.models.without(start), self.blocks()[start])
+                    serving = serving_of(self.models.without(start), self.blocks()[start], block_cap(self.blocks()))
                     table["grades"][key] = grade(self.view, serving, start, self.header["budget"], rng, self.header["rollouts"], self.header["samples"])
                     write_json_atomically(self.path, stored, indent=1)
                 self._grades[key] = table["grades"][key]

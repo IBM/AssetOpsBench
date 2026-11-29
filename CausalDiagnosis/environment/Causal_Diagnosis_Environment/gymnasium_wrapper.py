@@ -178,7 +178,7 @@ class HydraulicRigGym(_EnvBase):
         self.observation = self.env.reset(self.seed)
         self.label = self.label_of(self.env) if self.label_of else None
         profile = self.env.public_profile()
-        self.task_text = briefing(profile, self.config)
+        self.task_text = briefing(profile, self.config, self.env.readings_loop())
         return self.task_text + "\n\n" + json.dumps(profile), {"seed": self.seed}
 
     def step(self, action):

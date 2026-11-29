@@ -158,7 +158,7 @@ def test_the_briefing_of_the_control_is_the_briefing_of_the_base_preset_on_both_
             rig, rows = HydraulicRigEnv(cycles, blocks, config), RecordedRigEnv(cycles, blocks, config)
             rig.reset(SEED)
             rows.reset(SEED)
-            texts[name] = (rig_briefing(rig.public_profile(), config), rows_briefing(rows.public_profile(), config))
+            texts[name] = (rig_briefing(rig.public_profile(), config, rig.readings_loop()), rows_briefing(rows.public_profile(), config, rows.readings_loop()))
         assert texts["base"] == texts["healthy_control"], level
 
 

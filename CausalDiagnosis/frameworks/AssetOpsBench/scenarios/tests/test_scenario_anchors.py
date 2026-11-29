@@ -17,7 +17,7 @@ import pytest
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.frameworks.AssetOpsBench.scenarios import scenario_anchors as anchors, download_scenarios as fetch_scenarios
 from CausalDiagnosis.frameworks.AssetOpsBench.scenarios.download_scenarios import scenario_date
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, Cycle, HEALTHY, build_blocks, default_facts_path, load_cycles
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
@@ -145,10 +145,35 @@ def test_anchor_on_synthetic_cycles_gives_the_block_position_of_the_day():
     unstable_day = anchors.anchor("2022-07-05", cycles, blocks)
     assert not unstable_day["stable"] and unstable_day["cycle_index"] == 4
     assert unstable_day["anchored_cycle_index"] == 3 and unstable_day["block_position"] == 0
-    # the named recording opens the live segment, half a block of positions after the entry offset
-    assert anchors.start_of(third_day) == {"combination": [3, 100, 0, 130], "entry_offset": SEGMENT}
+    # the named recording opens the live segment, one segment of positions after the entry offset modulo the cap of these blocks
+    cap = block_cap(blocks)
+    assert anchors.start_of(third_day, cap) == {"combination": [3, 100, 0, 130], "entry_offset": (0 - segment_length(cap)) % cap}
+    late = anchors.anchor("2022-07-08", cycles, blocks)  # the fourth recording of the healthy block, beyond the shortest block
+    assert late["block_position"] == cap
+    with pytest.raises(ValueError, match=f"only the first {cap} recordings"):
+        anchors.start_of(late, cap)
     with pytest.raises(ValueError):
         anchors.anchor("2022-07-20", cycles, blocks)
+
+
+@pytest.mark.skipif(not Path(default_facts_path()).exists(), reason="no data file in this clone, as ASSETS_WITHOUT_DATA=1 states")
+def test_on_blocks_of_seven_the_anchored_start_of_every_served_position_plays_that_position_first():
+    """On an odd cap, where a segment holds three of seven recordings and one position serves neither segment of an entry
+    offset, the anchored start of every position below the cap plays that recording first, and a position at the cap is
+    refused by name."""
+    cycles = load_cycles(str(default_facts_path()))
+    seven = {combo: block[:7] for combo, block in build_blocks(cycles).items()}
+    cap = block_cap(seven)
+    assert cap == 7 and segment_length(cap) == 3
+    source = HydraulicRigEnv(cycles, seven, EpisodeConfig()).source
+    combo = min(seven)
+    for position in range(cap):
+        start = anchors.start_of({"date": "a day", "combination": list(combo), "block_position": position}, cap)
+        source.forget()
+        source.open(combo, 0, random.Random(0), start["entry_offset"])
+        assert source.play() == (seven[combo][position], False), position
+    with pytest.raises(ValueError, match="only the first 7 recordings"):
+        anchors.start_of({"date": "a day", "combination": list(combo), "block_position": cap}, cap)
 
 
 @pytest.mark.skipif(not FETCHED, reason=NOT_FETCHED)
@@ -176,7 +201,7 @@ def test_every_scenario_date_anchors_inside_a_stable_block_of_the_facts_file():
         block = blocks[tuple(a["combination"])]
         assert block[a["block_position"]] == a["anchored_cycle_index"] and a["block_length"] == len(block)
         source.forget()
-        source.open(tuple(a["combination"]), 0, random.Random(0), anchors.start_of(a)["entry_offset"])
+        source.open(tuple(a["combination"]), 0, random.Random(0), anchors.start_of(a, source.cap)["entry_offset"])
         assert source.play() == (a["anchored_cycle_index"], False)  # the first live cycle of the anchored start is the day's recording
         assert by_index[a["anchored_cycle_index"]].combo == tuple(a["combination"]) and by_index[a["anchored_cycle_index"]].stable
         assert a["stable"] == (a["anchored_cycle_index"] == a["cycle_index"])

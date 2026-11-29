@@ -59,10 +59,9 @@ class Models:
         return self.raw["selections"][combo_key(start)]["covariance"]
 
     def grouping_without(self, start):
-        """The grouping of the start's form, (component index, weight), or None for the pooled form (offline/covariance_grouping.py)."""
-        grouping = self.raw["selections"][combo_key(start)].get("grouping") or {}
-        component = grouping.get("component")
-        return None if component is None else (self.space.components.index(component), grouping["weight"])
+        """The grouping of the start's form, the index of its component, or None for the pooled form (offline/covariance_grouping.py)."""
+        component = (self.raw["selections"][combo_key(start)].get("grouping") or {}).get("component")
+        return None if component is None else self.space.components.index(component)
 
     def without(self, start, also_without=()):
         """The fits of an episode that started in the combination, whose block none of them reads, nor the blocks of the
@@ -91,6 +90,7 @@ class EpisodeModels:
         episode = fit_episode(models.recorded, models.pairs_without(start), start, models.fit["resamples"], models.fit["resample_seed"],
                               covariance=models.covariance_without(start), also_left_out=also_without, grouping=models.grouping_without(start))
         self.space, self.effect, self.sigma, self.fit = models.space, episode.effect, episode.sigma, models.fit
+        self.window = models.recorded.window  # the live window that the environment serves, the window of the window means
         self.source, self.start = models, start
         self.calibration = Calibration(episode.scores, episode.weights, episode.n_blocks)
         self._blocks, self._fold_of, self._pool, self._urn = models.blocks, models.fold_of, episode.pool, None

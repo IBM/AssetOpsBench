@@ -17,7 +17,6 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.recorded_history_env import HISTORY_CYCLES
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.bind_episode_databases import bound, database_names
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.in_memory_couchdb import MemoryServer
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import hyd_1_sample_documents as fixture
@@ -99,6 +98,15 @@ async def time_tools(cycles, repeats, store):
     return results
 
 
+def prehistory_cycles():
+    """The recorded cycles of the prehistory that the engine of the rows records before cycle 0 on the default asset, the
+    segment of the source of its data file."""
+    from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
+    from CausalDiagnosis.experiments.episode_runners.run_configuration import load_world
+    _facts, _cycles, blocks = load_world()
+    return segment_length(block_cap(blocks))
+
+
 def time_replays(actions_counts, repeats):
     """reset and replay of the rig engine as every call of the action server runs it today, the data file loaded once
     per process as load_world caches it. Seed 0 of the default preset accepts 42 one cycle reads before its budget ends
@@ -126,11 +134,12 @@ def time_replays(actions_counts, repeats):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--backend", choices=("memory", "couchdb"), default="memory")
-    parser.add_argument("--cycles", type=int, default=HISTORY_CYCLES + 60,
-                        help=f"recorded cycles in the store, the prehistory of {HISTORY_CYCLES} plus a horizon of 60")
+    parser.add_argument("--cycles", type=int, default=None,
+                        help="recorded cycles in the store, the prehistory of the default asset plus a horizon of 60 when not given")
     parser.add_argument("--repeats", type=int, default=20)
     args = parser.parse_args(argv)
-    cycles = range(-HISTORY_CYCLES, args.cycles - HISTORY_CYCLES)
+    history = prehistory_cycles()
+    cycles = range(-history, (history + 60 if args.cycles is None else args.cycles) - history)
     print(f"{args.backend} backend with {len(cycles)} recorded cycles, median of {args.repeats} calls, milliseconds")
     rows = {**time_starts(max(5, args.repeats // 4)), **asyncio.run(time_tools(cycles, args.repeats, make_store(args.backend))),
             **time_replays((0, 10, 20, 40), max(3, args.repeats // 4))}

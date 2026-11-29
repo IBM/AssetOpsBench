@@ -229,7 +229,7 @@ def rows_texts(world, name, config, facts):
     env = RecordedRigEnv(cycles, blocks, config)
     env.reset(0)
     profile = env.public_profile()
-    out = {f"texts.rows.briefing.{name}.{level}": digest(briefing(profile, dataclasses.replace(config, guidance_level=level)))
+    out = {f"texts.rows.briefing.{name}.{level}": digest(briefing(profile, dataclasses.replace(config, guidance_level=level), env.readings_loop()))
            for level in (1, 2, 3)}
     view = meter_config(layer_contract.row_of(config), config, episode_timeline(config)).profile_view(profile)
     out[f"texts.rows.profile.{name}"] = digest(view)

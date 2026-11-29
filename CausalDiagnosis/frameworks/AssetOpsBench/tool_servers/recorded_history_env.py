@@ -3,7 +3,7 @@ recorded history that AssetOpsBench's iot server reads.
 
 AssetOpsBench reads telemetry that is already recorded, so this engine keeps a record of the cycles the rig has played
 and serves reads from it rather than playing new cycles for each read. At reset it records the source's prehistory of the
-start, the segment at the entry offset, at cycles -HISTORY_CYCLES to -1, so that an agent finds data before its first
+start, the segment at the entry offset, at the cycles before 0 that end at -1, so that an agent finds data before its first
 call, and the live cycles play the other segment and then wrap among it, so that no live cycle replays a
 recording the prehistory showed and every cycle is released once. On the repair rules and deterioration
 rows a level can return, when an emergency repair expires or a drop takes a repaired component back, and a
@@ -33,14 +33,11 @@ import copy
 
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
 
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
-
 from CausalDiagnosis.datasets.dataset_loader.profile_validation import is_int
 
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
 
 RECORDED_READS = ("history", "latest_reading")
-HISTORY_CYCLES = SEGMENT  # the recordings of the start that the prehistory shows, the same on every row
 UNRECORDED_REASON = "read_sensors plays cycles outside the record, and the AssetOpsBench rows read with read_recorded"
 
 
@@ -61,7 +58,7 @@ class RecordedRigEnv(HydraulicRigEnv):
     def _record_prehistory(self):
         """The prehistory and the live cycles of a start come from disjoint segments: every
         record of the source's prehistory of the start is recorded, oldest first, at the cycles before 0 that end at -1,
-        -HISTORY_CYCLES to -1 for the recorded levels kind, and the clock plays the live segment and then wraps among it,
+        the segment of the source for the recorded levels kind, and the clock plays the live segment and then wraps among it,
         marked repeated as every wrap is. A combination met later for the first time enters its own live segment, as the
         rig's clock does, and a return to one played before resumes its window."""
         prehistory = self.source.prehistory(self.initial)

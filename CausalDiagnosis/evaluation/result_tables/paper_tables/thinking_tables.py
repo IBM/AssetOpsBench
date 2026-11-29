@@ -5,11 +5,11 @@ from CausalDiagnosis.experiments.table_definitions.experiment_tables import ABLA
 from . import table_cells, appendix_layer_tables
 
 
-# the offline table of the MCP as the paper prints it: the rows of offline_mcp.csv with the start's five recordings served before the live
+# the offline table of the MCP as the paper prints it: the rows of offline_mcp.csv with the start's prehistory served before the live
 # readings, one line per readings count, the row with no live reading among them, the evidence of the rows without a clock, and its
 # columns as (head, field of the file), the count of exact wrong episodes among them.
-# The file name, the readings counts and the five recordings, the segment of CausalDiagnosis.datasets.dataset_loader.evidence_source, copy those of the writer,
-# CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.offline_table, so that this module stays clear of the server package, and a test holds them equal
+# The file name and the readings counts copy those of the writer, CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.offline_table, so that
+# this module stays clear of the server package, and a test holds them equal; the prehistory is read from the rows (offline_prehistory)
 # the columns of tab:thinking as (head lines, column of THINKING): the cycles charged and the seconds behind them with their split,
 # then the seconds that the clock left out for the waits inside calls to tools outside the environment
 THINKING_CELLS = ((("Cycles", "charged"), "thinking_cycles"), (("Seconds", "charged"), "seconds_charged"), (("Generation", "(s)"), "generation_seconds"),

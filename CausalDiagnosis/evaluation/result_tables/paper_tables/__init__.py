@@ -43,5 +43,5 @@ from .body_tables import AGENT_MEASURES, PASS_K_SHOWN
 from .appendix_schedule_tables import SWITCH_NAMES, parallel_table
 from .appendix_agent_tables import STRATA_SHOWN, h2_prime_table
 from .appendix_training_tables import fold_groups
-from .appendix_mcp_tables import MCP_CELLS, OFFLINE_PREHISTORY, OFFLINE_READINGS, mcp_table
+from .appendix_mcp_tables import MCP_CELLS, OFFLINE_READINGS, mcp_table, offline_prehistory
 from .write_pages import built_layout, write

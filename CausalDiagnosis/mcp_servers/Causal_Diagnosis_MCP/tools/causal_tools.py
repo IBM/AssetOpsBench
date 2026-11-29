@@ -7,7 +7,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.verifier import CO
 from CausalDiagnosis.mcp_servers.utils import transcript
 from CausalDiagnosis.utils.atomic_writes_and_locks import locked, write_json_atomically
 from CausalDiagnosis.utils.public_rules.repair_completion import verifies
-from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import LIVE_WINDOW, channel_field, profile_view, statistic_of
+from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import channel_field, profile_view, statistic_of
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.belief.diagnostics_model import EffectDiagnostics, diagnostics_backend
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.troubleshooting_plans import (BRANCH_DETAILS, DEFAULT_BRANCH_DETAIL, SEPARATION, branch_previews, credible_set, moved_masses, plan_completion,
                        plan_terms)
@@ -280,7 +280,7 @@ class CausalTools:
         # the urn model has no transition model, so a reading is predicted from the belief now
         ahead = post if self.ranking_model == "discriminant_urn" else flt.next_reading().posterior()
         cost = costs(view, episode.time, released.status.get("steps_left"))
-        serving = left_in_episode(view, episode, LIVE_WINDOW)  # what the row can still serve to a reading of each group, on every row
+        serving = left_in_episode(view, episode, self.models.window)  # what the row can still serve to a reading of each group, on every row
         unpriced = cost.unit == "calls"
         # decide gives E8 to E10 with the margin of the card and the count of every row, so a group the row can serve nothing more
         # draws nothing on both cost units; its flag and its test are those of the block e10_rule of the long forms

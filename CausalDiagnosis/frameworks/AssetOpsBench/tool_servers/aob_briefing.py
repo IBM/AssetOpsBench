@@ -53,11 +53,11 @@ def _repair_rules_on(config):
     return layers.lists_tools(layer_contract.entries(TASK_SERVER)["lookup_fix"]["row"], config)
 
 
-def briefing(profile, config):
+def briefing(profile, config, loop):
     """Compose the question from the asset profile of the engine of the rows and the configuration, at
-    config.guidance_level."""
+    config.guidance_level, with loop the lengths of the loop of the readings of the engine (readings_sentence)."""
     row = layer_contract.row_of(config)
-    parts = [_level1(profile, config)]
+    parts = [_level1(profile, config, loop)]
     if config.guidance_level >= 2:
         parts.append(_level2(profile, config, row))
     if config.guidance_level >= 3:
@@ -69,7 +69,7 @@ def _children(profile):
     return [layer_contract.child_asset(profile["asset_id"], c) for c in profile["components"]]
 
 
-def _level1(profile, config):
+def _level1(profile, config, loop):
     asset = profile.get("asset") or {}
     site = asset.get("site", "")
     text = asset_text(profile)
@@ -79,7 +79,7 @@ def _level1(profile, config):
             f"through the tools: read the telemetry of {profile['asset_id']} with the iot server, submit exactly one diagnosis, or "
             f"one declaration of insufficient evidence, with the task server, create the work orders that restore the {unit} with "
             "generate_work_order of the wo server, and finish with a summary. "
-            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, _cycles_run(config)), _time_sentence(config, noun),
+            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop, _cycles_run(config)), _time_sentence(config, noun),
                         *deterioration_sentences(config), *_repair_rule_sentences(config, noun))))
 
 

@@ -19,7 +19,7 @@ from CausalDiagnosis.experiments.table_definitions import experiment_tables as d
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 from CausalDiagnosis.evaluation.metrics import table_statistics as stats
 from CausalDiagnosis.frameworks.AssetOpsBench.scenarios import download_scenarios as fetch_scenarios
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP, SEGMENT
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap, segment_length
 from CausalDiagnosis.datasets.dataset_loader import recordings as records
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts, starts_of_test_set
@@ -107,6 +107,14 @@ def listed(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
+def trains_per_model(folds):
+    """The combinations that every model of the folds file trains on, one count for every model, as the datasheet states it."""
+    ids = {row["fold"] for row in folds["combinations"]}
+    trains = {sum(f in row["models"] for row in folds["combinations"]) for f in ids}
+    assert len(trains) == 1, trains
+    return trains.pop()
+
+
 def static_fragments():
     """[(fragment, the times the page states it)] that the code and the committed files fix."""
     profile, config = get_profile("hyd_1", engine=False), EpisodeConfig()
@@ -120,13 +128,10 @@ def static_fragments():
     folds = json.loads(FOLDS.read_text(encoding="utf-8"))
     ids = sorted({row["fold"] for row in folds["combinations"]})
     sizes = [sum(row["fold"] == f for row in folds["combinations"]) for f in ids]
-    trains = {sum(f in row["models"] for row in folds["combinations"]) for f in ids}
-    assert len(trains) == 1, trains  # the datasheet states one count for every model
-    trains = trains.pop()
+    trains = trains_per_model(folds)
     atom = {(a["component"], a["level"]): a["fold"] for a in folds["atoms"]}
     spans = [len({atom[(c, level)] for c, level in zip(profile.components, k) if level != profile.healthy[c]}) for k in two]
     levels = [str(len(profile.levels[c])) for c in profile.components]
-    rest = BLOCK_CAP - r
     per = [sum(c in faulty(profile, k) for k in starts) for c in profile.components]
     deps = profile.config_fields()["dependencies"]
     ordered = [k for k in two if any(b in deps.get(a, []) for a in faulty(profile, k) for b in faulty(profile, k))]
@@ -145,22 +150,12 @@ def static_fragments():
         (f"with {listed(levels)} levels", 1),
         (f"contains the {len(profile.channels)} channel means of the same cycles", 1),
         (f"The {fetch_scenarios.RECORDS} anchored scenarios", 1),
-        (f"the first {BLOCK_CAP} stable cycles", 1),
-        (f"splits them into {SEGMENT} cycles that the tools of AssetOpsBench show before the first step and {SEGMENT} cycles that "
-         "the episode replays", 1),
-        (f"after the {SEGMENT} cycles of an episode the same {SEGMENT} cycles repeat", 1),
-        (f"The {BLOCK_CAP} starting offsets of a combination", 1),
-        (f"the same {BLOCK_CAP} offsets", 1),
         (f"allows {rule['min_faulty']} to {rule['max_faulty']} faulty components", 1),
         (f"{len(starts)} are test combinations, {faults.count(1)} with one fault and {faults.count(2)} with two", 1),
-        (f"Each test combination has {BLOCK_CAP} starting offsets, so the environment can draw {len(starts) * BLOCK_CAP} initial "
-         "states of the test set", 1),
         (f"The test set consists of {r} replicates of every test combination, {r * len(starts)} episodes", 1),
-        (f"seed s starts in test combination s mod {len(starts)} in sorted order, at its starting offset (s div {len(starts)}) mod {BLOCK_CAP}", 1),
         (f"so the seeds 0 to {len(starts) - 1} start every test combination once at its first offset", 1),
         (f"Those {len(starts)} seeds are set aside", 1),
         (f"Replicate r plays the seeds {len(starts)}r to {len(starts)}r + {len(starts) - 1}", 1),
-        (f"The label runs one rollout from each of the {BLOCK_CAP} starting offsets of the combination", 1),
         (f"Each of the {agents} agent configurations of the first experiment runs on the fault-free combination at {r} starting "
          f"offsets, {agents * r} episodes", 1),
         (f"partitions the {faults.count(1)} single faults into K = {folds['k']} folds from seed {folds['seed']}", 1),
@@ -169,8 +164,6 @@ def static_fragments():
         (f"Of the {len(two)} combinations with two faults, {spans.count(1)} contain both faults in one fold and {spans.count(2)} contain "
          "one fault from each fold", 1),
         (f"on those {spans.count(2)} combinations, {spans.count(2) * r} test episodes", 1),
-        (f"the {rest} initial states of each of its training combinations that no replicate uses, {trains * rest} per model", 1),
-        (f"since a block provides only {BLOCK_CAP} cycles", 1),
         (f"as step {register[0]} of [adding-a-dataset.md](adding-a-dataset.md) describes", 1),
         (f"at alpha = {alpha}", 1),
         (f"at power {POWER}", 1),
@@ -184,19 +177,22 @@ def static_fragments():
         (f"only the families over all {len(starts)} test combinations decide", 1),
         (f"has only {faults.count(1)} clusters, below the {smallest_n(training, alpha)} that its family needs", 1),
         (f"against the {agents} agent configurations under the base configuration", 1),
-        (f"A combination provides {BLOCK_CAP} stable cycles, and the {SEGMENT} cycles of an episode repeat", 1),
         (f"so the {r} replicates of a combination are not independent rigs", 1),
-        (f"a block of at least {BLOCK_CAP} stable cycles", 1),
         (f"the {fetch_scenarios.RECORDS} anchored scenarios", 1),
     ]
 
 
 def data_fragments():
-    """[(fragment, the times the page states it)] that need the recorded cycles: the recorded grid and the starts of the
-    development set and of the test set as CausalDiagnosis.datasets.splits.development_split gives them."""
+    """[(fragment, the times the page states it)] that need the recorded cycles: the recorded grid, the starts of the
+    development set and of the test set as CausalDiagnosis.datasets.splits.development_split gives them, and the cycles that
+    every combination serves, the length of the shortest stable block (block_cap), with the segment of half of them."""
     profile, config = get_profile("hyd_1", engine=False), EpisodeConfig()
     blocks = records.build_blocks(records.load_cycles(str(default_facts_path()), profile))
     grid = list(itertools.product(*(profile.levels[c] for c in profile.components)))
+    cap = block_cap(blocks)
+    segment, r = segment_length(cap), start_states.REPLICATES
+    within = [k for k in grid if config.within_fault_rule(k)]
+    trains, rest = trains_per_model(json.loads(FOLDS.read_text(encoding="utf-8"))), cap - r
     assert sorted(blocks) == sorted(grid)  # the datasheet says that every combination of the grid has a block
     starts = list(starts_of_test_set(profile, list(blocks)))
     development = list(development_starts(profile, list(blocks)))
@@ -210,6 +206,20 @@ def data_fragments():
         ("so no test combination moves" if moved == 0 else f"so {moved} test combinations move", 1),
         (f"a development episode starts with {numbers[0]} or {numbers[-1]} faults, and a test episode starts with {tested[0]} or "
          f"{tested[-1]}", 1),
+        (f"the first {cap} stable cycles", 1),
+        (f"splits them into {segment} cycles that the tools of AssetOpsBench show before the first step and {segment} cycles that "
+         "the episode replays", 1),
+        (f"after the {segment} cycles of an episode the same {segment} cycles repeat", 1),
+        (f"The {cap} starting offsets of a combination", 1),
+        (f"the same {cap} offsets", 1),
+        (f"Each test combination has {cap} starting offsets, so the environment can draw {len(within) * cap} initial "
+         "states of the test set", 1),
+        (f"seed s starts in test combination s mod {len(within)} in sorted order, at its starting offset (s div {len(within)}) mod {cap}", 1),
+        (f"The label runs one rollout from each of the {cap} starting offsets of the combination", 1),
+        (f"the {rest} initial states of each of its training combinations that no replicate uses, {trains * rest} per model", 1),
+        (f"since a block provides only {cap} cycles", 1),
+        (f"A combination provides {cap} stable cycles, and the {segment} cycles of an episode repeat", 1),
+        (f"sets the cycles that every combination serves, {cap} on the rig", 1),
     ]
 
 

@@ -9,7 +9,9 @@ from CausalDiagnosis.datasets.dataset_loader import recordings as records
 from CausalDiagnosis.datasets.tests.conftest import tiny, tiny_data, tiny_recordings  # noqa: F401
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import layers
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as sampler
-from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import BLOCK_CAP, HydraulicRigEnv
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HydraulicRigEnv
+from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import combination_seeds, sampled_combination_seeds, seed_table, start_state, start_states
 from CausalDiagnosis.utils.paths import CONFIGS, preset_files
 
@@ -27,7 +29,7 @@ def test_a_seed_table_lists_every_start_state_once_and_each_seed_replays_its_sta
     table = seed_table(env)
     assert [(c, w, e) for _, c, w, e in table] == sorted(start_states(env)) and replays(env, table)
     per_combination = [sum(1 for _, c, _, _ in table if c == combo) for combo in env.candidates]
-    assert per_combination == [BLOCK_CAP for _combo in env.candidates]  # every window starts at 0, whatever the length of the block
+    assert per_combination == [block_cap(blocks) for _combo in env.candidates]  # every window starts at 0, whatever the length of the block
 
 
 def test_a_record_environment_has_its_own_seed_table(make_env):
@@ -76,8 +78,8 @@ def test_every_start_plays_its_replicates_at_distinct_start_states_in_replicate_
 
 def test_training_plays_the_start_states_of_its_fold_that_no_replicate_of_the_test_set_plays(make_env):
     """The one exclusion that the stream of the online loop of GEPA and the fine tuning share: the start states of
-    the combinations that the model of a fold trains on that no replicate of the test set plays, five of the ten of every block, 70
-    per model on its 14 training combinations, the episodes of the reserved seeds among them, since no test number scores the
+    the combinations that the model of a fold trains on that no replicate of the test set plays, the cap of every block less
+    REPLICATES, 70 per model on its 14 training combinations of hyd_1, the episodes of the reserved seeds among them, since no test number scores the
     episode of a reserved seed. The split is the rule with K = 2 and seed 0, the rig's registered file."""
     env = make_env()
     n = len(env.candidates)
@@ -89,7 +91,7 @@ def test_training_plays_the_start_states_of_its_fold_that_no_replicate_of_the_te
         trains = [combo for combo in env.candidates if fold in folds[combo][1]]
         every = {state for state in start_states(env) if state[0] in trains}
         training = sampler.training_start_states(env, folds, fold)
-        assert training == sorted(training) and len(training) == len(set(training)) == (BLOCK_CAP - sampler.REPLICATES) * len(trains) == 70
+        assert training == sorted(training) and len(training) == len(set(training)) == (block_cap(env.source.blocks) - sampler.REPLICATES) * len(trains) == 70
         assert not set(training) & tested and set(training) | (tested & every) == every
         assert {_state(env, development[i]) for i, combo in enumerate(env.candidates) if combo in trains} <= set(training)
     assert len(five) == sampler.REPLICATES * n
@@ -158,9 +160,11 @@ class _UnequalSource:
 
 
 def _unequal_env(make_env, least=1, **overrides):
-    """An environment of the recordings whose i-th start holds least + i mod (BLOCK_CAP - least + 1) start states."""
+    """An environment of the recordings whose i-th start holds least + i mod (cap - least + 1) start states, cap the entry
+    offsets of the recordings."""
     env = make_env(**overrides)
-    env.source = _UnequalSource(env.source, {combo: least + i % (BLOCK_CAP - least + 1) for i, combo in enumerate(env.candidates)})
+    cap = block_cap(env.source.blocks)
+    env.source = _UnequalSource(env.source, {combo: least + i % (cap - least + 1) for i, combo in enumerate(env.candidates)})
     return env
 
 
@@ -349,6 +353,20 @@ def test_replicate_r_is_round_r_and_equals_a_naive_scan(make_env, tiny, tiny_rec
             assert {state[0] for state in states} == {combo} and len(set(states)) == replicates + 1, name
     with pytest.raises(ValueError, match="distinct start states"):
         sampled_combination_seeds(_unequal_env(make_env, least=replicates))
+
+
+def test_recordings_whose_shortest_block_holds_replicates_recordings_are_refused_and_one_more_is_counted(world):
+    """On the recordings themselves, not a source that hides start states: blocks cut to REPLICATES recordings give every start
+    REPLICATES start states, one too few for its reserved seed and REPLICATES replicates on distinct states, and the count
+    refuses them by name, while blocks of REPLICATES + 1 recordings are counted in full."""
+    cycles, blocks = world
+    replicates = sampler.REPLICATES
+    short = HydraulicRigEnv(cycles, {combo: block[:replicates] for combo, block in blocks.items()}, EpisodeConfig())
+    assert short.source.cap == replicates
+    with pytest.raises(ValueError, match="distinct start states"):
+        sampled_combination_seeds(short, replicates)
+    enough = HydraulicRigEnv(cycles, {combo: block[:replicates + 1] for combo, block in blocks.items()}, EpisodeConfig())
+    assert len(sampled_combination_seeds(enough, replicates)) == replicates * len(enough.candidates)
 
 
 def test_the_test_set_is_the_same_for_two_master_seeds():

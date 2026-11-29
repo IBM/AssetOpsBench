@@ -45,7 +45,7 @@ if not Path(default_facts_path()).exists():
 if importlib.util.find_spec("mcp") is None:
     pytest.skip("needs the mcp package", allow_module_level=True)
 
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import block_cap
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.env import HIDDEN_FIELDS, HydraulicRigEnv
@@ -1235,9 +1235,9 @@ def decoy_pairs(request, tmp_path_factory, world, models):
     for seed in range(1000):
         offset = FixtureEpisode(tmp / "offsets" / str(seed), cycles, blocks, DEV_START, seed=seed).entry_offset
         seeds.setdefault(offset, seed)
-        if len(seeds) == BLOCK_CAP:
+        if len(seeds) == block_cap(blocks):
             break
-    assert len(seeds) == BLOCK_CAP
+    assert len(seeds) == block_cap(blocks)
     pairs = {}
     for start in starts:
         fits = start_only(models, start)

@@ -9,7 +9,7 @@ import random
 from functools import lru_cache
 from pathlib import Path
 
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP, SEGMENT, RecordingSource, segment_positions
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import RecordingSource, block_cap, segment_length, segment_positions
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import COMPONENTS, HEALTHY, LEVELS, TIER_SENSORS, tier_features
 from CausalDiagnosis.datasets.hyd_1.former_field_names import ASSET_ID, HYD1_FIELDS, public_name
@@ -95,7 +95,8 @@ class FixtureEpisode:
         self.rules = rules or default_rules(cycles, blocks)
         self.combo = list(start)
         self.start = tuple(start)  # the block the launcher of the diagnostics server leaves out of its fits
-        self.entry_offset = random.Random(seed).randrange(BLOCK_CAP)  # the window of the environment, which the server never learns
+        self.cap = block_cap(blocks)  # the recordings the environment serves per combination
+        self.entry_offset = random.Random(seed).randrange(self.cap)  # the window of the environment, which the server never learns
         self.time, self.cost, self.steps, self.n_orders = 0, 0, 0, 0
         self.events, self.observations, self.open = [], [], []
         self.task_text, self.guidance_level, self.over = task_text, guidance_level, False
@@ -108,7 +109,7 @@ class FixtureEpisode:
 
     def _enter_block(self):
         block = self.blocks[tuple(self.combo)]
-        self.window, self.pos, self.seen = [block[p] for p in segment_positions(self.entry_offset + SEGMENT)], 0, 0
+        self.window, self.pos, self.seen = [block[p] for p in segment_positions(self.entry_offset + segment_length(self.cap), self.cap)], 0, 0
 
     def _tick(self):
         """One cycle passes: orders whose expected cycle has come close and switch the block."""

@@ -4,7 +4,7 @@ Under one rules key, which holds the prices, durations, downtime rates, horizon 
 sampler, whether a clock runs on the row and the text of the rule below, a reader built on the greedy reference policy of greedy_policy.py plays the static episode of a start once
 from each of its start states, on the first seeds of the start, one per start state (start_states.state_seeds), so the share
 is exact over the start states and no seed of a sample decides it. Before its first action a rollout reads the
-prehistory of its seed, the HISTORY_RECORDINGS recordings of the start that the AssetOpsBench rows record before cycle 0
+prehistory of its seed, the recordings of the start that the AssetOpsBench rows record before cycle 0, as many as the loop of the source shows
 (recorded_history_env.py), every channel through the sensor group that covers them and without charge, so the reference policy reads
 what the rows serve, and it reads through the cross fitted per tier classifiers of tier_classifiers.py (8 folds over the 144
 combinations at fold seed 0). Where a clock runs on the row as given the rollout then reads each live recording of the window
@@ -31,9 +31,8 @@ import json
 import math
 from pathlib import Path
 
-from CausalDiagnosis.datasets.dataset_loader import evidence_kinds as kinds, recordings as records
+from CausalDiagnosis.datasets.dataset_loader import recordings as records
 from CausalDiagnosis.datasets.dataset_loader.dataset_packages import table_path
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.utils.atomic_writes_and_locks import files_digest, locked, refuse_writing, write_json_atomically
 from CausalDiagnosis.utils.paths import DATASETS, PACKAGE
@@ -49,7 +48,6 @@ LABELS_PATH = table_path(records.release_path(PROFILE).parent / "labels.json")  
 # and no minimum gain, and a start plays one rollout per start state, with no field of seeds
 LABELS_FORMAT = 7
 FOLD_SEED = 0
-HISTORY_RECORDINGS = SEGMENT  # the recordings of the start before cycle 0 that the AssetOpsBench rows record, which every rollout reads first
 RULE_KEYS = ("prices", "durations", "downtime_rate", "horizon", "budget", "fault_rule", "max_steps", "failure", "sensor_groups", "asset_id")
 ENGINE_ROOT = (PACKAGE / "environment", DATASETS)  # the engine and the assets, whose code a rollout runs
 RULE = ("separable when the reference classifiers, after reading without charge the recordings of the start that the AssetOpsBench rows "
@@ -133,8 +131,8 @@ class ExhaustiveReader(GreedyPolicy):
 
 
 def live_recordings(env):
-    """The live recordings of the window of an episode of env, from the loop of the evidence kind of its asset."""
-    return kinds.kind_of(env.profile.evidence_kind).part("loop")(env.profile)[0]
+    """The live recordings of the window of an episode of env, from the loop of the readings of its source."""
+    return env.readings_loop()[0]
 
 
 def first_diagnosis(env, policy, seed, history_group=None, live=True):
@@ -181,7 +179,7 @@ def compute_table(config, cycles, blocks, classifiers=None):
         labels[combo_key(start)] = {"separable": correct / len(own) > 0.5, "share": correct / len(own)}
     rules = rules_of(config)
     return {"rules_key": rules_key(rules), "rules": rules, "rollouts": sum(len(own) for own in seeds.values()),
-            "history": {"recordings": HISTORY_RECORDINGS, "sensor_group": group}, "live": live, "folds": N_FOLDS, "fold_seed": FOLD_SEED, "rule": RULE,
+            "history": {"recordings": env.readings_loop()[1], "sensor_group": group}, "live": live, "folds": N_FOLDS, "fold_seed": FOLD_SEED, "rule": RULE,
             "code": code_digest(static.asset_id), "labels": labels}
 
 

@@ -162,7 +162,7 @@ def write_released(state_path, env, compose=briefing):
     released = {
         "format": RELEASED_FORMAT,
         "asset_id": config.asset_id,
-        "task_text": compose(profile, config),
+        "task_text": compose(profile, config, env.readings_loop()),
         "guidance_level": config.guidance_level,
         "rules": {key: profile[key] for key in ("components", "levels", "healthy", "sensor_groups", "statistics", "prices", "durations",
                                                  "downtime_rate", "budget", "horizon", "max_steps", "processes", "clock_mode",

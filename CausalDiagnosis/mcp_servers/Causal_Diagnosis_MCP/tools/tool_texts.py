@@ -4,8 +4,8 @@ from .intervention_effect import CONFIRMATION_MASS, CONFIRMATION_RATIO
 A_E1 = ("E1: the mean of each summary (the mean and the standard deviation of a channel over one recorded cycle) under a combination is "
         "an intercept plus one main effect per non healthy level of each component plus the pairwise interactions that raised the held "
         "out log likelihood, with the pooled within combination covariance of one cycle from the covariance estimator of the form of the "
-        "model, one of the estimators that the server declares, mixed, where the form groups the covariances, with the centred sample "
-        "covariances of the recorded blocks at the combination's level of one component by the weight of the form")
+        "model, one of the estimators that the server declares, replaced, where the form groups the covariances, by the centred sample "
+        "covariances of the recorded blocks at the combination's level of one component")
 A_BLOCK = ("joint_block: the cycles of one recorded block share a latent offset from the model mean with the covariance of the leave one "
            "block out misfits of the fit that scores the combination, so repeated readings of one block add less than independent draws "
            "would; a combination entered again starts a fresh offset; the default ranking model")

@@ -146,7 +146,7 @@ def test_start_takes_the_engine_class_and_the_briefing_of_another_row(tmp_path):
         def public_profile(self):
             return {**super().public_profile(), "engine": "subclass"}
 
-    def compose(profile, config):
+    def compose(profile, config, loop):
         return f"Find the fault of {config.asset_id} on the {profile.get('engine', 'rig')} engine."
 
     path = tmp_path / "episode.json"
@@ -286,7 +286,7 @@ def test_released_evidence_holds_only_what_the_agent_saw(tmp_path):
     assert [(o["n"], o["t"], o["sensor_group"]) for o in released["observations"]] == [(1, 0, "tier2"), (2, 1, "tier2"), (3, 8, "tier1")]
     assert set(released["observations"][0]["values"]) == {f"{f}_{s}" for f in tier_fields(2) for s in SERVED_STATISTICS}
     assert released["status"]["time"] == 9 and released["status"]["day"] == "2022-07-10" and released["status"]["open_work_orders"] == []
-    assert released["task_text"] == briefing(env.public_profile(), env.config)
+    assert released["task_text"] == briefing(env.public_profile(), env.config, env.readings_loop())
     text = episode.released_path(path).read_text()
     assert not any(label in text for label in ("cooler_condition", "valve_condition", "pump_leakage", "accumulator_pressure", "seed"))
 
@@ -369,18 +369,18 @@ def test_every_call_keeps_its_wall_time_and_the_monotonic_gap_beside_the_wall_ga
 # ----- the briefing -----
 def test_the_briefing_grows_with_the_guidance_level_and_names_every_legal_value_at_level_two(tmp_path):
     env = episode.replay(episode.load_state(_anchored(tmp_path, anchors={"date0": "2022-07-01"})))
-    profile = env.public_profile()
+    profile, loop = env.public_profile(), env.readings_loop()
     assert BRIEFING_VERSION == "v2.20"
-    one = briefing(profile, EpisodeConfig(guidance_level=1, anchors={"date0": "2022-07-01"}))
-    two = briefing(profile, EpisodeConfig(guidance_level=2))
-    three = briefing(profile, EpisodeConfig(guidance_level=3))
+    one = briefing(profile, EpisodeConfig(guidance_level=1, anchors={"date0": "2022-07-01"}), loop)
+    two = briefing(profile, EpisodeConfig(guidance_level=2), loop)
+    three = briefing(profile, EpisodeConfig(guidance_level=3), loop)
     assert one.startswith("Asset hyd_1") and "On 2022-07-01" in one and f"budget of {profile['budget']}" in one and f"{profile['horizon']} cycles" in one
     assert "read_sensors(" not in one and "Procedure" not in one
     assert DECLARATION_RULE not in one and DECLARATION_RULE in two and DECLARATION_RULE in three  # the rule beside the tool's line
     assert "cite the evidence identifiers behind every diagnosis, declaration and work order" in three
     assert all(text.count(SCORING_SENTENCE) == 1 for text in (one, two, three))  # the scoring rule at every guidance level
     assert all(text.count(TIME_SENTENCE) == 1 for text in (one, two, three))  # the two time tools and the notifications too
-    plain_one = briefing(profile, EpisodeConfig(guidance_level=1))
+    plain_one = briefing(profile, EpisodeConfig(guidance_level=1), loop)
     assert two.startswith(plain_one + "\n\n")  # level two opens with the whole level one text of its configuration
     # an anchored start adds its date alone, and the opening sentence goes on in lower case after it
     assert one != plain_one and one.replace("On 2022-07-01, the performance", "The performance", 1) == plain_one
@@ -391,14 +391,14 @@ def test_the_briefing_grows_with_the_guidance_level_and_names_every_legal_value_
     assert "precede" in two or "refused before a diagnosis or a declaration" in two
     assert "diagnostics server offers" in two and "Procedure" not in two
     assert three.startswith(two) and "Procedure: 1. read sensors before diagnosing" in three and "rank_root_causes" in three
-    without = briefing(profile, EpisodeConfig(guidance_level=3, diagnostics_server=False))
+    without = briefing(profile, EpisodeConfig(guidance_level=3, diagnostics_server=False), loop)
     assert "diagnostics server" not in without and "rank_root_causes" not in without and "pred/<n>" not in without
     assert "prediction_id is empty in this episode" in without
-    asked = briefing(profile, EpisodeConfig(question="Why is the pressure low?"))
+    asked = briefing(profile, EpisodeConfig(question="Why is the pressure low?"), loop)
     assert "Why is the pressure low?" in asked and "Which condition level" not in asked
-    instant = briefing(profile, EpisodeConfig(guidance_level=2, clock_mode="instant"))
-    timed = briefing(profile, EpisodeConfig(guidance_level=2, clock_mode="generation_time"))
-    strict = briefing(profile, EpisodeConfig(guidance_level=2, failure={"patience": 10, "strict": True, "penalty": 50}))
+    instant = briefing(profile, EpisodeConfig(guidance_level=2, clock_mode="instant"), loop)
+    timed = briefing(profile, EpisodeConfig(guidance_level=2, clock_mode="generation_time"), loop)
+    strict = briefing(profile, EpisodeConfig(guidance_level=2, failure={"patience": 10, "strict": True, "penalty": 50}), loop)
     assert "advances the clock by one cycle" in instant and "response time" in timed and "ends the episode" in strict
 
 
@@ -409,7 +409,8 @@ def test_the_briefing_counts_cycles_in_their_number_and_closes_the_end_condition
 
     def text(**fields):
         config = EpisodeConfig(guidance_level=2, **fields)
-        return briefing(HydraulicRigEnv(*world, config).reset(0)["result"], config)
+        env = HydraulicRigEnv(*world, config)
+        return briefing(env.reset(0)["result"], config, env.readings_loop())
 
     durations = EpisodeConfig().durations
     free = text(durations={**durations, "read_per_cycle": 0}, budget=None)
@@ -440,7 +441,8 @@ def test_the_briefing_tells_the_step_of_a_turn_without_a_call_and_the_scored_end
         texts = {}
         for level in (1, 2, 3):
             config = EpisodeConfig(guidance_level=level, **fields)
-            texts[level] = briefing(HydraulicRigEnv(*world, config).reset(0)["result"], config)
+            env = HydraulicRigEnv(*world, config)
+            texts[level] = briefing(env.reset(0)["result"], config, env.readings_loop())
         assert [texts[level].count(sentence) for level in (1, 2, 3)] == [0, 1, 1], fields
         assert [texts[level].count(WALL_END_SENTENCE) for level in (1, 2, 3)] == [0, 1, 1], fields
         two = texts[2]
@@ -461,7 +463,8 @@ def test_the_procedure_declares_when_the_evidence_cannot_separate_the_candidates
     assert "the evidence cannot separate the remaining candidates" in DECLARE_STEP and "declare_insufficient_evidence" in DECLARE_STEP
     for server in (True, False):
         config = EpisodeConfig(guidance_level=3, diagnostics_server=server)
-        text = briefing(HydraulicRigEnv(*world, config).reset(0)["result"], config)
+        env = HydraulicRigEnv(*world, config)
+        text = briefing(env.reset(0)["result"], config, env.readings_loop())
         assert "records that the evidence cannot separate the remaining candidates and names the reading that would" in text
         procedure = text[text.index("Procedure: "):]
         assert procedure.count(DECLARE_STEP) == 1 and procedure.count(repair_step(config)) == 1, server
@@ -478,7 +481,7 @@ def test_the_order_texts_state_a_visit_and_its_wait_only_where_an_order_outlasts
     for path in sorted(preset_files(PRESETS).values()):
         config = dataclasses.replace(compose(json.loads(path.read_text(encoding="utf-8"))), guidance_level=3)
         env = HydraulicRigEnv(*world, config)
-        text = briefing(env.reset(0)["result"], config)
+        text = briefing(env.reset(0)["result"], config, env.readings_loop())
         procedure, later = text[text.index("Procedure: "):], outlasts_its_call(config)
         assert "create one work order per diagnosed fault, one after another, with no other call between them" in procedure, path.stem
         assert ("one visit repairs" in procedure) == later and ("wait for the notifications of their closes" in procedure) == later, path.stem
@@ -506,7 +509,8 @@ def test_the_briefing_reads_the_same_whatever_the_fault_rule_of_the_starts():
         texts = set()
         for low, high in ((1, 2), (1, 1), (2, 2), (0, 0), (0, 2)):
             config = EpisodeConfig(guidance_level=level, fault_rule={"min_faulty": low, "max_faulty": high})
-            texts.add(briefing(HydraulicRigEnv(*world, config).reset(0)["result"], config))
+            env = HydraulicRigEnv(*world, config)
+            texts.add(briefing(env.reset(0)["result"], config, env.readings_loop()))
         assert len(texts) == 1, level
 
 
@@ -516,7 +520,7 @@ SEEDS_READ = range(6)
 
 def _preset_profiles():
     """(name, configuration, the public profile after each of the first seeds, the hidden starts of those seeds) of every
-    preset of the drivers, composed as the drivers compose it."""
+    preset of the drivers, composed as the drivers compose it, with the loop of its readings (HydraulicRigEnv.readings_loop)."""
     world = episode.load_world(str(default_facts_path()))
     for path in sorted(preset_files(PRESETS).values()):
         config = compose(json.loads(path.read_text(encoding="utf-8")))
@@ -526,18 +530,18 @@ def _preset_profiles():
             profiles.append(env.reset(seed)["result"])
             starts.add(tuple(env.initial))
         assert len(starts) > 1 or len(env.candidates) == 1, path.stem
-        yield path.stem, config, profiles
+        yield path.stem, config, profiles, env.readings_loop()
 
 
 def test_the_opening_and_the_question_keep_their_wording_on_every_preset():
     """Every briefing opens with the sentence on the performance monitor and asks its one question, whatever the preset,
     the guidance level and the hidden start, so no text tells one start from another, a start without a fault included.
     An anchored preset puts its date before the sentence, which then goes on in lower case."""
-    for name, preset, profiles in _preset_profiles():
+    for name, preset, profiles, loop in _preset_profiles():
         unit = asset_text(profiles[0])["unit_noun"]
         for level in (1, 2, 3):
             config = dataclasses.replace(preset, guidance_level=level)
-            texts = {briefing(profile, config) for profile in profiles}
+            texts = {briefing(profile, config, loop) for profile in profiles}
             assert len(texts) == 1, (name, level)
             text = texts.pop()
             opening = f"The performance monitor flagged the {unit}."
@@ -554,8 +558,8 @@ def test_the_alarm_rule_stands_once_where_the_notifications_are_listed():
     """Level 2 lists the notifications that every answer carries, and there the briefing says once that an alarm is raised
     once per channel in an episode, the rule of the environment's alarm log, and names what shows a later excursion."""
     assert "once per channel" in ALARM_ONCE and "summarize_changes_since" in ALARM_ONCE
-    for name, preset, profiles in _preset_profiles():
-        counts = [briefing(profiles[0], dataclasses.replace(preset, guidance_level=level)).count(ALARM_ONCE) for level in (1, 2, 3)]
+    for name, preset, profiles, loop in _preset_profiles():
+        counts = [briefing(profiles[0], dataclasses.replace(preset, guidance_level=level), loop).count(ALARM_ONCE) for level in (1, 2, 3)]
         assert counts == [0, 1, 1], name
 
 
@@ -564,8 +568,8 @@ def test_the_scoring_of_a_hold_stands_once_where_the_emergency_mode_is_on_and_in
     once, with the emergency clause, on every preset whose emergency card is on and on no other, and the description of
     finish, which every episode lists, ends with the same sentence."""
     seen = set()
-    for name, preset, profiles in _preset_profiles():
-        counts = [briefing(profiles[0], dataclasses.replace(preset, guidance_level=level)).count(HOLD_SCORING) for level in (1, 2, 3)]
+    for name, preset, profiles, loop in _preset_profiles():
+        counts = [briefing(profiles[0], dataclasses.replace(preset, guidance_level=level), loop).count(HOLD_SCORING) for level in (1, 2, 3)]
         assert counts == ([0, 1, 1] if preset.emergency_on() else [0, 0, 0]), name
         seen.add(preset.emergency_on())
     assert seen == {True, False}  # the presets hold both cases, so both branches are read
@@ -836,7 +840,7 @@ def test_the_description_of_get_asset_profile_names_every_part_of_the_profile_on
     those of PROCESS_WORDS, and the description that the server lists holds the words of every part and of every process."""
     keys = [key for part, _words in PROFILE_PARTS for key in part]
     assert len(keys) == len(set(keys))
-    for name, _config, profiles in _preset_profiles():
+    for name, _config, profiles, _loop in _preset_profiles():
         assert all(set(profile) == set(keys) and set(profile["processes"]) == set(PROCESS_WORDS) for profile in profiles), name
     tools = build_server(_new_episode(tmp_path))._tool_manager.list_tools()
     description = next(t.description for t in tools if t.name == "get_asset_profile")
@@ -867,7 +871,7 @@ def test_the_rig_briefing_of_an_asset_that_states_its_sentences_shows_each_once_
         cycles = records.load_cycles(write_recordings(tmp_path / "stated.jsonl", profile), profile)
         config = dataclasses.replace(profile.default_config(), anchors={"date0": "2026-03-02"}, guidance_level=2)
         env = HydraulicRigEnv(cycles, records.build_blocks(cycles), config)
-        text = briefing(env.reset(0)["result"], config)
+        text = briefing(env.reset(0)["result"], config, env.readings_loop())
         assert text.count("On 2026-03-02, the bench monitor flagged a deviation.") == 1
         for key in ("scoring", "level_meaning", "readings"):
             assert text.count(stated[key]) == 1, key

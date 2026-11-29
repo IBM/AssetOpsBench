@@ -1,10 +1,11 @@
 """The evidence an asset serves (CausalDiagnosis/docs/adding-a-dataset.md): the protocol through which the clock and the environment
 reach the records of an asset, and RecordingSource, the source of the recorded condition levels kind.
 
-A recording source serves the first BLOCK_CAP stable recordings of every combination, so that block length reveals nothing
-about the combination, cut by one entry offset o that the episode draws at its start, the same way for every combination,
-into two segments of SEGMENT recordings: the segment at o, which the engine of the AssetOpsBench rows records
-before cycle 0, and the segment at o + SEGMENT, which every live window plays and then wraps among. The clock opens a window
+A recording source serves the first cap stable recordings of every combination, cap the length of the shortest stable block of
+the asset (block_cap), so that block length reveals nothing about the combination, cut by one entry offset o that the episode
+draws at its start, the same way for every combination, into two segments of segment recordings, half the cap rounded down
+(segment_length): the segment at o, which the engine of the AssetOpsBench rows records before cycle 0, and the segment at
+o + segment, which every live window plays and then wraps among. The clock opens a window
 on every change of the combination, on the live segment of a combination met for the first time in the episode, and for a
 combination it returns to the window it left, resumed where the rig left it. A read returns the served statistics of the profile for every channel of the group at six
 significant digits under the public field names of the profile, and the normal ranges and the alarms come from the recordings
@@ -19,16 +20,33 @@ from CausalDiagnosis.datasets.dataset_loader import recordings as records
 # the public normal range of a channel mean, from its smallest to its largest value over the stable cycles of the healthy
 # combination, so that no healthy recording stands outside it
 BAND_QUANTILES = (0.0, 1.0)
-BLOCK_CAP = 10  # recordings served per combination, so that block length reveals nothing about the combination
-SEGMENT = BLOCK_CAP // 2  # recordings of a segment, the prehistory or the live window of an episode
 WORLDS_KEPT = 2  # the worlds whose tables a store keeps, as many as world.load_world keeps per process
 _BANDS = {}  # the normal ranges of a recording source, per profile, recordings and blocks
 _MOVED = {}  # the combinations that the development rule moved out of the test set, per profile and blocks
 
 
-def segment_positions(index):
-    """The block positions of a segment: SEGMENT positions from its index on, modulo the recordings a combination serves."""
-    return [(index + k) % BLOCK_CAP for k in range(SEGMENT)]
+def block_cap(blocks):
+    """The recordings that a source serves per combination: the length of the shortest stable block, so that block length
+    reveals nothing about the combination and every entry offset exists for every combination alike. A shortest block of
+    fewer than two recordings, whose segment would hold none, is refused, naming the first combination in sorted order that
+    has it."""
+    shortest = min(sorted(blocks), key=lambda combination: len(blocks[combination]))
+    cap = len(blocks[shortest])
+    if segment_length(cap) < 1:
+        raise ValueError(f"the shortest stable block, of {shortest}, holds {cap} recordings, and a segment of half of it holds none")
+    return cap
+
+
+def segment_length(cap):
+    """The recordings of a segment, the prehistory or the live window of an episode: half the recordings a combination
+    serves, rounded down, so that the two segments of a block share no recording."""
+    return cap // 2
+
+
+def segment_positions(index, cap):
+    """The block positions of a segment: segment_length(cap) positions from its index on, modulo the cap, the recordings a
+    combination serves."""
+    return [(index + k) % cap for k in range(segment_length(cap))]
 
 
 def released_value(value):
@@ -66,12 +84,6 @@ def band_field(channel, profile):
 mean_field = band_field  # the former name, which the tests of the rig read
 
 
-def loop(profile):
-    """The loop of the readings of the recorded levels kind: an unchanged state replays its SEGMENT live recordings, and a
-    start shows SEGMENT recordings from before its first cycle."""
-    return SEGMENT, SEGMENT
-
-
 @runtime_checkable
 class EvidenceSource(Protocol):
     """What the clock and the environment read from the evidence of an asset. normal_ranges is the public normal range of
@@ -79,9 +91,10 @@ class EvidenceSource(Protocol):
     reports. A source may also have fix_history(state), the recorded work orders of a start in the form of
     draw_fix_history (CausalDiagnosis/environment/Causal_Diagnosis_Environment/layers/layer_4_repair_rules.py), which the environment then serves while the fix
     history card is on. A source may also have draw_start(state, rng, offset), the window start of the first window that
-    open serves at the entry offset the environment counted from the seed, and outside(record), the
+    open serves at the entry offset the environment counted from the seed, outside(record), the
     normal range fields of a record outside their normal range, which lets it check the alarms of the cycles played since its
-    last check alone."""
+    last check alone, and loop(), the (live, before) lengths of a source whose readings loop, the live recordings that an
+    unchanged state replays and the recordings that a start shows from before its first cycle, which the briefing states."""
 
     normal_ranges: dict
     window: Optional[dict]
@@ -116,11 +129,11 @@ class RecordingSource:
     """The recorded condition levels kind: the stable blocks of the recordings, served through the segments of one entry offset per episode."""
 
     def __init__(self, profile, cycles, blocks):
-        """cycles maps a recording index to its Cycle, and blocks maps a combination to the indices of its stable cycles,
-        at least BLOCK_CAP of them, since an entry offset and the fit it names must exist for every combination alike."""
-        short = sorted(combination for combination, block in blocks.items() if len(block) < BLOCK_CAP)
-        if short:
-            raise ValueError(f"every combination needs at least {BLOCK_CAP} stable recordings, and {len(short)} hold fewer, first {short[0]}")
+        """cycles maps a recording index to its Cycle, and blocks maps a combination to the indices of its stable cycles. The
+        source serves the first cap recordings of every block, cap the length of the shortest (block_cap), since an entry
+        offset and the fit it names must exist for every combination alike, cut into two segments of segment recordings."""
+        self.cap = block_cap(blocks)
+        self.segment = segment_length(self.cap)
         self.profile = profile
         self.cycles = cycles
         self.blocks = blocks
@@ -142,9 +155,9 @@ class RecordingSource:
         return sorted(k for k in self.blocks if config.within_fault_rule(k) and k not in moved)
 
     def starts(self, combination):
-        """Every (window start, entry offset) that open can enter for the combination: BLOCK_CAP entries, whatever the length
-        of its block, since every window starts at the first recording, and none for a combination without a recording."""
-        return [(0, e) for e in range(BLOCK_CAP)] if combination in self.blocks else []
+        """Every (window start, entry offset) that open can enter for the combination: cap entries, whatever the length of
+        its block, since every window starts at the first recording, and none for a combination without a recording."""
+        return [(0, e) for e in range(self.cap)] if combination in self.blocks else []
 
     def forget(self):
         """Drop the windows of the last episode, before the clock opens the start window of the next."""
@@ -159,7 +172,7 @@ class RecordingSource:
     def open(self, state, t, rng, offset=None):
         """Serve the live segment of the state. The first window of an episode names its entry offset, the one the environment
         counted from the seed or the one of an anchored start, and every later window shares it and draws nothing, so the segments of an episode
-        tell nothing about its combinations. The clock plays cycles[(offset + played) % SEGMENT], so the segment is laid out
+        tell nothing about its combinations. The clock plays cycles[(offset + played) % segment], so the segment is laid out
         from the entry offset on, which keeps the offset, the identity of the start and the index of the fits. A combination
         served before in the episode resumes its window where the rig left it, since a fresh window would put recordings
         back on the timeline that the window already showed."""
@@ -169,14 +182,19 @@ class RecordingSource:
         block = self.blocks[state]
         if self.entry is None:
             _start, self.entry = self.draw_start(state, rng, offset)
-        live = [block[p] for p in segment_positions(self.entry + SEGMENT)]
-        self.window = {"t": t, "cycles": [live[(i - self.entry) % SEGMENT] for i in range(SEGMENT)], "start": 0, "offset": self.entry, "played": 0}
+        live = [block[p] for p in segment_positions(self.entry + self.segment, self.cap)]
+        self.window = {"t": t, "cycles": [live[(i - self.entry) % self.segment] for i in range(self.segment)], "start": 0, "offset": self.entry, "played": 0}
         self.served[state] = self.window
 
     def prehistory(self, state):
         """The segment of the state at the entry offset in play order, the recordings before cycle 0 of a row that records
         them, which no live window of the episode plays."""
-        return [self.blocks[state][p] for p in segment_positions(self.entry)]
+        return [self.blocks[state][p] for p in segment_positions(self.entry, self.cap)]
+
+    def loop(self):
+        """The loop of the readings: an unchanged state replays its segment live recordings, and a start shows segment
+        recordings from before its first cycle."""
+        return self.segment, self.segment
 
     def play(self):
         """Play the next recorded cycle of the window: (recording index, repeated), where repeated says that the window has

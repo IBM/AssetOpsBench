@@ -17,7 +17,6 @@ from CausalDiagnosis.evaluation.result_tables import paper_tables as main_tables
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered
 from CausalDiagnosis.evaluation.metrics import table_statistics as stats
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states, verifier
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import EpisodeConfig
@@ -77,7 +76,6 @@ def counts():
     assert registered.role("full_environment") == registered.role("parallel_time") == "secondary"
     assert tuple(registered.measures("h2_prime")) == design.H2_PRIME_MEASURES == ("pass", "reward")
     assert len(design.H2_PRIME) * len(design.H2_PRIME_MEASURES) == h2_prime
-    assert main_tables.OFFLINE_PREHISTORY == SEGMENT  # one count stands for the pair
     rows, replicates = len(design.AGENT_ROWS), start_states.REPLICATES
 
     def table_of(builder):
@@ -118,7 +116,6 @@ def counts():
         (f"as Table {table_of(aggregate.table_plans)} of AssetOpsBench reports them", table_of(aggregate.table_plans)),
         (f"the declared share on {len(main_tables.STRATA_SHOWN)} strata", len(main_tables.STRATA_SHOWN)),
         (f"each count of live readings of `READINGS`, {_listed(list(readings))}", readings),
-        (f"the prehistory contains {SEGMENT} recordings", SEGMENT),
         (f"how many candidate root causes an answer returns ({adapter.DEFAULT_TOP_K} when left out, with no maximum)", adapter.DEFAULT_TOP_K),
         # the counts in words that stand for a design count
         (f"on all {WORDS[len(design.LADDER)]} big layers", len(design.LADDER)),

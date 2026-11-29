@@ -1117,12 +1117,18 @@ def test_the_mcp_offline_prints_the_rows_of_offline_mcp_csv_with_the_five_record
 def test_the_offline_table_reads_the_file_name_the_header_and_the_readings_counts_that_the_server_writes():
     """paper_tables/ copies the names of CausalDiagnosis/mcp_servers/Causal_Diagnosis_MCP/offline/offline_table.py, the file and its place, its header and the readings counts, so
     that it stays clear of the server package, and this test holds the copies to the writer once the stage of the server has landed.
-    The five recordings of the rows it prints are the segment of the evidence module."""
+    The prehistory of the rows it prints is the one the rows carry (test_the_offline_table_reads_its_prehistory_from_the_rows)."""
     offline_table = pytest.importorskip("CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.offline_table")
-    from CausalDiagnosis.datasets.dataset_loader.evidence_source import SEGMENT
     assert offline_table.RESULTS_PATH.name == main_tables.OFFLINE and offline_table.COLUMNS == tuple(OFFLINE_HEADER.split(","))
     assert offline_table.RESULTS_PATH.resolve() == main_tables.read_sources.OFFLINE_PATH.resolve()  # the place it reads, as it is (mark offline_file)
-    assert offline_table.READINGS == main_tables.OFFLINE_READINGS and SEGMENT == main_tables.OFFLINE_PREHISTORY
+    assert offline_table.READINGS == main_tables.OFFLINE_READINGS
+
+
+def test_the_offline_table_reads_its_prehistory_from_the_rows():
+    """The page prints the rows of the prehistory that the rows of offline_mcp.csv carry, the first that serves one, whatever its
+    length, and a file without such a row has none, so every cell says no run."""
+    assert main_tables.offline_prehistory([{"prehistory": "0"}, {"prehistory": "3"}, {"prehistory": "3"}]) == "3"
+    assert main_tables.offline_prehistory([{"prehistory": "0"}]) is None and main_tables.offline_prehistory([]) is None
 
 
 def test_verify_results_rebuilds_from_the_offline_table_the_pages_read_and_names_a_changed_one(tmp_path):

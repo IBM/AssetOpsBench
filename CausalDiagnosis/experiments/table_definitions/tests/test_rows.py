@@ -445,7 +445,7 @@ def test_each_row_briefs_the_rules_of_its_cards_and_of_no_other(world):
     for name in ROWS + ARMS:
         env = _env(world, name)
         env.reset(0)
-        texts[name] = briefing(env.public_profile(), env.config)
+        texts[name] = briefing(env.public_profile(), env.config, env.readings_loop())
     inactive = ("emergency", "visit charge", "depends on", "The fix history, get_fix_history")
     for name in ROWS[:4]:
         assert not [w for w in inactive if w in texts[name]], name
@@ -492,7 +492,7 @@ def test_the_briefing_names_a_deterioration_card_only_while_it_is_on(world):
     assert not [name for name, sentences in on.items() if sentences]
     timed = _env(world, "timed")
     timed.reset(0)
-    assert DETERIORATION_SENTENCES["schedule"] in briefing(timed.public_profile(), timed.config)
+    assert DETERIORATION_SENTENCES["schedule"] in briefing(timed.public_profile(), timed.config, timed.readings_loop())
     repair = _json("repair_rules")
     collateral = EpisodeConfig.from_json({**repair, "hazard": {**repair["hazard"], "collateral": 0.3}})
     assert deterioration_sentences(collateral) == [DETERIORATION_SENTENCES["hazard"]]
@@ -565,7 +565,7 @@ def test_a_thinking_price_preset_briefs_and_publishes_the_scaled_rate_and_charge
     for preset in ("deterioration", name):
         env = _env(world, preset)
         env.reset(0)
-        texts[preset] = briefing(env.public_profile(), env.config)
+        texts[preset] = briefing(env.public_profile(), env.config, env.readings_loop())
         assert env.public_profile()["think_seconds_per_cycle"] == env.config.think_seconds_per_cycle
     seconds = load_config(name)[1].think_seconds_per_cycle
     assert seconds == scale * rate and seconds != rate
@@ -631,7 +631,7 @@ def test_the_profile_and_the_briefing_name_the_same_public_rules(world, name):
     env = _env(world, name)
     env.reset(0)
     profile, config = env.public_profile(), env.config
-    text = briefing(profile, config)
+    text = briefing(profile, config, env.readings_loop())
     on = {"failure": config.failure_on(), "downtime": advanced_real_time.downtime_on(config),
           **{card: card in deterioration.cards(config) for card in ("schedule", "hazard")},
           **{card: card in repair_rules.cards(config) for card in ("fix_history", "emergency", "dependencies", "visits")}}

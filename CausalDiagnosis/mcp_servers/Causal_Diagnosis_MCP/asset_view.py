@@ -17,7 +17,7 @@ run on the grid of the view.
 from dataclasses import dataclass
 import numpy as np
 from CausalDiagnosis.datasets.dataset_loader import recordings as records
-from CausalDiagnosis.datasets.dataset_loader.evidence_source import BLOCK_CAP, SEGMENT, segment_positions
+from CausalDiagnosis.datasets.dataset_loader.evidence_source import segment_length, segment_positions
 from CausalDiagnosis.datasets.dataset_loader.profile_data import PROCESS_FIELDS, processes_block
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.datasets.splits.development_split import development_starts, starts_of_test_set
@@ -29,7 +29,6 @@ from CausalDiagnosis.utils import frameworks
 STATISTICS = ("mean", "std")  # the summaries the model code fits, which fit_models.unfit_reasons asks an asset to serve
 PUBLIC_RULE_KEYS = ("prices", "durations", "downtime_rate", "budget", "horizon", "max_steps", "clock_mode")
 PRIVATE_KEYS = ("fault_rule", "allowed", "start", "seed")  # never part of a view, whatever a caller hands in
-LIVE_WINDOW = SEGMENT  # the width of the live window that the environment serves, the window of the window means
 __all__ = [
     "ProfileView", "asset_folder", "asset_view", "data_variable", "default_facts_path", "folds_of", "is_default_asset",
     "level_predictions", "profile_view", "recorded_blocks", "served_pairs", "served_segments", "tool_words"
@@ -245,16 +244,18 @@ def development_blocks(view, recorded):
     return [h for h in view.combinations if h in recorded and h not in test]
 
 
-def served_segments():
-    """The block positions of every segment that the evidence source serves as the live window of an entry offset, for the
-    rollouts of the grade and of the calibration report, which serve the recordings as the environment does."""
-    return [segment_positions(index) for index in range(BLOCK_CAP)]
+def served_segments(cap):
+    """The block positions of every segment that the evidence source serves as the live window of an entry offset, cap the
+    recordings it serves per combination (evidence_source.block_cap of the recorded blocks), for the rollouts of the grade and of
+    the calibration report, which serve the recordings as the environment does."""
+    return [segment_positions(index, cap) for index in range(cap)]
 
 
-def served_pairs():
+def served_pairs(cap):
     """For every entry offset, the block positions of the recordings before cycle 0 and of the live window that the evidence
-    source serves with it, for the rollouts of the grade, which start from what a row has recorded before it plays."""
-    return [(segment_positions(index), segment_positions(index + LIVE_WINDOW)) for index in range(BLOCK_CAP)]
+    source serves with it, cap as in served_segments, for the rollouts of the grade, which start from what a row has recorded
+    before it plays."""
+    return [(segment_positions(index, cap), segment_positions(index + segment_length(cap), cap)) for index in range(cap)]
 
 
 def _facts_names(cycle, profile):

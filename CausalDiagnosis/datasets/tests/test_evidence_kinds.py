@@ -27,7 +27,7 @@ def made_up_kind():
     """A kind registered for the length of a test, with the source and the loader of recorded levels, one record key of
     its own and a check of its own."""
     kind = kinds.register_kind(kinds.EvidenceKind(MADE_UP, record_keys=("made_up_key",), check=lambda data: ["the made-up check ran"],
-                                                  loader=records.load_recordings, source=evidence.RecordingSource, loop=evidence.loop))
+                                                  loader=records.load_recordings, source=evidence.RecordingSource, loops=True))
     yield kind
     kinds.unregister_kind(MADE_UP)
 
@@ -36,9 +36,27 @@ def test_the_built_in_kinds_are_recorded_levels_and_scripted_cases():
     assert kinds.names() == ("recorded_levels", "scripted_cases")
     recorded, scripted = kinds.kind_of("recorded_levels"), kinds.kind_of("scripted_cases")
     assert recorded.plays_episodes and recorded.replays_repairs and recorded.record_keys == ("label_keys", "stable_flag_stable")
-    live, before = recorded.part("loop")(get_profile("hyd_1"))
-    assert live == before == evidence.SEGMENT
-    assert not scripted.plays_episodes and not scripted.replays_repairs and scripted.loop is None
+    assert recorded.loops and not scripted.plays_episodes and not scripted.replays_repairs and not scripted.loops
+
+
+def test_the_marker_of_a_kind_says_whether_the_readings_loop_and_the_environment_states_the_segment_of_its_source(tiny_data, tmp_path):
+    """On a kind with the marker the environment states the segment of its source as both lengths of the loop, computed here
+    from blocks of seven stable recordings per combination, so a segment of three, and the same source under a kind without the
+    marker states none."""
+    kinds.register_kind(kinds.EvidenceKind(MADE_UP, record_keys=("label_keys", "stable_flag_stable"), check=records.record_problems,
+                                           loader=records.load_recordings, source=evidence.RecordingSource))
+    try:
+        for name, loops in (("recorded_levels", True), (MADE_UP, False)):
+            profile = register_profile(AssetProfile.from_json(dict(copy.deepcopy(tiny_data), evidence_kind=name)))
+            try:
+                cycles = records.load_cycles(write_recordings(tmp_path / f"{name}.jsonl", profile, stable=7), profile)
+                blocks = records.build_blocks(cycles)
+                segment = evidence.segment_length(evidence.block_cap(blocks))
+                assert segment == 3 and HydraulicRigEnv(cycles, blocks, profile.default_config()).readings_loop() == ((segment, segment) if loops else None), name
+            finally:
+                unregister_profile(profile.asset_id)
+    finally:
+        kinds.unregister_kind(MADE_UP)
 
 
 def test_a_registered_kind_is_served_until_removed_and_a_taken_name_is_refused():
@@ -81,7 +99,7 @@ def test_validation_reads_the_registry_and_checks_a_registered_kind_as_it_checks
 
 def test_a_card_for_recorded_levels_applies_to_every_kind_that_plays_episodes(tiny_data):
     kind = kinds.register_kind(kinds.EvidenceKind(MADE_UP, record_keys=("label_keys", "stable_flag_stable"), check=records.record_problems,
-                                                  loader=records.load_recordings, source=evidence.RecordingSource, loop=evidence.loop))
+                                                  loader=records.load_recordings, source=evidence.RecordingSource, loops=True))
     try:
         assert any(card["kind"] == "fix_history" for card in tiny_data["rules"])
         assert validate(dict(tiny_data, evidence_kind=kind.name)) == []

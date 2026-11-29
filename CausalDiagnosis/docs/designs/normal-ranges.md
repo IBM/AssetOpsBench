@@ -6,7 +6,7 @@ Status: settled, nothing to build in code. The rule of this commit stays, and th
 
 The normal range of a channel is the smallest to the largest value of the channel mean over every stable recording of the fault-free (healthy) combination: `BAND_QUANTILES = (0.0, 1.0)` and `_normal_ranges` in `CausalDiagnosis/datasets/dataset_loader/evidence_source.py`. The source binds the table once per world, and every reader takes the range from the published profile or from the released rules of an episode, never from the source itself.
 
-An episode replays recordings of the same block: the prehistory and the live window are segments of the served recordings (`BLOCK_CAP` and `SEGMENT` of the same file), and on a fault-free asset every one of them is in the set the range was taken over.
+An episode replays recordings of the same block: the prehistory and the live window are segments of the served recordings (`block_cap` and `segment_length` of the same file), and on a fault-free asset every one of them is in the set the range was taken over.
 
 ## 2. What follows from it
 
