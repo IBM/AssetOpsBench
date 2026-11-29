@@ -2,6 +2,8 @@
 
 Training in the environment: the data of rejection sampling, LoRA fine-tuning of the agent model, and the online loop of GEPA over one block of prompt text.
 
+Every number of the training, those of `configs/training/<asset_id>/rft.json` and those of the recipe outside it, names its source in the tables of the section Training in the environment of `CausalDiagnosis/docs/experiments.md`, each number in a row with its verdict. The sources are three papers, SWE-Gym (Pan et al., ICML 2025, arXiv:2412.21139) for rejection sampling fine-tuning, GEPA (Agrawal et al., ICLR 2026, arXiv:2507.19457) for the online loop and LoRA (Hu et al., ICLR 2022, arXiv:2106.09685) for the adapters, then the code that those papers name and the defaults of the pinned training libraries.
+
 ## What lives here
 
 | Part | What it does |
