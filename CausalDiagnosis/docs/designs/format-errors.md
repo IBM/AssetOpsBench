@@ -82,7 +82,7 @@ The recorded engine of the AssetOpsBench rows (`CausalDiagnosis/frameworks/Asset
 - ReActXen itself answers an action it cannot decode, an incorrectly formatted action, a failed unpacking of the arguments and a tool it does not find, each with an observation, and goes on (`CausalDiagnosis/frameworks/AssetOpsBench/agents/ReActXen/agents/react/agents.py`).
 - Plan-and-Execute asks for up to five plans and runs the last one when none is valid (`CausalDiagnosis/frameworks/AssetOpsBench/agents/Plan_Execute_Paper/workflow.py`). Its step agents are the same ReAct agents.
 - The CausalDiagnosis agent binds every reply to a JSON schema (`controller.py`, `plan/reply_schema.py` with `"strict": True`), writes the tool arguments in code (`tool_surfaces.py`) and replans after a reply without a plan.
-- On a run with the MCP a ReAct step without a counted call is charged as a `no_call` step (`ReactStepCharge` in `sub_agent_runtime.py`), so the retries of a harness already cost steps there.
+- A ReAct step without a counted call is charged as a `no_call` step (`ReactStepCharge` in `sub_agent_runtime.py`) for an agent without a step limit of its own, which on a run with the MCP is the CausalDiagnosisAgent that the ports add, so the retries of its harness already cost steps.
 - The driver binds one entry of the episode around every runner, the `no_call` step of a turn without a call (`CausalDiagnosis/agents/utils/idle_hook.py`, bound in `CausalDiagnosis/experiments/episode_runners/run_episodes/play_one_episode.py`), and nothing else of what a harness catches reaches the environment. The engine keeps its own record of how each step ended and asks the port's hook (`stop_when`) before every step and after a round. The hook holds the agent only on a run with the MCP. The reader of the CausalDiagnosis agent takes a `no_call` step when a reply or its first step cannot be used and cuts a plan at a later one (`_cut_plan`), and its plan check refuses a step of a kind that the row does not serve (`plan/plan_check.py`).
 
 ### 3.4 The verifier
@@ -267,7 +267,7 @@ Every other refusal is a refusal of rule and is handled as today: a value of the
 
 #### 4.11.5 Order with the other steps
 
-The report is sent before anything else is charged for the step: on a run with the MCP the observer runs before `ReactStepCharge` takes the `no_call` step of a step without a call, so an episode at its last step ends by `format_error` and not by the step cap. A step that the thinking clock ends before the report runs keeps the clock's reason (section 4.3).
+The report is sent before anything else is charged for the step: for an agent without a step limit of its own the observer runs before `ReactStepCharge` takes the `no_call` step of a step without a call, so an episode at its last step ends by `format_error` and not by the step cap. A step that the thinking clock ends before the report runs keeps the clock's reason (section 4.3).
 
 #### 4.11.6 Two readers of arguments, one declaration
 
