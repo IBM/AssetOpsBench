@@ -153,7 +153,7 @@ def cross_check(labels, by_sensor, facts_path):
         if tuple(lab[k] for k in PROFILE_COLUMNS[:4]) != c.combo or (lab["stable_flag"] == 0) != c.stable:
             problems.append(f"cycle {i}: labels {lab} differ from the facts file")
         for s in SENSORS:
-            ours = {d: summary(by_sensor[s][i], d) for d in (0, 1)}
+            actual = {d: summary(by_sensor[s][i], d) for d in (0, 1)}
             for stat in STATS:
                 name = feature_name(s, stat)
                 if name not in c.features:
@@ -161,9 +161,9 @@ def cross_check(labels, by_sensor, facts_path):
                 elif stat == "std":
                     n_std += 1
                     for d in (0, 1):
-                        std_agree[d] += close(ours[d]["std"], c.features[name])
-                elif not close(ours[0][stat], c.features[name]):
-                    problems.append(f"cycle {i}: {name} {ours[0][stat]!r} against {c.features[name]!r}")
+                        std_agree[d] += close(actual[d]["std"], c.features[name])
+                elif not close(actual[0][stat], c.features[name]):
+                    problems.append(f"cycle {i}: {name} {actual[0][stat]!r} against {c.features[name]!r}")
     ddof = next((d for d in (0, 1) if n_std and std_agree[d] == n_std), None)
     if ddof is None:
         problems.append(f"std agrees with ddof 0 on {std_agree[0]} and with ddof 1 on {std_agree[1]} of {n_std} values")

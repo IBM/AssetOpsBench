@@ -180,9 +180,9 @@ def test_the_engine_configuration_gains_no_field_and_differs_from_the_asset_only
 
 
 def _assert_same_loaders(path):
-    ours, theirs = hyd_1.load_cycles(path), data.load_cycles(path)
-    assert [(c.index, c.combo, c.stable, c.features) for c in ours] == [(c.index, c.combo, c.stable, c.features) for c in theirs]
-    assert hyd_1.build_blocks(ours) == data.build_blocks(theirs)
+    expected, actual = hyd_1.load_cycles(path), data.load_cycles(path)
+    assert [(c.index, c.combo, c.stable, c.features) for c in expected] == [(c.index, c.combo, c.stable, c.features) for c in actual]
+    assert hyd_1.build_blocks(expected) == data.build_blocks(actual)
 
 
 def test_the_loaders_equal_the_rig_loaders_on_a_synthetic_file(tmp_path):
