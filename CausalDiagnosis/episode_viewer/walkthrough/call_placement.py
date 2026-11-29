@@ -147,21 +147,23 @@ def prompt_kind(prompt):
 
 
 def planning_requests(ep):
-    """{plan index: the indices of its requests in llm_calls.json, the first and every retry or repair after it} of the plans that
-    the model wrote, in plan order, or None when the planning requests do not pair with those plans."""
+    """(groups, kinds): groups is {plan index: the indices of its requests in llm_calls.json, the first and every retry or repair
+    after it} of the plans that the model wrote, in plan order, or None when the planning requests do not pair with those plans;
+    kinds is the prompt kind of every call of llm_calls.json in order, the walk the groups are read from, so that a caller reads
+    the kinds here instead of computing them again."""
+    kinds = [prompt_kind(c.get("prompt") or "") for c in ep.llm_calls]
     groups = []
-    for i, c in enumerate(ep.llm_calls):
-        kind = prompt_kind(c.get("prompt") or "")
+    for i, kind in enumerate(kinds):
         if kind == "plan":
             groups.append([i])
         elif kind == "retry" and groups:
             groups[-1].append(i)
         elif kind not in ("orientation", "summary"):
-            return None
+            return None, kinds
     modelled = [p for p in ep.plans.get("plans") or [] if p.get("source") not in NO_MODEL_SOURCES]
     if len(groups) != len(modelled):
-        return None
-    return {p["index"]: group for p, group in zip(modelled, groups)}
+        return None, kinds
+    return {p["index"]: group for p, group in zip(modelled, groups)}, kinds
 
 
 def causal_counts(ep):
@@ -171,8 +173,7 @@ def causal_counts(ep):
     unplaced = None, "The model calls of `llm_calls.json` do not match the controller's plans, so the column shows n/a."
     plans = ep.plans.get("plans") or []
     labels, _ = ep.walk
-    kinds = [prompt_kind(c.get("prompt") or "") for c in ep.llm_calls]
-    requests = planning_requests(ep)
+    requests, kinds = planning_requests(ep)
     if requests is None:
         return unplaced
     n = len(ep.calls)

@@ -668,7 +668,7 @@ def boards_of(ep, calls, llm):
     fresh ranking it is. Empty for every other agent and where the walk over the plans cannot place every call."""
     if ep is None or ep.kind != "causal" or not ep.plans or len(ep.calls) != len(calls):
         return []
-    requests = call_placement.planning_requests(ep)
+    requests, _kinds = call_placement.planning_requests(ep)
     labels, placed = ep.walk
     if requests is None:
         return []
