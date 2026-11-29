@@ -425,8 +425,8 @@ def test_the_blocks_sentences_forms_and_identifiers_of_the_modules_stand_in_the_
 
 def test_identifier_forms_join_the_answer_forms_the_kind_the_modules_and_the_knowledge_tools():
     """identifier_forms returns each form once with what it names: one form for each answer form of the observations of the
-    table, the identifiers that the vocabulary declares, the forms of the modules, and every identifier that an answer of a
-    knowledge tool on the board carries. Control: a form of a module left out."""
+    table, which stand first, the identifiers that the vocabulary declares, the forms of the modules, and every identifier that
+    an answer of a knowledge tool on the board carries. Control: a form of a module left out, or the forms in another order."""
     answer = {"modes": [{"code": "c1", "evidence_id": "kn/1"}, {"code": "c2", "evidence_ids": ["kn/2"]}]}
     for name in NAMES:
         table, facts = _table(name)
@@ -439,6 +439,7 @@ def test_identifier_forms_join_the_answer_forms_the_kind_the_modules_and_the_kno
         assert len(set(forms)) == len(forms), name
         observed = {row.answer for row in _rows(table)} & {"records", "text"}
         assert len([form for form, _meaning in forms if form.startswith("obs/")]) == len(observed), name
+        assert not observed or forms[0][0].startswith("obs/"), name
         declared = [item if isinstance(item, str) else item[0] for item in table.declaration.vocabulary.identifiers]
         assert all(any(form == item for form, _meaning in forms) for item in declared), name
         assert module.identifier in forms and module.identifier not in assembler.identifier_forms(table, board, []), name
@@ -486,14 +487,22 @@ def test_planning_turn_prints_the_standing_steps_after_the_steps_that_did_not_ru
 
 @pytest.mark.parametrize("name", NAMES)
 def test_the_four_turns_hold_their_heading_their_ask_and_their_retry(name):
-    """Every turn opens with the system prompt; the orientation ends with the ask of the differential and the retry, the
+    """Every turn opens with the system prompt, then its heading, the one line that stands between the system prompt and the
+    line of the task, and no two turns share a heading; the orientation ends with the ask of the differential and the retry, the
     planning turn with the objective, the summary of earlier turns with the list of what the board keeps of
     core_texts.EARLIER_TURNS_KEEPS, its ask and the note of the entries left out, and the closing summary holds every write with
-    its arguments and its answer and ends with its ask in the short noun of the asset. Control: the ask of a turn left out."""
+    its arguments and its answer and ends with its ask in the short noun of the asset. Control: the ask of a turn left out, the
+    heading of a turn left out, or the heading of one turn given to another."""
     turns = kept_prompts.turns(name)
     table, _facts = _table(name)
+    headings = []
     for turn in ("orientation", "planning", "earlier_turns", "summary"):
         assert turns[turn].startswith(turns["system"]), turn
+        before_task, task, _after = turns[turn][len(turns["system"]):].partition(doubles.TASK)
+        lines = [line for line in before_task.split("\n")[:-1] if line.strip()]
+        assert task and len(lines) == 1, (turn, lines)
+        headings.append(lines[0])
+    assert len(set(headings)) == len(headings), headings
     assert turns["orientation"].endswith(core.ORIENTATION.format() + "\n\n" + core.RETRY.format(reason=kept_prompts.RETRY))
     assert turns["planning"].endswith(core_texts.OBJECTIVE)
     earlier = turns["earlier_turns"]
@@ -610,7 +619,10 @@ def test_the_texts_of_the_schedule_on_the_tiny_asset_hold_no_word_of_another_ass
 
 @pytest.mark.parametrize("name", NAMES)
 def test_the_prompts_of_the_fixture_declarations_are_the_files_kept_for_review(name):
-    """The prompts of every fixture declaration are kept as files under data/, so that a change of a text shows in review;
-    kept_prompts.py writes them again. Control: one word of a core constant changed."""
+    """The prompts of every fixture declaration are kept as files under data/, so that a change of a text shows in review, and
+    data/ holds no kept file that no declaration writes; kept_prompts.py writes them again. Control: one word of a core constant
+    changed, or a kept file that the writer no longer writes."""
     for file, text in kept_prompts.kept(name).items():
         assert (kept_prompts.DATA / file).read_text(encoding="utf-8") == text, file
+    written = {file for each in NAMES for file in kept_prompts.kept(each)}
+    assert {path.name for path in kept_prompts.DATA.glob("*.txt")} == written
