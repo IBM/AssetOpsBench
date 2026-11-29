@@ -7,7 +7,9 @@ the call. The call is charged |[u, e_k] \\ B| when e_k > u, and nothing otherwis
 segments of the first start of every tool server, of every failed attempt of a model request and, in the generation_time mode
 on a run with a server outside the environment, of the instants inside a call to such a server or its opening at which no model
 request of the agent is open (O \\ M, the spans of those calls less the agent's model requests, a span or a request still open
-counted up to e_k). The cursor then moves on by the credit of the service alone, u = max(u, min(f_k, max(e_k, u) + g_k)),
+counted up to e_k) and, on every episode of the generation_time mode, of the writes of the trace of the episode (T, the spans
+in which the harness writes trace.jsonl in the agent's process, credited whole, the agent's model requests not taken out).
+The cursor then moves on by the credit of the service alone, u = max(u, min(f_k, max(e_k, u) + g_k)),
 where g_k is the thread time of the serving thread between e_k and f_k and never more than f_k - e_k, so the part of a service
 beyond its credit is charged at the next call. A start [s, r] of a server is credited from s for the main thread's thread time
 between s and r and never more than r - s, and a failed attempt from its start to the start of the next attempt. The module holds the arithmetic alone; the episode module
