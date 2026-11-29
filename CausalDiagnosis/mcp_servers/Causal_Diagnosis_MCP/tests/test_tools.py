@@ -463,7 +463,6 @@ def test_ensure_models_fits_a_missing_file_on_the_data_file_it_is_given(tmp_path
     assert fit.ensure_models(path, facts_path=given) == path and asked == [given]
 
 
-
 def test_the_models_file_is_the_file_models_path_names_when_it_is_asked(tmp_path, monkeypatch):
     """ensure_models and write_models write, and load_models, the yardstick of the realized elimination and the command lines of
     the grade table and of the calibration report read, MODELS_PATH as fit_models holds it when they are called, not when the
@@ -951,6 +950,7 @@ def test_the_models_file_carries_the_code_that_fitted_it_and_a_read_only_process
     with pytest.raises(GeneratedTableMissing, match="precompute_tables.sbatch"):
         fit.ensure_models(path, facts_path=given)
     assert path.read_bytes() == before
+
 
 def test_a_sensor_group_that_names_no_group_channel_or_field_is_refused_with_the_names_to_use(episode):
     """sensor_group names one sensor group, one channel, its field or one of its summary fields. A longer name, such as a list

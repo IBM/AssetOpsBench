@@ -10,7 +10,7 @@ import pytest
 
 from CausalDiagnosis.datasets.hyd_1.hyd_1_tables import HEALTHY, default_facts_path
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import tool_contract as contract
-from CausalDiagnosis.mcp_servers.utils import transcript
+from CausalDiagnosis.mcp_servers.utils import response_levels, transcript
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import episode_start_and_replay as rows
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.aob_tool_contract import TASK_SERVER
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.server import EpisodeStore, build_server
@@ -147,3 +147,31 @@ async def test_a_repeated_profile_opens_with_the_call_that_first_returned_it_and
     assert "unchanged" not in raw_twice and raw_once == raw_twice and raw_once.startswith("{\n")
     lines = [line for line in transcript.read(tmp_path) if line["kind"] == "call"]
     assert lines[0]["body_sha256"] == lines[2]["body_sha256"] and "body_sha256" not in lines[3]
+
+
+def test_a_second_episode_begun_in_the_same_folder_between_two_calls_is_read_from_its_line_0(tmp_path):
+    """first_step reads only the lines written since its last call, and a second episode that transcript.begin writes in the
+    same folder between two calls is read again from line 0, also where its lines up to the offset of the first reading have
+    the same length and end with the same line: the two episodes differ there in line 0 alone, the clock reading of the start.
+    The control: a reading that compares only the last line read takes the second episode for the first, and finds the steps
+    of the calls of the first episode."""
+    path = tmp_path / transcript.NAME
+
+    def call(text):
+        transcript.append(tmp_path, "call", server=TASK_SERVER, tool="get_asset_profile", body_sha256=transcript.text_sha256(text))
+
+    def step(text):
+        return response_levels.first_step(tmp_path, TASK_SERVER, "get_asset_profile", text, key="body_sha256")
+
+    released = transcript.text_sha256("the released file")
+    transcript.begin(tmp_path, wall=START_WALL, released_sha256=released)
+    call("first")
+    call("second")
+    assert step("second") == 2
+    read = path.read_bytes()
+    transcript.begin(tmp_path, wall=START_WALL + 1.0, released_sha256=released)
+    for text in ("other", "second", "first"):
+        call(text)
+    prefix = path.read_bytes()[:len(read)]  # the bytes of the second episode up to the offset of the first reading
+    assert prefix.endswith(b"\n") and prefix.splitlines()[-1] == read.splitlines()[-1] and prefix.splitlines()[0] != read.splitlines()[0]
+    assert [step(text) for text in ("other", "second", "first")] == [1, 2, 3]
