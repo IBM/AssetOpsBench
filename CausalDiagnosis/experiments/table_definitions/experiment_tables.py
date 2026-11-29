@@ -64,18 +64,18 @@ UNREPORTED = {preset: "no row and no supporting ablation plays this preset" for 
 # the server as a reader sees it, while the code keeps its package names
 MCP = "CausalDiagnosis MCP"
 ENVIRONMENT = "CausalDiagnosis environment"  # all six big layers on, the preset of training, as the tables of the agents name it
-PLAN_EXECUTE, AGENT_AS_TOOL, OURS = "plan_execute", "agent_as_tool", "causal"  # the label prefixes of run_episodes.agent_label_of
+PLAN_EXECUTE, AGENT_AS_TOOL, CausalDiagnosis_AGENT = "plan_execute", "agent_as_tool", "causal"  # the label prefixes of run_episodes.agent_label_of
 # the six rows as (label prefix, with the MCP, name), each agent without and then with the MCP, under the names of the designs
 # that the tables of the paper print
 PE = (PLAN_EXECUTE, False, "Plan-and-Execute")
 PE_MCP = (PLAN_EXECUTE, True, f"Plan-and-Execute + {MCP}")
 AAT = (AGENT_AS_TOOL, False, "Agents-as-Tools")
 AAT_MCP = (AGENT_AS_TOOL, True, f"Agents-as-Tools + {MCP}")
-CD = (OURS, False, "CausalDiagnosis agent")
-CD_MCP = (OURS, True, f"CausalDiagnosis agent + {MCP}")
-AGENT_ROWS = (PE, PE_MCP, AAT, AAT_MCP, CD, CD_MCP)
-FRAMEWORK_ROWS = (PE, AAT, CD)  # the three agents without the MCP, which play the framework's tools alone
-MCP_ROWS = (PE_MCP, AAT_MCP, CD_MCP)
+CausalDiagnosis_ROW = (CausalDiagnosis_AGENT, False, "CausalDiagnosis agent")
+CausalDiagnosis_MCP_ROW = (CausalDiagnosis_AGENT, True, f"CausalDiagnosis agent + {MCP}")
+AGENT_ROWS = (PE, PE_MCP, AAT, AAT_MCP, CausalDiagnosis_ROW, CausalDiagnosis_MCP_ROW)
+FRAMEWORK_ROWS = (PE, AAT, CausalDiagnosis_ROW)  # the three agents without the MCP, which play the framework's tools alone
+MCP_ROWS = (PE_MCP, AAT_MCP, CausalDiagnosis_MCP_ROW)
 # the environment ladder plays the three agents with the MCP, the level with the CausalDiagnosis MCP, so that every rung serves the tools its
 # layers need: its first rung is their lines of the main table and its last their lines of the part environment
 LADDER_ROWS = MCP_ROWS
@@ -112,8 +112,8 @@ ROWS_BY_ID = {row_id(row): row for row in AGENT_ROWS}
 AGENT_ABLATIONS = ("Ag1", "Ag2", "Ag3", "Ag10")
 PRICED_ABLATIONS = ("Ag7",)
 PARALLEL_ABLATION = "Ag9"
-ABLATION_PLACES = {**{ablation: (AGENTS_PRESET, (CD_MCP,)) for ablation in AGENT_ABLATIONS},
-                   **{ablation: (PRICED_PRESET, (CD_MCP,)) for ablation in PRICED_ABLATIONS}, PARALLEL_ABLATION: (TRAINING_PRESET, (CD_MCP,)),
+ABLATION_PLACES = {**{ablation: (AGENTS_PRESET, (CausalDiagnosis_MCP_ROW,)) for ablation in AGENT_ABLATIONS},
+                   **{ablation: (PRICED_PRESET, (CausalDiagnosis_MCP_ROW,)) for ablation in PRICED_ABLATIONS}, PARALLEL_ABLATION: (TRAINING_PRESET, (CausalDiagnosis_MCP_ROW,)),
                    "En5": (AGENTS_PRESET, MCP_ROWS), "En9": (AGENTS_PRESET, MCP_ROWS), "En7": (AGENTS_PRESET, AGENT_ROWS),
                    "En6": (TRAINING_PRESET, FRAMEWORK_ROWS), "L1": (TRAINING_PRESET, FRAMEWORK_ROWS), "L2": (TRAINING_PRESET, FRAMEWORK_ROWS),
                    "L3": (TRAINING_PRESET, FRAMEWORK_ROWS), "L5": (TRAINING_PRESET, FRAMEWORK_ROWS), "Sc3": (AGENTS_PRESET, ()), "En4": (AGENTS_PRESET, AGENT_ROWS)}
@@ -133,8 +133,8 @@ def played_cells():
 # the hypotheses of the six rows as (name, row, reference): H1, the CausalDiagnosis agent does better than each AssetOpsBench agent,
 # and H2, the MCP helps every agent. Each holds when the paired differences of HYPOTHESIS_MEASURES lie above zero and every Holm
 # decision of the family of the 14 tests rejects.
-HYPOTHESES = (("H1a", CD, PE), ("H1b", CD, AAT), ("H1c", CD_MCP, PE_MCP), ("H1d", CD_MCP, AAT_MCP),
-              ("H2a", PE_MCP, PE), ("H2b", AAT_MCP, AAT), ("H2c", CD_MCP, CD))
+HYPOTHESES = (("H1a", CausalDiagnosis_ROW, PE), ("H1b", CausalDiagnosis_ROW, AAT), ("H1c", CausalDiagnosis_MCP_ROW, PE_MCP), ("H1d", CausalDiagnosis_MCP_ROW, AAT_MCP),
+              ("H2a", PE_MCP, PE), ("H2b", AAT_MCP, AAT), ("H2c", CausalDiagnosis_MCP_ROW, CausalDiagnosis_ROW))
 HYPOTHESIS_MEASURES = ("diagnosis_all_correct", "pass")  # top-1 and pass
 # H1 under this guidance level, the En7 runs, is reported as a robustness check with a Holm of its own
 ROBUSTNESS_GUIDANCE_LEVEL = 3
@@ -161,7 +161,7 @@ FULL_ENVIRONMENT = tuple((f"F_{chr(ord('a') + i)}", row) for i, row in enumerate
 # of one test on the time to repair in declared cycles; the row with the switch off is ablation Ag9, whose label ends in
 # the suffix of the switch
 PARALLEL_PRESET = TRAINING_PRESET
-PARALLEL_ROW = CD_MCP
+PARALLEL_ROW = CausalDiagnosis_MCP_ROW
 PARALLEL_OFF_SUFFIX = "seq"
 # the other rows of the main table at the level of the MCP of the pair, which the table of the pair sets beside it on the same preset
 PARALLEL_CONTRAST_ROWS = tuple(row for row in AGENT_ROWS if row[1] == PARALLEL_ROW[1] and row != PARALLEL_ROW)

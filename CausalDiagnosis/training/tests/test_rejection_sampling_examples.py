@@ -353,10 +353,10 @@ def test_the_search_finds_the_sampling_runs_of_one_agent_and_fold_by_their_run_j
     """The run order names one command, rejection_sampling_examples.py --search <grid folders> --agent --training-fold, and the
     builder picks the finished sampling runs of that agent and fold from their run.json, whatever the folders are called."""
     grid = tmp_path / "grid"
-    mine = [_run(grid, k, [True]) for k in (1, 2)]
+    sampling_runs = [_run(grid, k, [True]) for k in (1, 2)]
     _run(grid / "x", 1, [True], agent="causal")  # another agent, in a folder below the search depth as well
     other = _run(tmp_path / "grid2", 1, [True], fold=2)
-    assert rft_data.found_runs([grid, tmp_path / "grid2"], "plan_execute", 1) == mine
+    assert rft_data.found_runs([grid, tmp_path / "grid2"], "plan_execute", 1) == sampling_runs
     assert rft_data.found_runs([tmp_path / "grid2"], "plan_execute", 2) == [other]
     with pytest.raises(SystemExit, match="no finished sampling run"):
         rft_data.found_runs([grid], "causal", 2)

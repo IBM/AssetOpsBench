@@ -46,7 +46,7 @@ from CausalDiagnosis.episode_viewer.explorer import cli, data, raw_download, ser
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.experiments.episode_runners import run_episodes
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import CAUSAL_SERVER, METERED_SERVERS
-from CausalDiagnosis.experiments.episode_runners.tests.test_port_rows import NO_PROFILE, OUR_PORTS, STILL_TO_READ, causal_reply, chat_endpoint
+from CausalDiagnosis.experiments.episode_runners.tests.test_port_rows import NO_PROFILE, CausalDiagnosis_PORTS, STILL_TO_READ, causal_reply, chat_endpoint
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.asset_view import profile_view
 from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.tools import answer_levels
 from CausalDiagnosis.mcp_servers.utils import transcript
@@ -122,7 +122,7 @@ def played(tmp_path_factory):
     folder}, md5 of every file of the runs folder right after the plays)."""
     root = tmp_path_factory.mktemp("ports")
     runs = tmp_path_factory.mktemp("runs")
-    for source in (LAYER_PORTS / DEMO, OUR_PORTS / BENCH):
+    for source in (LAYER_PORTS / DEMO, CausalDiagnosis_PORTS / BENCH):
         shutil.copytree(source, root / source.name, ignore=shutil.ignore_patterns("data", "__pycache__"))
     give_token_rate(root / BENCH / "asset.json")
     episodes = {}
@@ -630,7 +630,7 @@ def asset_names():
     their public fields, of every asset of the tree and of the made-up ports of the tests."""
     found = set()
     profiles = [get_profile(a) for a in ports.asset_ids()]
-    for folder in (LAYER_PORTS / DEMO, OUR_PORTS / BENCH):
+    for folder in (LAYER_PORTS / DEMO, CausalDiagnosis_PORTS / BENCH):
         profiles.append(json.loads(next(folder.rglob("asset.json")).read_text()))
     for p in profiles:
         get = (lambda k: p[k]) if isinstance(p, dict) else (lambda k: getattr(p, k))

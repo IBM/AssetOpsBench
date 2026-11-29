@@ -8,7 +8,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment import verifier  #
 from CausalDiagnosis.evaluation.metrics import judge_records  # the one rule of a parsed review
 from CausalDiagnosis.evaluation.metrics import mcp_metrics
 from CausalDiagnosis.evaluation.result_tables import pooling_rules
-from CausalDiagnosis.experiments.table_definitions.experiment_tables import OURS
+from CausalDiagnosis.experiments.table_definitions.experiment_tables import CausalDiagnosis_AGENT
 from CausalDiagnosis.experiments.table_definitions import registered_analysis as registered  # the credit of a declaration that the stored rewards were scored with
 from CausalDiagnosis.evaluation.metrics.table_statistics import rounded as _r  # the one rounding rule of a table cell, which mcp_metrics shares
 from . import episode_files, cell_statistics
@@ -255,7 +255,7 @@ def planned_steps(episode):
     """The planned steps of Table 12 of AssetOpsBench: the plan_steps cell of Plan-Execute and, for the CausalDiagnosis
     agent, which plans more than once in an episode, the steps of all its plans in plans.json. None for an agent without a plan."""
     label, folder = str(episode.get("agent", "")), episode.get("episode_dir")
-    if label.startswith(OURS):
+    if label.startswith(CausalDiagnosis_AGENT):
         plans = read_json(Path(folder) / "plans.json") if folder is not None else None
         return None if plans is None else sum(len(record["plan"].get("steps") or []) for record in plans["plans"])
     if not label.startswith("plan_execute"):

@@ -243,8 +243,8 @@ def test_the_planner_knows_an_agent_by_the_archive_only_when_it_carries_the_pape
     assert result.error is None and [h["agent_name"] for h in result.history] == ["IoTAgent", "SummarizationAgent"]
 
 
-@pytest.mark.parametrize("ours", (False, True))
-def test_the_planner_reads_the_description_of_taskagent_for_the_tools_it_holds_on_every_preset(ours):
+@pytest.mark.parametrize("CausalDiagnosis_mcp", (False, True))
+def test_the_planner_reads_the_description_of_taskagent_for_the_tools_it_holds_on_every_preset(CausalDiagnosis_mcp):
     """On every preset of the grid files at both levels the planner's description of TaskAgent is the description for the task
     tools the row lists, and it is the agent's fixed text exactly where TaskAgent holds every task tool."""
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract as layer_contract
@@ -254,13 +254,13 @@ def test_the_planner_reads_the_description_of_taskagent_for_the_tools_it_holds_o
     spec = {s.name: s for s in sub_agent_registry.registration(("iot", "task"), "rig")}["TaskAgent"]
     every, fixed = set(layer_contract.entries(layer_contract.TASK_SERVER)), []
     for preset in PRESETS:
-        names = layer_contract.tools_for(layer_contract.TASK_SERVER, preset_config(preset, diagnostics_server=ours))
+        names = layer_contract.tools_for(layer_contract.TASK_SERVER, preset_config(preset, diagnostics_server=CausalDiagnosis_mcp))
         held = [types.SimpleNamespace(name=name) for name in names]
         name, description = runner_module.plan_agent(spec, held)
         assert (name, description) == ("TaskAgent", spec.description_for(held)), preset
         assert (description == spec.description) == (set(names) == every), preset
         fixed.append(description == spec.description)
-    assert any(fixed) == ours and not all(fixed)  # the fixed text on the rows with the MCP that list every task tool alone
+    assert any(fixed) == CausalDiagnosis_mcp and not all(fixed)  # the fixed text on the rows with the MCP that list every task tool alone
 
 
 def test_the_steps_of_a_run_are_the_plan_steps_it_reached(tmp_path):

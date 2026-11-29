@@ -123,7 +123,7 @@ def test_a_finished_run_covers_a_line_only_on_the_serving_setup_of_the_job_that_
     training of the part training never count as runs of the part environment, and outside a job the setup checks nothing."""
     for name in ("HYD_ENDPOINT_FILE", "ENDPOINT_FILE"):
         monkeypatch.delenv(name, raising=False)
-    line = run_lines.run_line(design.TRAINING_PRESET, design.CD_MCP) + " --replicate 1"
+    line = run_lines.run_line(design.TRAINING_PRESET, design.CausalDiagnosis_MCP_ROW) + " --replicate 1"
     assert "lora_adapters" not in pending_lines.expected(line)
     fields = {}
     for adapters in (0, 6):
@@ -154,8 +154,8 @@ def test_the_agents_table_and_h2_prime_read_the_full_environment_on_the_server_w
     passes, and again beside the adapters, where it fails: AGENTS holds both as rows of their own, the agents table reads the first,
     and H2' pairs it with the agent without the MCP on all six big layers on the same server, five pairs and not ten."""
     runs = tmp_path / "runs"
-    for name, row, adapters, passes in (("env_cd_mcp", design.CD_MCP, 0, True), ("train_cd_mcp", design.CD_MCP, 2, False),
-                                        ("top_cd", design.CD, 0, False)):
+    for name, row, adapters, passes in (("env_cd_mcp", design.CausalDiagnosis_MCP_ROW, 0, True), ("train_cd_mcp", design.CausalDiagnosis_MCP_ROW, 2, False),
+                                        ("top_cd", design.CausalDiagnosis_ROW, 0, False)):
         _run(runs, name, [_episode(s, row, design.TRAINING_PRESET, block=COMBINATIONS[s], **{"pass": passes}) for s in SEEDS],
              _meta(design.TRAINING_PRESET, lora_adapters=adapters))
     tables, page, _ = _aggregated(tmp_path, runs)

@@ -20,7 +20,7 @@ from CausalDiagnosis.evaluation.result_tables import paper_tables as main_tables
 from CausalDiagnosis.experiments.run_verification import verify_results_folder as verify_results
 from CausalDiagnosis.experiments.episode_runners.episode_launchers import DEFAULT_RANKING_MODEL
 from CausalDiagnosis.experiments.episode_runners.servers_of_a_run import METERED_SERVERS, RIG_SERVER
-from CausalDiagnosis.experiments.table_definitions.experiment_tables import ABLATION_PLACES, ARM_PRESETS, AAT, AAT_MCP, AS_RELEASED, CD, CD_MCP, FULL_ENVIRONMENT, H2_PRIME, HYPOTHESES, LADDER, LADDER_NAMES, LADDER_ROWS, H2_PRIME_MEASURES, PARALLEL_CONTRAST_ROWS, PE, PE_MCP, POLICY_TABLE_POLICIES, REFERENCE_POLICIES, AGENTS_PRESET, AGENT_LINES, AGENT_ROWS, TRAINING_BASELINES, TRAINING_COMPARISONS, TRAINING_FOLD_KEY, TRAINING_FOLDS, TRAINING_PRESET, TRAINING_ROWS, TRAINING_VARIANT_KEY, TRAINING_VARIANTS, VARIANT_NAMES, VISIT_FIELDS, VISITS
+from CausalDiagnosis.experiments.table_definitions.experiment_tables import ABLATION_PLACES, ARM_PRESETS, AAT, AAT_MCP, AS_RELEASED, CausalDiagnosis_ROW, CausalDiagnosis_MCP_ROW, FULL_ENVIRONMENT, H2_PRIME, HYPOTHESES, LADDER, LADDER_NAMES, LADDER_ROWS, H2_PRIME_MEASURES, PARALLEL_CONTRAST_ROWS, PE, PE_MCP, POLICY_TABLE_POLICIES, REFERENCE_POLICIES, AGENTS_PRESET, AGENT_LINES, AGENT_ROWS, TRAINING_BASELINES, TRAINING_COMPARISONS, TRAINING_FOLD_KEY, TRAINING_FOLDS, TRAINING_PRESET, TRAINING_ROWS, TRAINING_VARIANT_KEY, TRAINING_VARIANTS, VARIANT_NAMES, VISIT_FIELDS, VISITS
 from CausalDiagnosis.datasets.dataset_loader.profile_registry import get_profile
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.episode_config import DEFAULT_ASSET
 from evaluation.scorers import llm_judge
@@ -169,7 +169,7 @@ def _environment_lines(root):
 
 # per row of AGENT_ROWS, whether it passes every start or none and whether it gets every diagnosis right or none, a pass needing the right
 # diagnosis, which Agent-As-Tool with the MCP gets without restoring the rig
-PASSES = {PE: False, PE_MCP: True, AAT: True, AAT_MCP: False, CD: True, CD_MCP: True}
+PASSES = {PE: False, PE_MCP: True, AAT: True, AAT_MCP: False, CausalDiagnosis_ROW: True, CausalDiagnosis_MCP_ROW: True}
 TOP1 = {**PASSES, AAT_MCP: True}
 # per hypothesis of HYPOTHESES on the rows of _all_or_none_rows: the paired difference of top-1 with its Holm p, then those of pass. Six
 # of the 14 tests differ on every start, each with the exact sign flip p = 2 / 32 over the five blocks, which Holm over the 14 raises to
@@ -185,8 +185,8 @@ def _all_or_none_rows(root, rows=AGENT_ROWS):
         _run(root, FOLDERS[row], [_episode(s, row, diagnosis_all_correct=TOP1[row], **{"pass": PASSES[row]}) for s in SEEDS], _meta())
 
 
-LADDER_PASS = {PE_MCP: (0, 1, 0, 1, 0, 1), AAT_MCP: (0, 1, 1, 0, 0, 1), CD_MCP: (0, 1, 1, 1, 0, 1)}  # per preset of LADDER, whether the row passes every start or none
-BASELINE_PASS = {PE: 1, AAT: 1, CD: 1}  # whether a row of TRAINING_BASELINES passes every start or none
+LADDER_PASS = {PE_MCP: (0, 1, 0, 1, 0, 1), AAT_MCP: (0, 1, 1, 0, 0, 1), CausalDiagnosis_MCP_ROW: (0, 1, 1, 1, 0, 1)}  # per preset of LADDER, whether the row passes every start or none
+BASELINE_PASS = {PE: 1, AAT: 1, CausalDiagnosis_ROW: 1}  # whether a row of TRAINING_BASELINES passes every start or none
 
 
 def _rung_runs(root, p, rows, passes_of):
@@ -197,7 +197,7 @@ def _rung_runs(root, p, rows, passes_of):
     preset = LADDER[p]
     for a, row in enumerate(rows):
         passes = bool(passes_of[row])
-        run = _run(root, f"{preset}_{FOLDERS[row]}", [_episode(s, row, preset, diagnosis_all_correct=passes or row[0] == CD[0], cost_normalized=p + 1 + a / 10,
+        run = _run(root, f"{preset}_{FOLDERS[row]}", [_episode(s, row, preset, diagnosis_all_correct=passes or row[0] == CausalDiagnosis_ROW[0], cost_normalized=p + 1 + a / 10,
                                                             **{"pass": passes}) for s in SEEDS], _meta(preset))
         _judged(run, {**ALL_TRUE, "task_completion": 5 if p else 0, "data_retrieval_accuracy": a})
 
@@ -246,13 +246,13 @@ VARIANTS = TRAINING_VARIANTS
 # top-1 part there
 TRAINED = {PE_MCP: {variant: (outcome, outcome) for variant, outcome in zip(VARIANTS, (False, True, False, True, True, False), strict=True)},
            AAT_MCP: {variant: (outcome, True) for variant, outcome in zip(VARIANTS, (False, False, False, True, True, True), strict=True)},
-           CD_MCP: dict.fromkeys(VARIANTS, ("single", "single"))}
+           CausalDiagnosis_MCP_ROW: dict.fromkeys(VARIANTS, ("single", "single"))}
 # per row of TRAINING_ROWS, the differences of pass and of top-1 of each comparison of TRAINING_COMPARISONS on the runs of _training_runs,
 # the same on every start, since every outcome holds on all starts or on none or on the single fault starts under every variant of a row,
 # so the same over all five, which decide, on each stratum and on each fold. Twelve of the 30 tests differ on each of their
 # five blocks, each with the exact sign flip p = 2 / 32, which Holm over the 30 raises to one, as five blocks can decide no test of a
 # family of 30, and the 18 others on none, with p = 1
-TRAINING_PAIRS_BY_HAND = {PE_MCP: ((1, 1),) * 5, AAT_MCP: ((0, 0), (0, 0), (1, 0), (1, 0), (0, 0)), CD_MCP: ((0, 0),) * 5}
+TRAINING_PAIRS_BY_HAND = {PE_MCP: ((1, 1),) * 5, AAT_MCP: ((0, 0), (0, 0), (1, 0), (1, 0), (0, 0)), CausalDiagnosis_MCP_ROW: ((0, 0),) * 5}
 TRAINING_RESAMPLES, HOLM_DIFFERS = 200, "1.000"
 
 
@@ -280,7 +280,7 @@ RECORDS = {**{(PE_MCP, "ft", fold): {"adapter": {"training": {**_adapter(fold, 9
            **{(PE_MCP, "ft_gepa", fold): {"adapter": {"training": _adapter(fold, 900, 6 - 3 * fold, optimizer_steps=30)},
                                           "task_block": {"candidates_played": 9, VISITS: 2 + 2 * fold}} for fold in TRAINING_FOLDS},
            **{(PE_MCP, "ft_unfiltered", fold): {"adapter": {"training": _adapter(fold, 950, 4 + fold, control_trajectories=120)}} for fold in TRAINING_FOLDS},
-           **{(CD_MCP, "ft", fold): {"adapter": {"training": {"episodes_sampled": 400, "kept_by_filter": 150, "examples": 1100}}} for fold in TRAINING_FOLDS},
+           **{(CausalDiagnosis_MCP_ROW, "ft", fold): {"adapter": {"training": {"episodes_sampled": 400, "kept_by_filter": 150, "examples": 1100}}} for fold in TRAINING_FOLDS},
            **{(PE_MCP, "gepa_score_only", fold): {"task_block": {"candidates_played": 12, "card": "score_only", VISITS: 7 + fold}} for fold in TRAINING_FOLDS}}
 # the budget table of the runs of _record_runs and the table of the training episodes through a test combination of the runs of every
 # trained variant, one line per row of TRAINING_ROWS and fold, its columns in the order GEPA, GEPA on the score alone, fine-tuning,
@@ -314,7 +314,7 @@ def _training_runs(root, rows=TRAINING_ROWS, variants=None):
 
 def _record_runs(root):
     """The trained runs that carry a record, the fine tuned and the GEPA runs of Plan-Execute and of the CausalDiagnosis agent with the MCP."""
-    _training_runs(root, (PE_MCP, CD_MCP), ("ft", "gepa"))
+    _training_runs(root, (PE_MCP, CausalDiagnosis_MCP_ROW), ("ft", "gepa"))
 
 
 def _every_table(root):
@@ -525,7 +525,7 @@ def test_the_judge_columns_refuse_another_protocol_and_count_an_episode_without_
     rows = {row: _table(page, "agents")[_line_index(row, AGENTS_PRESET)] for row in AGENT_ROWS}
     assert rows[PE][1].startswith("100.0") and rows[PE_MCP][1:4] == ["protocol single"] * 3
     assert rows[AAT][1:4] == [f"80.0 {PM} {100 * pending[f'{metric}_se']:.1f}" for metric in aggregate.JUDGE_CRITERIA]
-    assert rows[AAT_MCP][1:4] == ["no judge"] * 3 and rows[CD][1:] == rows[CD_MCP][1:] == ["no run"] * 6
+    assert rows[AAT_MCP][1:4] == ["no judge"] * 3 and rows[CausalDiagnosis_ROW][1:] == rows[CausalDiagnosis_MCP_ROW][1:] == ["no run"] * 6
     assert "In `tab:agents`, 0 judge calls without a parsed review and 1 episode without a judge record count as false on every criterion." in page.split("### Tables of the body")[0]
     assert (pending["n"], pending["task_completion_n"], pending["episodes_without_record"], pending["task_completion"], pending["task_completion_majority"]) == (5, 5, 1, 0.8, 0.8)
     assert {(r["agent"], r["judge_protocol"]) for r in tables["JUDGE"]} == {(f"plan_execute_{MODEL}", "paper"), (f"plan_execute_{MODEL}", "single"), (f"agent_as_tool_{MODEL}", "paper")}
@@ -728,7 +728,7 @@ def test_a_holm_p_below_one_in_a_thousand_prints_as_a_bound(tmp_path):
     resamples, which Holm over the fourteen tests of the registered family, the twelve without a run at p = 1, raises to 0.875. A Holm p
     below 0.001, which takes more blocks, prints as the bound. The comparisons without both arms say no run."""
     runs = tmp_path / "runs"
-    _all_or_none_rows(runs, (PE, CD))
+    _all_or_none_rows(runs, (PE, CausalDiagnosis_ROW))
     tables, page, results = _aggregated(tmp_path, runs, resamples=5000)
     h1a, = [r for r in tables["AGENTS_pairs"] if r["hypothesis"] != "scoring"]
     assert (h1a["hypothesis"], h1a["family_tests"], h1a["pass_p"], h1a["pass_holm_p"], h1a["diagnosis_all_correct_holm_p"]) == ("H1a", 14, 0.0625, 0.875, 0.875)
@@ -746,7 +746,7 @@ def test_the_ladder_holds_the_three_agents_with_the_mcp_on_six_settings_with_the
     runs = tmp_path / "runs"
     _ladder_runs(runs)
     # the CausalDiagnosis agent without the MCP on the priced row is no line of the ladder, which plays the agents with it
-    _run(runs, "priced_cd_bare", [_episode(s, CD, "priced", diagnosis_all_correct=False, cost_normalized=9, **{"pass": False}) for s in SEEDS], _meta("priced"))
+    _run(runs, "priced_cd_bare", [_episode(s, CausalDiagnosis_ROW, "priced", diagnosis_all_correct=False, cost_normalized=9, **{"pass": False}) for s in SEEDS], _meta("priced"))
     _, page, results = _aggregated(tmp_path, runs)
     assert all(server for _, server, _ in LADDER_ROWS)
     rows = _table(page, "ladder")
@@ -755,7 +755,7 @@ def test_the_ladder_holds_the_three_agents_with_the_mcp_on_six_settings_with_the
     expected = []
     for a, row in enumerate(LADDER_ROWS):
         for p, passes in enumerate(LADDER_PASS[row]):
-            expected.append([f"{100.0 * bool(p):.1f} {PM} 0.0", f"{20.0 * a:.1f} {PM} 0.0", f"100.0 {PM} 0.0", f"{100.0 * (passes or row == CD_MCP):.1f} {PM} 0.0",
+            expected.append([f"{100.0 * bool(p):.1f} {PM} 0.0", f"{20.0 * a:.1f} {PM} 0.0", f"100.0 {PM} 0.0", f"{100.0 * (passes or row == CausalDiagnosis_MCP_ROW):.1f} {PM} 0.0",
                              f"{100.0 * passes:.1f} {PM} 0.0", f"{p + 1 + a / 10:.2f} {PM} 0.00"])
     assert [row[2:] for row in rows] == expected
     assert _lines(page, "ladder")[0] == ["Agent", "Setting", "TC (%)", "DRA (%)", "RV (%)", "Top-1 (%)", "Pass (%)", "Cost / oracle"]
@@ -797,7 +797,7 @@ def test_the_training_tables_print_every_episode_the_two_strata_and_each_fold_un
         passes = bool(BASELINE_PASS[baseline])  # _baseline_runs, passing every start or none, the diagnosis right wherever it passes
         # its judge answers true on task completion and result verification in all five calls and on data retrieval in a of them
         judged = ["100.0", f"{20 * TRAINING_BASELINES.index(baseline):.1f}", "100.0"]
-        expected.append(judged + [f"{100.0 * outcome:.1f}" for outcome in (passes or baseline == CD, passes) for _ in range(3)])
+        expected.append(judged + [f"{100.0 * outcome:.1f}" for outcome in (passes or baseline == CausalDiagnosis_ROW, passes) for _ in range(3)])
         for variant in VARIANTS:
             passes, right = TRAINED[row][variant]
             cells = ["100.0"] * 3  # the judge of _training_runs answers true in every call
@@ -887,7 +887,7 @@ def test_the_execution_efficiency_splits_the_steps_and_the_runtime_by_the_fault_
 
 def test_a_fault_count_without_episodes_keeps_its_row_with_empty_cells(tmp_path):
     runs = tmp_path / "runs"
-    _run(runs, FOLDERS[CD_MCP], [_episode(s, CD_MCP, wall_s=7, tool_calls=4) for s in (0, 1)], _meta())
+    _run(runs, FOLDERS[CausalDiagnosis_MCP_ROW], [_episode(s, CausalDiagnosis_MCP_ROW, wall_s=7, tool_calls=4) for s in (0, 1)], _meta())
     tables, page, _ = _aggregated(tmp_path, runs)
     split = {r["faults"]: r for r in tables["EFFICIENCY"]}
     assert (split["single"]["n"], split["single"]["wall_s"], split["two"]["n"], split["two"]["tool_invocations"], split["two"]["tool_invocations_n"]) == (2, 7.0, 0, "", 0)
@@ -961,10 +961,10 @@ def test_a_fold_without_an_adapter_reads_the_runs_of_no_training_and_its_cells_c
     model that holds out fold 1, their cells carry a dagger, their differences against no training on that fold are zero, and the budget
     table prints the gate of the marker. Fold 2 trained its adapters as usual."""
     runs = tmp_path / "runs"
-    _training_runs(runs, (CD_MCP,), (AS_RELEASED, "gepa", "gepa_score_only"))
+    _training_runs(runs, (CausalDiagnosis_MCP_ROW,), (AS_RELEASED, "gepa", "gepa_score_only"))
     for variant in ("ft", "ft_gepa", "ft_unfiltered"):
         trained_fold = 2  # the model that holds out fold 2 plays the starts of fold 2 and trained its adapter
-        _run(runs, f"train_cd_{variant}_f{trained_fold}", [_episode(s, CD_MCP, TRAINING_PRESET, block=COMBINATIONS[s], **{"pass": True})
+        _run(runs, f"train_cd_{variant}_f{trained_fold}", [_episode(s, CausalDiagnosis_MCP_ROW, TRAINING_PRESET, block=COMBINATIONS[s], **{"pass": True})
                                                           for s in SEEDS if FOLD_OF_SEED[s] == trained_fold],
              _meta(TRAINING_PRESET, **{TRAINING_VARIANT_KEY: variant, TRAINING_FOLD_KEY: trained_fold}))
         _run(runs, f"marker_cd_{variant}_f1", [], _meta(TRAINING_PRESET, **{TRAINING_VARIANT_KEY: variant, TRAINING_FOLD_KEY: 1, "agent_label": f"causal_{MODEL}",
@@ -992,8 +992,8 @@ def test_a_fold_without_an_adapter_reads_the_runs_of_no_training_and_its_cells_c
                for cell in lines[(NAMES[5], variant)][2:])
     assert not any(main_tables.DAGGER in cell for cell in lines[(NAMES[5], "GEPA")])
     other = tmp_path / "other"
-    _training_runs(other, (CD_MCP,), (AS_RELEASED,))
-    _run(other, "train_cd_ft_f1", [_episode(s, CD_MCP, TRAINING_PRESET, block=COMBINATIONS[s]) for s in SEEDS if FOLD_OF_SEED[s] == 1],
+    _training_runs(other, (CausalDiagnosis_MCP_ROW,), (AS_RELEASED,))
+    _run(other, "train_cd_ft_f1", [_episode(s, CausalDiagnosis_MCP_ROW, TRAINING_PRESET, block=COMBINATIONS[s]) for s in SEEDS if FOLD_OF_SEED[s] == 1],
          _meta(TRAINING_PRESET, **{TRAINING_VARIANT_KEY: "ft", TRAINING_FOLD_KEY: 1}))
     _run(other, "marker_cd_ft_f1", [], _meta(TRAINING_PRESET, **{TRAINING_VARIANT_KEY: "ft", TRAINING_FOLD_KEY: 1, "agent_label": f"causal_{MODEL}",
          "diagnostics_server": True, "adapter": {"trained": False, "gate": _gate(1, False)}}))
@@ -1007,7 +1007,7 @@ def test_the_budget_table_reads_run_json_of_the_trained_runs_per_fold_and_says_n
     without a trained run says no record, and a field that none of its trained runs carries says none. The optimizer steps stay in
     TRAINING_RECORD.csv and leave the table, as the paper prints it."""
     runs = tmp_path / "runs"
-    _run(runs, FOLDERS[CD_MCP], [_episode(s, CD_MCP) for s in SEEDS], _meta())
+    _run(runs, FOLDERS[CausalDiagnosis_MCP_ROW], [_episode(s, CausalDiagnosis_MCP_ROW) for s in SEEDS], _meta())
     _record_runs(runs)
     tables, page, results = _aggregated(tmp_path, runs)
     assert [(r["agent"], r["fold"]) for r in tables["TRAINING_RECORD"]] == [(f"{agent}_{MODEL}", fold) for agent in ("causal", "plan_execute") for fold in TRAINING_FOLDS]
@@ -1032,7 +1032,7 @@ def test_the_training_episodes_through_a_test_combination_print_per_agent_and_fo
     each loop of GEPA, the kept episodes of fine-tuning and the episodes of its control, from run.json of the trained runs (RECORDS), in the
     order of the paper and with the agent named on the line of fold 1."""
     runs = tmp_path / "runs"
-    _training_runs(runs, (PE_MCP, CD_MCP), VARIANTS[1:])
+    _training_runs(runs, (PE_MCP, CausalDiagnosis_MCP_ROW), VARIANTS[1:])
     tables, page, results = _aggregated(tmp_path, runs)
     assert list(VISIT_FIELDS) == list(VARIANTS[1:]) and VISIT_FIELDS["ft"] == VISITS
     assert _lines(page, "hazard")[0] == ["Agent", "Fold", *(VARIANT_NAMES[variant] for variant in VISIT_FIELDS)]
@@ -1133,7 +1133,7 @@ def test_the_offline_table_reads_its_prehistory_from_the_rows():
 
 def test_verify_results_rebuilds_from_the_offline_table_the_pages_read_and_names_a_changed_one(tmp_path):
     runs = tmp_path / "runs"
-    _run(runs, FOLDERS[CD_MCP], [_episode(s, CD_MCP) for s in SEEDS], _meta())
+    _run(runs, FOLDERS[CausalDiagnosis_MCP_ROW], [_episode(s, CausalDiagnosis_MCP_ROW) for s in SEEDS], _meta())
     _offline(tmp_path / "results", [f"5,{r},470,0.6,0.5,3,0.9,0.25,8,0.3,0.2" for r in main_tables.OFFLINE_READINGS])
     _, page, results = _aggregated(tmp_path, runs)
     assert _table(page, "mcpoffline")[0][1:3] == ["0.60", "0.50 of 470 episodes"]
@@ -1169,25 +1169,25 @@ def test_a_read_that_writes_its_pages_elsewhere_prints_the_offline_table_of_the_
 def test_an_ablation_line_and_another_clock_mode_stay_out_of_the_tables_of_the_main_comparison(tmp_path):
     runs = tmp_path / "runs"
     _six_rows(runs)
-    _run(runs, "guidance1", [_episode(s, CD, guidance_level=1, **{"pass": True}) for s in SEEDS], _meta())
-    _run(runs, "instant", [_episode(s, CD, clock_mode="instant", **{"pass": True}) for s in SEEDS], _meta())
+    _run(runs, "guidance1", [_episode(s, CausalDiagnosis_ROW, guidance_level=1, **{"pass": True}) for s in SEEDS], _meta())
+    _run(runs, "instant", [_episode(s, CausalDiagnosis_ROW, clock_mode="instant", **{"pass": True}) for s in SEEDS], _meta())
     tables, page, _ = _aggregated(tmp_path, runs)
     assert len(tables["AGENTS"]) == 8
-    assert _table(page, "agents")[_line_index(CD, AGENTS_PRESET)][5].startswith(f"80.0 {PM} ") and f"{MODEL}, 5 episodes per line." in _caption(page, "agents")
+    assert _table(page, "agents")[_line_index(CausalDiagnosis_ROW, AGENTS_PRESET)][5].startswith(f"80.0 {PM} ") and f"{MODEL}, 5 episodes per line." in _caption(page, "agents")
 
 
 def test_a_row_without_a_run_says_so_and_the_episodes_of_the_caption_name_a_range(tmp_path):
     runs = tmp_path / "runs"
-    _run(runs, FOLDERS[CD_MCP], [_episode(s, CD_MCP) for s in SEEDS], _meta())
+    _run(runs, FOLDERS[CausalDiagnosis_MCP_ROW], [_episode(s, CausalDiagnosis_MCP_ROW) for s in SEEDS], _meta())
     _run(runs, FOLDERS[PE], [_episode(s, PE) for s in range(3)], _meta())
     _, page, _ = _aggregated(tmp_path, runs)
-    rows, ours = _table(page, "agents"), _line_index(CD_MCP, AGENTS_PRESET)
-    assert all(row[1:] == ["no run"] * 6 for i, row in enumerate(rows) if i not in (0, ours)) and rows[0][4] == f"100.0 {PM} 0.0"
+    rows, CausalDiagnosis_line = _table(page, "agents"), _line_index(CausalDiagnosis_MCP_ROW, AGENTS_PRESET)
+    assert all(row[1:] == ["no run"] * 6 for i, row in enumerate(rows) if i not in (0, CausalDiagnosis_line)) and rows[0][4] == f"100.0 {PM} 0.0"
     # a row with a run says none where its episodes hold no value, as for pass^k on starts that each hold a combination of their own,
     # for the model calls and the unmatched evidence here and for the strata of a start without a label, while an empty verified outcome
     # of a played episode counts as a failure, as the success does here
-    assert rows[ours][1:] == ["no judge"] * 3 + [f"100.0 {PM} 0.0", f"100.0 {PM} 0.0", "none"]
-    assert _table(page, "agentmeasures")[ours][2:6] == [f"0.0 {PM} 0.0"] * 3 + ["none"] and _table(page, "judgeagree")[5][-2] == "none"
+    assert rows[CausalDiagnosis_line][1:] == ["no judge"] * 3 + [f"100.0 {PM} 0.0", f"100.0 {PM} 0.0", "none"]
+    assert _table(page, "agentmeasures")[CausalDiagnosis_line][2:6] == [f"0.0 {PM} 0.0"] * 3 + ["none"] and _table(page, "judgeagree")[5][-2] == "none"
     assert _table(page, "strata")[5][1:] == ["none"] * 6 and _table(page, "strata")[1][1:] == ["no run"] * 6
     assert f"{MODEL}, 3 to 5 episodes per line." in _caption(page, "agents")
 
@@ -1197,11 +1197,11 @@ def test_the_tables_repeat_per_model_with_granite_first_and_name_a_second_episod
     _six_rows(runs)
     _run(runs, "alpha", [_row(s, agent="causal_alpha", model="alpha", config=AGENTS_PRESET, clock_mode="declared", diagnostics_server=True,
                               ranking_model=DEFAULT_RANKING_MODEL, **{"pass": True}) for s in SEEDS], _meta(model="alpha"))
-    _run(runs, "seeds", [_episode(s, CD_MCP, guidance_level=1) for s in SEEDS], _meta(starts="combinations"))
+    _run(runs, "seeds", [_episode(s, CausalDiagnosis_MCP_ROW, guidance_level=1) for s in SEEDS], _meta(starts="combinations"))
     _, page, results = _aggregated(tmp_path, runs)
     assert page.index(f"## {MODEL}\n") < page.index("## alpha\n") and page.count("(`tab:agents`)\n") == 2
     alpha = page.split("## alpha\n")[1]
-    assert _table(alpha, "agents")[_line_index(CD_MCP, AGENTS_PRESET)][5] == f"100.0 {PM} 0.0" and _table(alpha, "agents")[0][5] == "no run"
+    assert _table(alpha, "agents")[_line_index(CausalDiagnosis_MCP_ROW, AGENTS_PRESET)][5] == f"100.0 {PM} 0.0" and _table(alpha, "agents")[0][5] == "no run"
     assert "The episode sets of the runs of the six rows are combinations and evaluation, master seed 42." in page
     assert "The episode set of the runs of the six rows is evaluation, master seed 42." in alpha
     assert _latex(results).count(r"\clearpage") == 1
@@ -1430,8 +1430,8 @@ def test_the_results_index_names_the_row_behind_every_line(tmp_path):
         return [csvs[name][row - 1] for name, row in sorted({(entry["csv"], entry["row"]) for entry in lines
                                                              if (entry["table"], entry["line"]) == (table, line) and entry["csv"] in (csv_name or entry["csv"],)})]
 
-    ours, = behind("agents", NAMES[5], "AGENTS.csv")
-    assert (ours["agent"], ours["diagnostics_server"], ours["config"], ours["clock_mode"]) == (f"causal_{MODEL}", "True", AGENTS_PRESET, "declared")
+    CausalDiagnosis_row, = behind("agents", NAMES[5], "AGENTS.csv")
+    assert (CausalDiagnosis_row["agent"], CausalDiagnosis_row["diagnostics_server"], CausalDiagnosis_row["config"], CausalDiagnosis_row["clock_mode"]) == (f"causal_{MODEL}", "True", AGENTS_PRESET, "declared")
     number = next(line["row"] for line in lines if (line["table"], line["line"], line["csv"]) == ("agents", NAMES[5], "AGENTS.csv"))
     assert index["tables"]["AGENTS.csv"][number - 1]["episodes"] == [f"cd_mcp/seed{s:06d}" for s in SEEDS]
     judged, = behind("agents", NAMES[3], "JUDGE.csv")
@@ -1490,7 +1490,7 @@ def test_verify_results_rebuilds_the_budget_table_from_the_trained_runs_that_the
     """verify_results links the run folders that INDEX.json lists into a scratch root, the trained runs among them, whose run.json holds
     the record the budget table reads, so its rebuild matches without any file at the runs root."""
     runs = tmp_path / "runs"
-    _run(runs, FOLDERS[CD_MCP], [_episode(s, CD_MCP) for s in SEEDS], _meta())
+    _run(runs, FOLDERS[CausalDiagnosis_MCP_ROW], [_episode(s, CausalDiagnosis_MCP_ROW) for s in SEEDS], _meta())
     _record_runs(runs)
     assert not [path for path in runs.iterdir() if path.is_file()]
     _, page, results = _aggregated(tmp_path, runs)
@@ -1505,11 +1505,11 @@ def test_the_aggregate_tables_beside_the_main_tables_keep_the_planned_steps_the_
     task completion, whose ten pairs agree 3 + 1 times, and in all five on the other criteria."""
     runs = tmp_path / "runs"
     pe = _run(runs, FOLDERS[PE], [_episode(s, PE, plan_steps=0 if s == 4 else 4, input_tokens=1000, output_tokens=100, llm_calls=3) for s in SEEDS], _meta())
-    cd = _run(runs, FOLDERS[CD], [_episode(s, CD, input_tokens=1000, output_tokens=200, llm_calls=7) for s in SEEDS], _meta())
-    for folder in (pe, cd):
+    CausalDiagnosis_run = _run(runs, FOLDERS[CausalDiagnosis_ROW], [_episode(s, CausalDiagnosis_ROW, input_tokens=1000, output_tokens=200, llm_calls=7) for s in SEEDS], _meta())
+    for folder in (pe, CausalDiagnosis_run):
         _judged(folder, {**ALL_TRUE, "task_completion": 3})
     for s in SEEDS:
-        _plans(cd / f"seed{s:06d}", 3, 2)
+        _plans(CausalDiagnosis_run / f"seed{s:06d}", 3, 2)
     tables, page, _ = _aggregated(tmp_path, runs)
     plans = {r["agent"]: r for r in tables["PLANS"]}
     planner = plans[f"plan_execute_{MODEL}"]

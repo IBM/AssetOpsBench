@@ -63,7 +63,7 @@ SAMPLED = (1 + CONFIG["minimum"]["extension_rounds"]) * CONFIG["samples_per_stat
 PORT_CONSTANTS = {port_examples: ("PAPER_SUPERVISOR", "TASK_SUPERVISOR", "CAUSAL_SUPERVISOR", "IOT_RIG", "IOT_REPRO", "TSFM_REPRO",
                                    "FMSR_RIG", "FMSR_REPRO", "WO_RIG", "WO_REPRO", "TASK_TOOLS", "CAUSAL_TOOLS"),
                   # the shown names of the tools, which every prompt of a port holds
-                  sub_agent_registry: ("PAPER", "OURS", "SURFACES", "SUPERVISOR_STEPS", "REFLECTIONS"),
+                  sub_agent_registry: ("PAPER", "CausalDiagnosis_DESCRIPTIONS", "SURFACES", "SUPERVISOR_STEPS", "REFLECTIONS"),
                   react_tool_adapter: ("RESERVED", "ENGINE_WORDS"),
                   # the paper-era Plan-Execute that plan_execute plays
                   pe_port_prompts: ("INVALID_PLAN", "PLANNER", "REVIEWER", "SUMMARIZER"),

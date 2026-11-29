@@ -118,9 +118,9 @@ def change_sentences(ep, events):
     out = []
     executed = sorted({e["t_start"] for e in events if e["event"] == "work_order_executed"})
     closed = [e for e in events if e["event"] == "work_order_closed"]
-    mine = [e for e in closed if e.get("source") == "agent"]
+    agent_closes = [e for e in closed if e.get("source") == "agent"]
     by_t = {}
-    for e in mine:
+    for e in agent_closes:
         by_t.setdefault(e["t_start"], []).append(e["id"])
     closes = formatting.joined(f"{formatting.joined(ids)} at cycle {t}" for t, ids in by_t.items())
     server = "AssetOpsBench's iot server" if ep.aob else "the action server"
@@ -135,9 +135,9 @@ def change_sentences(ep, events):
     if failures:
         out.append(f"{'A failure' if len(failures) == 1 else 'Failures'} fired at cycle {formatting.joined(e['t_start'] for e in failures)}, adding "
                    f"{formatting.joined(formatting.num(e.get('cost')) for e in failures)} to the cost, without telling the agent which component failed.")
-    if not mine:
+    if not agent_closes:
         return out
-    first_close, last_close = min(e["t_start"] for e in mine), max(e["t_start"] for e in mine)
+    first_close, last_close = min(e["t_start"] for e in agent_closes), max(e["t_start"] for e in agent_closes)
     observations = ep.released.get("observations") or []
     seen_before = [o for o in observations if o["t"] < first_close]
     seen_after = [o for o in observations if o["t"] >= last_close]

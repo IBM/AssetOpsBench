@@ -277,14 +277,14 @@ def gate(root):
     if len({json.dumps(meta.get("seeds")) for meta, _run in runs.values()}) > 1:
         raise SystemExit(f"{', '.join(run.name for _meta, run in runs.values())} play other seeds, and the gate compares the rows on the same episodes")
     episodes = {row: aggregate.episodes_of(run) for row, (_meta, run) in runs.items()}
-    ours = episodes[design.CD]
-    n = len(ours)
-    right = round(sum(aggregate.value(e, "faulty_set_right") or 0.0 for e in ours))
-    constant = aggregate.exact_match_floor(ours, None, {})["faulty_set_right_baseline_k"] or 0
+    CausalDiagnosis_episodes = episodes[design.CausalDiagnosis_ROW]
+    n = len(CausalDiagnosis_episodes)
+    right = round(sum(aggregate.value(e, "faulty_set_right") or 0.0 for e in CausalDiagnosis_episodes))
+    constant = aggregate.exact_match_floor(CausalDiagnosis_episodes, None, {})["faulty_set_right_baseline_k"] or 0
     bar = binomial_bar(n, constant, alpha)
     floor = max(aggregate.registered_floor({}), Fraction(constant, n)) if n else None
     if bar is None:
-        print(f"GATE_REFUSED no count of the {n} episodes of {design.CD[2]} separates from the {constant} of the constant answer by an exact "
+        print(f"GATE_REFUSED no count of the {n} episodes of {design.CausalDiagnosis_ROW[2]} separates from the {constant} of the constant answer by an exact "
               f"one-sided binomial test at {alpha}, so the registration itself is refused")
         return 1
     if Fraction(bar, n) <= floor:
@@ -293,23 +293,23 @@ def gate(root):
         return 1
     reached = True
     for name, column in (("graded Top-1", "graded_top1"), ("graded pass", "graded_pass")):
-        a, b = rate(ours, column), rate(episodes[design.PE], column)
+        a, b = rate(CausalDiagnosis_episodes, column), rate(episodes[design.PE], column)
         reached = reached and a >= b
-        print(f"GATE {name}: {design.CD[2]} {a:.3f} over {len(ours)}, {design.PE[2]} {b:.3f} over {len(episodes[design.PE])}")
+        print(f"GATE {name}: {design.CausalDiagnosis_ROW[2]} {a:.3f} over {len(CausalDiagnosis_episodes)}, {design.PE[2]} {b:.3f} over {len(episodes[design.PE])}")
     for row in rows:
         k, n_row = sum(1 for e in episodes[row] if aggregate.funnel_facts(e)["diagnosis_accepted"]), len(episodes[row])
         if k >= valid_share * n_row:
             print(f"GATE valid diagnoses, {row[2]}: {k} of {n_row}, at or above the registered share {valid_share}")
             continue
         reached = False
-        if row == design.CD:
+        if row == design.CausalDiagnosis_ROW:
             print(f"GATE valid diagnoses, {row[2]}: {k} of {n_row}, below the registered share {valid_share}")
             continue
         funnel = aggregate.funnel_row(episodes[row])
         print(f"GATE_PORT_SUSPECT {row[2]}: {k} of {n_row} episodes have a diagnosis accepted, below the registered share {valid_share}, so a "
               "fault of the port is looked for first; funnel " + ", ".join(f"{step} {funnel[f'{step}_k']}" for step in aggregate.FUNNEL_STEPS))
     reached = reached and right >= bar
-    print(f"GATE exact match, {design.CD[2]}: {right} of {n} against the bar {bar} of {n}, the smallest count that an exact one-sided binomial "
+    print(f"GATE exact match, {design.CausalDiagnosis_ROW[2]}: {right} of {n} against the bar {bar} of {n}, the smallest count that an exact one-sided binomial "
           f"test at {alpha} separates from the {constant} of the constant answer")
     print("GATE_PASS" if reached else "GATE_MISS")
     return 0 if reached else 1

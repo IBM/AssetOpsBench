@@ -14,7 +14,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.conftest import rig_surface
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema, readers, reply_schema
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_parser import FINISH_LAST, parse_differential, parse_usable_plan
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_tool_table import LIVE_CASES, _live_table, _ours, live_id
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.tests.test_tool_table import LIVE_CASES, _live_table, _CausalDiagnosis_table, live_id
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.tests import fixture_declarations as fx
 
 
@@ -33,7 +33,7 @@ TABLES = (*ROWS, *LIVE_CASES)
 
 
 def _table_of(case):
-    return _ours(case) if isinstance(case, str) else _live_table(*case)[2]
+    return _CausalDiagnosis_table(case) if isinstance(case, str) else _live_table(*case)[2]
 
 
 def _case_id(case):

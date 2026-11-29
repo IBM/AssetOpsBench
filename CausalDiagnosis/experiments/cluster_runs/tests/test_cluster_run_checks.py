@@ -151,11 +151,11 @@ def test_the_pilot_writes_seconds_per_token_as_think_seconds_per_cycle_over_the_
 
 def test_the_pilot_refuses_a_missing_or_a_second_run_of_an_agent(tmp_path):
     _pilot(tmp_path)
-    _run(tmp_path, "again", agent=design.CD_MCP[0], **{**PILOT, "config": {"failure": {"patience": 10}}})
-    with pytest.raises(SystemExit, match=f"2 finished development runs of {re.escape(design.CD_MCP[2])}"):
+    _run(tmp_path, "again", agent=design.CausalDiagnosis_MCP_ROW[0], **{**PILOT, "config": {"failure": {"patience": 10}}})
+    with pytest.raises(SystemExit, match=f"2 finished development runs of {re.escape(design.CausalDiagnosis_MCP_ROW[2])}"):
         run_checks.main(["pilot", str(tmp_path)])
     other = tmp_path / "other"
-    _run(other, "one", agent=design.CD_MCP[0], **{**PILOT, "config": {"failure": {"patience": 10}}})
+    _run(other, "one", agent=design.CausalDiagnosis_MCP_ROW[0], **{**PILOT, "config": {"failure": {"patience": 10}}})
     with pytest.raises(SystemExit, match=f"0 finished development runs of {re.escape(design.TRAINING_ROWS[0][2])}"):
         run_checks.main(["pilot", str(other)])
 
@@ -166,32 +166,32 @@ def test_the_patience_rule_asks_for_each_agent_and_multiplies_by_the_registered_
     same folder with that patience, is read on its own runs; the registered number of steps counts the patience values played, the
     first included, after which the check stops, and the share of episodes that a failure ended before any order is printed in
     every step."""
-    late = {design.CD_MCP[0]: [[ORDER, CLOSE], [FAILURE, {**ORDER, "t_start": 3}]]}
+    late = {design.CausalDiagnosis_MCP_ROW[0]: [[ORDER, CLOSE], [FAILURE, {**ORDER, "t_start": 3}]]}
     _pilot(tmp_path, patience=10, logs=late)
     assert run_checks.main(["pilot", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert f"PILOT first order, {design.CD_MCP[2]}: 1 of 2 episodes with an order due" in out
+    assert f"PILOT first order, {design.CausalDiagnosis_MCP_ROW[2]}: 1 of 2 episodes with an order due" in out
     last = out.splitlines()[-1]
-    assert last.startswith(f"PILOT_PATIENCE 20: {design.CD_MCP[2]} stay below the registered share 0.9 with the patience 10") and last.endswith("step 2 of 2")
+    assert last.startswith(f"PILOT_PATIENCE 20: {design.CausalDiagnosis_MCP_ROW[2]} stay below the registered share 0.9 with the patience 10") and last.endswith("step 2 of 2")
     _pilot(tmp_path, patience=20)
     assert run_checks.main(["pilot", str(tmp_path)]) == 0 and capsys.readouterr().out.splitlines()[-1] == "PILOT_OK"
     again = tmp_path / "again"
     _pilot(again, patience=10, logs=late)
-    _pilot(again, patience=20, logs={design.CD_MCP[0]: [[ORDER, CLOSE], [FAILURE]]}, **{design.CD_MCP[0]: {"ends": {1: development_checks.FAILURE_END}}})
+    _pilot(again, patience=20, logs={design.CausalDiagnosis_MCP_ROW[0]: [[ORDER, CLOSE], [FAILURE]]}, **{design.CausalDiagnosis_MCP_ROW[0]: {"ends": {1: development_checks.FAILURE_END}}})
     assert run_checks.main(["pilot", str(again)]) == 1
     out = capsys.readouterr().out
     assert "1 of 2 ended by a failure before any order" in out
-    assert out.splitlines()[-1].startswith(f"PILOT_STOP {design.CD_MCP[2]} stay below the registered share 0.9 after 2 steps")
+    assert out.splitlines()[-1].startswith(f"PILOT_STOP {design.CausalDiagnosis_MCP_ROW[2]} stay below the registered share 0.9 after 2 steps")
 
 
 def test_the_pilot_stops_where_the_next_patience_reaches_the_horizon_of_the_preset(tmp_path, capsys):
     """A patience at or above the horizon never fires, the failure rule switched off, so no step of the patience rule may reach
     it, for any asset: with the horizon of the runs at twice the patience the pilot stops in place of asking for the longer one."""
-    late = {design.CD_MCP[0]: [[ORDER, CLOSE], [FAILURE, {**ORDER, "t_start": 3}]]}
+    late = {design.CausalDiagnosis_MCP_ROW[0]: [[ORDER, CLOSE], [FAILURE, {**ORDER, "t_start": 3}]]}
     _pilot(tmp_path, patience=10, logs=late, horizon=20)
     assert run_checks.main(["pilot", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines()[-1].startswith(
-        f"PILOT_STOP {design.CD_MCP[2]} stay below the registered share 0.9 with the patience 10, and the next patience 20 reaches the horizon 20 ")
+        f"PILOT_STOP {design.CausalDiagnosis_MCP_ROW[2]} stay below the registered share 0.9 with the patience 10, and the next patience 20 reaches the horizon 20 ")
 
 
 def test_an_order_placed_before_the_failure_whose_repair_closes_after_it_is_not_in_time(tmp_path, capsys):
@@ -199,12 +199,12 @@ def test_an_order_placed_before_the_failure_whose_repair_closes_after_it_is_not_
     of its first order closes no later than the first failure. An order placed before the failure whose repair closes after it
     leaves the agent short of the registered share, and the pilot asks for the longer patience."""
     open_at_failure = [{**ORDER, "t_start": 2}, {**FAILURE, "t_start": 4}, {**CLOSE, "t_start": 7}]
-    _pilot(tmp_path, patience=10, logs={design.CD_MCP[0]: [open_at_failure, [ORDER, CLOSE]]})
+    _pilot(tmp_path, patience=10, logs={design.CausalDiagnosis_MCP_ROW[0]: [open_at_failure, [ORDER, CLOSE]]})
     assert run_checks.main(["pilot", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    line = next(row for row in out.splitlines() if row.startswith(f"PILOT first order, {design.CD_MCP[2]}: "))
+    line = next(row for row in out.splitlines() if row.startswith(f"PILOT first order, {design.CausalDiagnosis_MCP_ROW[2]}: "))
     assert line.split(": ", 1)[1].startswith("1 of 2 ") and "close one no later than the first failure" in line
-    assert out.splitlines()[-1].startswith(f"PILOT_PATIENCE 20: {design.CD_MCP[2]} stay below the registered share 0.9")
+    assert out.splitlines()[-1].startswith(f"PILOT_PATIENCE 20: {design.CausalDiagnosis_MCP_ROW[2]} stay below the registered share 0.9")
 
 
 def test_the_start_cap_is_the_registered_share_of_the_development_starts_rounded_up(tmp_path_factory, monkeypatch, capsys):
@@ -231,20 +231,20 @@ def _faulty_sets(n):
     return [_block(faulty) for faulty in sets[:n]]
 
 
-def _gate(root, n=5, ours=None, theirs=None, valid=None, exact=None, seeds=None):
+def _gate(root, n=5, CausalDiagnosis_rates=None, plan_execute_rates=None, valid=None, exact=None, seeds=None):
     """The three rows without the MCP on the main table's preset, n episodes each on n faulty sets, so the constant answer is
     right once and the bar of the rule is 4 of 5, with the graded rates of the CausalDiagnosis agent and of Plan-and-Execute, the episodes with a
     diagnosis accepted per row (valid, all of them by default) and the exact match of the CausalDiagnosis agent (all right by default)."""
     blocks = _faulty_sets(n)
-    graded = {design.CD: ours or {"graded_top1": ("0.5",) * 5, "graded_pass": ("1.0", "0.0", "1.0", "0.0", "1.0")},
-              design.PE: theirs or {"graded_top1": ("0.5", "0.25", "0.5", "0.25", "0.5"), "graded_pass": ("0.0", "1.0", "0.0", "1.0", "1.0")}}
-    for row in (design.PE, design.AAT, design.CD):
+    graded = {design.CausalDiagnosis_ROW: CausalDiagnosis_rates or {"graded_top1": ("0.5",) * 5, "graded_pass": ("1.0", "0.0", "1.0", "0.0", "1.0")},
+              design.PE: plan_execute_rates or {"graded_top1": ("0.5", "0.25", "0.5", "0.25", "0.5"), "graded_pass": ("0.0", "1.0", "0.0", "1.0", "1.0")}}
+    for row in (design.PE, design.AAT, design.CausalDiagnosis_ROW):
         k = (valid or {}).get(row, n)
         logs = [[DIAGNOSIS] if i < k else [] for i in range(n)]
-        right = (exact or ("True",) * n) if row == design.CD else ("False",) * n
+        right = (exact or ("True",) * n) if row == design.CausalDiagnosis_ROW else ("False",) * n
         cells = {"block": blocks, "graded_top1": ("0",) * n, "graded_pass": ("0",) * n, "faulty_set_right": right, **graded.get(row, {})}
         _run(root, f"gate_{row[0]}", agent=row[0], passes=(True,) * n, calls=((1.0,),) * n, cells=cells, logs=logs,
-             **{**GATE, **({"seeds": seeds} if seeds and row == design.CD else {})})
+             **{**GATE, **({"seeds": seeds} if seeds and row == design.CausalDiagnosis_ROW else {})})
 
 
 def test_the_gate_reads_the_graded_rates_the_valid_share_and_the_exact_match_bar(tmp_path, capsys):
@@ -253,14 +253,14 @@ def test_the_gate_reads_the_graded_rates_the_valid_share_and_the_exact_match_bar
     the CausalDiagnosis agent's row reaches the bar of the registered rule, the smallest count that an exact one-sided binomial test at the registered
     level separates from the count of the constant answer: 4 of 5 where the constant answer is right once."""
     _gate(tmp_path)
-    _run(tmp_path, "with_mcp", agent=design.CD_MCP[0], passes=(False, False), **{**GATE, "diagnostics_server": True})
+    _run(tmp_path, "with_mcp", agent=design.CausalDiagnosis_MCP_ROW[0], passes=(False, False), **{**GATE, "diagnostics_server": True})
     assert run_checks.main(["gate", str(tmp_path)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[:2] == [f"GATE graded Top-1: {design.CD[2]} 0.500 over 5, {design.PE[2]} 0.400 over 5",
-                         f"GATE graded pass: {design.CD[2]} 0.600 over 5, {design.PE[2]} 0.600 over 5"]
+    assert lines[:2] == [f"GATE graded Top-1: {design.CausalDiagnosis_ROW[2]} 0.500 over 5, {design.PE[2]} 0.400 over 5",
+                         f"GATE graded pass: {design.CausalDiagnosis_ROW[2]} 0.600 over 5, {design.PE[2]} 0.600 over 5"]
     assert [line for line in lines if line.startswith("GATE valid diagnoses")] == [
-        f"GATE valid diagnoses, {row[2]}: 5 of 5, at or above the registered share 0.5" for row in (design.PE, design.AAT, design.CD)]
-    assert lines[-2] == (f"GATE exact match, {design.CD[2]}: 5 of 5 against the bar 4 of 5, the smallest count that an exact one-sided "
+        f"GATE valid diagnoses, {row[2]}: 5 of 5, at or above the registered share 0.5" for row in (design.PE, design.AAT, design.CausalDiagnosis_ROW)]
+    assert lines[-2] == (f"GATE exact match, {design.CausalDiagnosis_ROW[2]}: 5 of 5 against the bar 4 of 5, the smallest count that an exact one-sided "
                          "binomial test at 0.05 separates from the 1 of the constant answer") and lines[-1] == "GATE_PASS"
 
 
@@ -268,17 +268,17 @@ def test_the_bar_passes_at_its_count_and_misses_one_below_it(tmp_path, capsys):
     _gate(tmp_path, exact=("True",) * 4 + ("False",))
     assert run_checks.main(["gate", str(tmp_path)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-2].startswith(f"GATE exact match, {design.CD[2]}: 4 of 5 against the bar 4 of 5") and lines[-1] == "GATE_PASS"
+    assert lines[-2].startswith(f"GATE exact match, {design.CausalDiagnosis_ROW[2]}: 4 of 5 against the bar 4 of 5") and lines[-1] == "GATE_PASS"
     other = tmp_path / "other"
     _gate(other, exact=("True",) * 3 + ("False",) * 2)
     assert run_checks.main(["gate", str(other)]) == 1
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-2].startswith(f"GATE exact match, {design.CD[2]}: 3 of 5 against the bar 4 of 5") and lines[-1] == "GATE_MISS"
+    assert lines[-2].startswith(f"GATE exact match, {design.CausalDiagnosis_ROW[2]}: 3 of 5 against the bar 4 of 5") and lines[-1] == "GATE_MISS"
 
 
-@pytest.mark.parametrize("ours", [{"graded_top1": ("0.25",) * 5}, {"graded_pass": ("0.0",) * 5}])
-def test_the_gate_misses_when_either_graded_rate_falls_short(tmp_path, capsys, ours):
-    _gate(tmp_path, ours={"graded_top1": ("0.5",) * 5, "graded_pass": ("1.0", "0.0", "1.0", "0.0", "1.0"), **ours})
+@pytest.mark.parametrize("CausalDiagnosis_rates", [{"graded_top1": ("0.25",) * 5}, {"graded_pass": ("0.0",) * 5}])
+def test_the_gate_misses_when_either_graded_rate_falls_short(tmp_path, capsys, CausalDiagnosis_rates):
+    _gate(tmp_path, CausalDiagnosis_rates={"graded_top1": ("0.5",) * 5, "graded_pass": ("1.0", "0.0", "1.0", "0.0", "1.0"), **CausalDiagnosis_rates})
     assert run_checks.main(["gate", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines()[-1] == "GATE_MISS"
 
@@ -303,7 +303,7 @@ def test_a_gate_whose_bar_no_count_reaches_or_lies_at_or_below_the_floor_is_refu
     every episode and no count of them separates from it, and with the floor of pass raised above four fifths in a copy of the
     file the bar of 4 of 5 lies below the floor; both times the check refuses the registration and reads nothing else."""
     _gate(tmp_path)
-    scores = tmp_path / f"gate_{design.CD[0]}" / "scores.csv"
+    scores = tmp_path / f"gate_{design.CausalDiagnosis_ROW[0]}" / "scores.csv"
     with open(scores, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     for row in rows:
@@ -314,7 +314,7 @@ def test_a_gate_whose_bar_no_count_reaches_or_lies_at_or_below_the_floor_is_refu
         writer.writerows(rows)
     assert run_checks.main(["gate", str(tmp_path)]) == 1
     lines = capsys.readouterr().out.splitlines()
-    assert lines == [f"GATE_REFUSED no count of the 5 episodes of {design.CD[2]} separates from the 5 of the constant answer by an exact "
+    assert lines == [f"GATE_REFUSED no count of the 5 episodes of {design.CausalDiagnosis_ROW[2]} separates from the 5 of the constant answer by an exact "
                      "one-sided binomial test at 0.05, so the registration itself is refused"]
     other = tmp_path / "other"
     _gate(other)
@@ -334,7 +334,7 @@ def test_the_gate_refuses_runs_of_other_seeds_and_runs_of_the_test_set(tmp_path)
     with pytest.raises(SystemExit, match="play other seeds"):
         run_checks.main(["gate", str(tmp_path)])
     other = tmp_path / "other"
-    _run(other, "cd", agent=design.CD[0], **{**GATE, "starts": "sampled"})
+    _run(other, "cd", agent=design.CausalDiagnosis_ROW[0], **{**GATE, "starts": "sampled"})
     _run(other, "pe", agent=design.PE[0], **GATE)
     with pytest.raises(SystemExit, match=f"0 finished development runs of {re.escape(design.AAT[2])}"):
         run_checks.main(["gate", str(other)])
@@ -355,16 +355,16 @@ def test_the_round_check_prints_the_longest_episode_against_half_the_wall_limit(
     half the wall limit, its endpoint or context errors and its input tokens per model call; a row past a limit reads ROUND_MISS."""
     half = design.EPISODE_WALL_LIMIT_S / 2
     for row in design.AGENT_ROWS:
-        slow = row == design.CD
+        slow = row == design.CausalDiagnosis_ROW
         cells = {"wall_s": (str(half + 1 if slow else half), "10"), "llm_calls": ("2", "2"), "input_tokens": ("100", "300"),
                  "error": ("APIConnectionError: refused", "") if slow else ("", "BadRequestError: maximum context length is 32768 tokens")}
         _run(tmp_path, f"round_{row[0]}_{int(row[1])}", agent=row[0], cells=cells, **{**GATE, "diagnostics_server": row[1]})
     assert run_checks.main(["round", str(tmp_path)]) == 1
     lines = capsys.readouterr().out.splitlines()
     assert sum(1 for line in lines if line.startswith("ROUND ")) == len(design.AGENT_ROWS)
-    ours = next(line for line in lines if line.startswith(f"ROUND {design.CD[2]}:"))
-    assert f"longest episode {half + 1:.0f} s against {half:.0f} s" in ours and "endpoint or context errors 1" in ours and "per model call 100" in ours
-    assert f"ROUND_MISS {design.CD[2]}: longest episode" in lines and lines[-1] == f"ROUND_MISS 1 of {len(design.AGENT_ROWS)} rows"
+    CausalDiagnosis_line = next(line for line in lines if line.startswith(f"ROUND {design.CausalDiagnosis_ROW[2]}:"))
+    assert f"longest episode {half + 1:.0f} s against {half:.0f} s" in CausalDiagnosis_line and "endpoint or context errors 1" in CausalDiagnosis_line and "per model call 100" in CausalDiagnosis_line
+    assert f"ROUND_MISS {design.CausalDiagnosis_ROW[2]}: longest episode" in lines and lines[-1] == f"ROUND_MISS 1 of {len(design.AGENT_ROWS)} rows"
 
 
 def test_a_run_of_a_requeued_or_suspended_job_and_a_run_that_slept_are_named(tmp_path, capsys):
@@ -444,7 +444,7 @@ def test_the_pilot_projects_a_registered_run_and_warns_with_the_jobs_it_needs_pa
     projection under it prints no warning."""
     edge = float(design.PROJECTION_SHARE * design.JOB_LIMIT_S) / run_lines.STARTS
     slow, fits = math.ceil(edge) + 10, math.floor(edge) - 10
-    agent, name = design.CD_MCP[0], design.CD_MCP[2]
+    agent, name = design.CausalDiagnosis_MCP_ROW[0], design.CausalDiagnosis_MCP_ROW[2]
     _pilot(tmp_path, **{row[0]: _timed(slow if row[0] == agent else fits) for row in design.TRAINING_ROWS})
     assert run_checks.main(["pilot", str(tmp_path)]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -464,7 +464,7 @@ def test_a_pilot_run_taken_up_by_a_later_job_is_projected_from_the_wall_seconds_
     """The elapsed seconds of a pilot run that a later job took up again hold the wait between the jobs, so its projection reads the
     mean wall seconds of its episodes."""
     edge = float(design.PROJECTION_SHARE * design.JOB_LIMIT_S) / run_lines.STARTS
-    agent, name = design.CD_MCP[0], design.CD_MCP[2]
+    agent, name = design.CausalDiagnosis_MCP_ROW[0], design.CausalDiagnosis_MCP_ROW[2]
     timing = {row[0]: _timed(math.floor(edge) - 10) for row in design.TRAINING_ROWS}
     _pilot(tmp_path, **{**timing, agent: {**_timed(10 * edge), "cells": {"wall_s": (60.0, 80.0)}}})
     folder = next(path for path in tmp_path.iterdir() if path.name.startswith(f"pilot_{agent}_"))

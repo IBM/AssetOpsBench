@@ -616,10 +616,10 @@ def test_labels_leaves_the_kappa_cell_empty_when_one_label_marks_every_start_sep
     assert (labels["both_separable"], labels["separable_label_only"], labels["separable_e18_only"], labels["both_inseparable"]) == (20, 0, 27, 0)
     assert labels["kappa"] == "" and labels["share_spearman"] == round(aggregate.spearman(greedy_shares, first_shares), 6)
     assert labels["commit_share_spearman"] == ""  # a constant share has no rank correlation
-    ours, theirs = [i < 20 for i in range(47)], [True] * 47
-    assert aggregate.cohens_kappa(ours, theirs) == 0.0  # the formula itself stays as A1 reads it
-    assert aggregate.label_kappa(ours, theirs) is None and aggregate.label_kappa(theirs, ours) is None
-    assert aggregate.label_kappa(ours, ours) == 1
+    CausalDiagnosis_label, e18_label = [i < 20 for i in range(47)], [True] * 47
+    assert aggregate.cohens_kappa(CausalDiagnosis_label, e18_label) == 0.0  # the formula itself stays as A1 reads it
+    assert aggregate.label_kappa(CausalDiagnosis_label, e18_label) is None and aggregate.label_kappa(e18_label, CausalDiagnosis_label) is None
+    assert aggregate.label_kappa(CausalDiagnosis_label, CausalDiagnosis_label) == 1
 
 
 def test_a_start_that_commits_at_last_but_mostly_wrong_first_fills_the_e18_stratum(tmp_path):
@@ -748,9 +748,9 @@ def test_the_scoring_pairs_mark_a_reversed_order_and_share_the_holm_family(tmp_p
         write_rows(runs / name / "scores.csv", rows, COLUMNS)
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}
     scoring = {(r["agent"], r["agent_server"], r["reference"], r["reference_server"]): r for r in tables["AGENTS_pairs"] if r["hypothesis"] == "scoring"}
-    ours = scoring[("causal_m", True, "plan_execute_m", True)]
-    assert ours["pass_diff"] == 0.5 and ours["judge_pass_diff"] == -1.0 and ours["reversed"] is True
-    assert ours["judge_pass_holm_p"] != "" and ours["judge_pass_reject"] in (True, False)
+    CausalDiagnosis_pair = scoring[("causal_m", True, "plan_execute_m", True)]
+    assert CausalDiagnosis_pair["pass_diff"] == 0.5 and CausalDiagnosis_pair["judge_pass_diff"] == -1.0 and CausalDiagnosis_pair["reversed"] is True
+    assert CausalDiagnosis_pair["judge_pass_holm_p"] != "" and CausalDiagnosis_pair["judge_pass_reject"] in (True, False)
     same = scoring[("agent_as_tool_m", True, "agent_as_tool_m", False)]
     assert same["judge_pass_diff"] == 0.0 and same["reversed"] is False
     # two families per model and config: the 14 tests of the seven hypotheses, and 2 per scoring pair with both differences
@@ -1055,9 +1055,9 @@ def test_elim_measures_the_agents_and_the_reference_policies_and_pairs_the_effec
     assert (causal["expected_elimination"], causal["realized_elimination_calibrated"], causal["calibration_gap"]) == (3.0, 4.0, 1.0)
     pairs = {r["hypothesis"]: r for r in tables["ELIM_pairs"]}
     assert sorted(pairs) == [name for name, _, _ in design.HYPOTHESES]
-    ours = pairs["H1d"]  # the CausalDiagnosis agent against Agent-As-Tool, both with the MCP
-    assert (ours["agent"], ours["reference"], ours["pairs"], ours["clusters"]) == ("causal_m", "agent_as_tool_m", 4, 2)
-    assert (ours["realized_elimination_per_read_diff"], ours["realized_elimination_per_cost_diff"]) == (1.0, 0.25)
+    CausalDiagnosis_pair = pairs["H1d"]  # the CausalDiagnosis agent against Agent-As-Tool, both with the MCP
+    assert (CausalDiagnosis_pair["agent"], CausalDiagnosis_pair["reference"], CausalDiagnosis_pair["pairs"], CausalDiagnosis_pair["clusters"]) == ("causal_m", "agent_as_tool_m", 4, 2)
+    assert (CausalDiagnosis_pair["realized_elimination_per_read_diff"], CausalDiagnosis_pair["realized_elimination_per_cost_diff"]) == (1.0, 0.25)
     assert pairs["H2a"]["realized_elimination_per_cost_diff"] == 0.25 and pairs["H2c"]["realized_elimination_per_read_diff"] == 1.5
     assert all("holm_p" not in r for r in tables["ELIM_pairs"])
     switches = {r["switch"]: r for r in tables["A13_A17"]}
@@ -1570,9 +1570,9 @@ def test_h0_tests_rows_and_comparisons_in_one_family_with_the_unrun_rows_counted
     m, size = len(h0), len(design.AGENT_ROWS) + len(design.HYPOTHESES)
     assert m == 3 + 2 and {r["family_tests"] for r in h0.values()} == {size} == {aggregate.registered_size({}, "h0")}
     assert sorted(name for test, name in h0 if test == "comparison") == ["H1a", "H2c"]
-    cd = h0[("row", design.CD[2])]
-    assert (cd["statistic"], cd["nonzero_starts"], cd["status"], cd["false_pass"], cd["false_fail"], cd["discordance"]) == (1.0, 12, "tested", 1.0, "", 1.0)
-    assert cd["h0_p"] == round(2 / 4096, 6) and cd["h0_reject"] is True and cd["judge_kappa"] == ""
+    CausalDiagnosis_cells = h0[("row", design.CausalDiagnosis_ROW[2])]
+    assert (CausalDiagnosis_cells["statistic"], CausalDiagnosis_cells["nonzero_starts"], CausalDiagnosis_cells["status"], CausalDiagnosis_cells["false_pass"], CausalDiagnosis_cells["false_fail"], CausalDiagnosis_cells["discordance"]) == (1.0, 12, "tested", 1.0, "", 1.0)
+    assert CausalDiagnosis_cells["h0_p"] == round(2 / 4096, 6) and CausalDiagnosis_cells["h0_reject"] is True and CausalDiagnosis_cells["judge_kappa"] == ""
     pe = h0[("row", design.PE[2])]
     assert (pe["statistic"], pe["nonzero_starts"], pe["status"], pe["h0_p"], pe["h0_reject"]) == (0.0, 0, "tested", 1.0, False)
     h1a = h0[("comparison", "H1a")]
@@ -1580,8 +1580,8 @@ def test_h0_tests_rows_and_comparisons_in_one_family_with_the_unrun_rows_counted
     # since the judge's difference is zero
     assert (h1a["statistic"], h1a["judge_diff"], h1a["verified_diff"], h1a["reversed"], h1a["status"]) == (1.0, 0.0, -1.0, False, "tested")
     # the start without a judge record reads J = 0, so J - V is -1 there and 0 on the eleven others, one start of a nonzero sum
-    cd_mcp = h0[("row", design.CD_MCP[2])]
-    assert (cd_mcp["statistic"], cd_mcp["n"], cd_mcp["nonzero_starts"], cd_mcp["status"], cd_mcp["h0_p"], cd_mcp["h0_reject"]) == (
+    CausalDiagnosis_mcp_cells = h0[("row", design.CausalDiagnosis_MCP_ROW[2])]
+    assert (CausalDiagnosis_mcp_cells["statistic"], CausalDiagnosis_mcp_cells["n"], CausalDiagnosis_mcp_cells["nonzero_starts"], CausalDiagnosis_mcp_cells["status"], CausalDiagnosis_mcp_cells["h0_p"], CausalDiagnosis_mcp_cells["h0_reject"]) == (
         round(-1 / 12, 6), 12, 1, "tested", 1.0, False)
     # H2c, the agent with the MCP against itself without it: the judge's paired difference is 1 - 1 on eleven starts and 0 - 1 on the one
     # without a record, the verified one 1 - 0 everywhere, so theta is -1 on eleven pairs and -2 on one, and the two differences have
@@ -1610,8 +1610,8 @@ def test_an_h0_test_is_unrun_on_a_row_that_misses_a_planned_episode_on_another_p
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=200, fraction="1")}
     h0 = {(r["test"], r["name"]): r for r in tables["H0"]}
     assert {key: row["status"] for key, row in h0.items()} == {
-        ("row", design.CD[2]): "incomplete, 12 of 13", ("row", design.PE[2]): "unrun, judged under another protocol",
-        ("row", design.CD_MCP[2]): "unrun, no judge record", ("comparison", "H1a"): "incomplete, 12 of 13", ("comparison", "H2c"): "incomplete, 12 of 13"}
+        ("row", design.CausalDiagnosis_ROW[2]): "incomplete, 12 of 13", ("row", design.PE[2]): "unrun, judged under another protocol",
+        ("row", design.CausalDiagnosis_MCP_ROW[2]): "unrun, no judge record", ("comparison", "H1a"): "incomplete, 12 of 13", ("comparison", "H2c"): "incomplete, 12 of 13"}
     assert {(row["n"], row["h0_p"], row["h0_reject"], row["family_tests"]) for row in h0.values()} == {(0, 1.0, False, len(design.AGENT_ROWS) + len(design.HYPOTHESES))}
 
 
@@ -1844,8 +1844,8 @@ def test_an_h0_test_with_few_starts_of_a_nonzero_sum_keeps_its_computed_p_value(
         (run / f"seed{s:06d}" / "hidden" / "judge.json").write_text(json.dumps({"format": 1, "protocol": "paper", "calls_planned": 1, "judge_model": "j",
                                                                                  "calls": [{"passed": True, "details": {"task_completion": True}, "error": None}]}), encoding="utf-8")
     tables = {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=200, fraction="1")}
-    cd = {(r["test"], r["name"]): r for r in tables["H0"]}[("row", design.CD[2])]
-    assert (cd["nonzero_starts"], cd["status"], cd["h0_p"]) == (3, "tested", 0.25) and "minimum_starts" not in cd
+    CausalDiagnosis_cells = {(r["test"], r["name"]): r for r in tables["H0"]}[("row", design.CausalDiagnosis_ROW[2])]
+    assert (CausalDiagnosis_cells["nonzero_starts"], CausalDiagnosis_cells["status"], CausalDiagnosis_cells["h0_p"]) == (3, "tested", 0.25) and "minimum_starts" not in CausalDiagnosis_cells
 
 
 # ----- a row prints one configuration, and a test of an incomplete row is not run -----
@@ -1948,8 +1948,8 @@ def test_a_factor_level_of_an_incomplete_row_is_not_run_and_counts_at_one_in_the
             _run(runs, f"{agent}_{level}", [_base_row(s, agent=agent, diagnostics_server=False, block=_start(s), guidance_level=level,
                                                       **{"pass": at_three and level == 3}) for s in range(4)], {**BASE_META, **planned})
     rows = {(r["agent"], str(r["guidance_level"])): r for r in {t.id: rows for t, rows in aggregate.aggregate(runs, tmp_path / "out", resamples=50, fraction="1")}["A10"]}
-    cd, pe = rows[("causal_m", "3")], rows[("plan_execute_m", "3")]
-    assert (cd["status"], cd["pass_p"], cd.get("holm_p", "")) == ("incomplete, 4 of 5", "", "")
+    CausalDiagnosis_cells, pe = rows[("causal_m", "3")], rows[("plan_execute_m", "3")]
+    assert (CausalDiagnosis_cells["status"], CausalDiagnosis_cells["pass_p"], CausalDiagnosis_cells.get("holm_p", "")) == ("incomplete, 4 of 5", "", "")
     assert (pe["status"], pe["pass_p"], pe["holm_p"]) == ("", 0.125, 0.25)
     assert rows[("plan_execute_m", "2")]["status"] == ""
 

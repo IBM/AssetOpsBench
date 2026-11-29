@@ -14,8 +14,8 @@ def test_every_place_of_the_grid_reads_a_cell_another_line_plays_so_no_reference
 
 
 def test_an_ablation_on_a_preset_its_row_does_not_play_gets_its_reference_line(monkeypatch):
-    priced = run_lines.run_line(design.PRICED_PRESET, design.CD_MCP)
-    cells = design.played_cells() - {(design.PRICED_PRESET, design.CD_MCP)}
+    priced = run_lines.run_line(design.PRICED_PRESET, design.CausalDiagnosis_MCP_ROW)
+    cells = design.played_cells() - {(design.PRICED_PRESET, design.CausalDiagnosis_MCP_ROW)}
     monkeypatch.setattr(design, "played_cells", lambda: set(cells))
     reference = [(c, l) for c, l in run_lines.ablations() if ", the reference, " in c]
     assert [l for _, l in reference] == [priced]  # once, before the first arm of Ag7, the one ablation of the place
@@ -25,8 +25,8 @@ def test_an_ablation_on_a_preset_its_row_does_not_play_gets_its_reference_line(m
 
 def test_ag9_writes_one_line_set_on_the_preset_of_training_and_no_second_reference_line():
     lines = [l for c, l in run_lines.ablations() if c.startswith(f"{design.PARALLEL_ABLATION},")]
-    assert lines == [run_lines.run_line(design.TRAINING_PRESET, design.CD_MCP, "--causal-sequential")]
-    assert (design.TRAINING_PRESET, design.CD_MCP) in design.played_cells()
+    assert lines == [run_lines.run_line(design.TRAINING_PRESET, design.CausalDiagnosis_MCP_ROW, "--causal-sequential")]
+    assert (design.TRAINING_PRESET, design.CausalDiagnosis_MCP_ROW) in design.played_cells()
 
 
 def test_the_parts_cover_the_grid_file_and_name_their_replicates():
@@ -97,7 +97,7 @@ def test_an_unknown_part_or_row_exits_2_and_prints_nothing(capsys):
     assert grid_lines.main(["part", "nosuch"]) == 2 and grid_lines.main(["row", "nosuch"]) == 2 and grid_lines.main(["references", "nosuch"]) == 2
     assert capsys.readouterr().out == ""
     assert grid_lines.main(["row", "causal+mcp"]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == run_lines.run_line(design.AGENTS_PRESET, design.CD_MCP)
+    assert capsys.readouterr().out.splitlines()[-1] == run_lines.run_line(design.AGENTS_PRESET, design.CausalDiagnosis_MCP_ROW)
 
 
 def test_no_grid_file_names_a_decision_id_or_a_table_number_of_the_paper():

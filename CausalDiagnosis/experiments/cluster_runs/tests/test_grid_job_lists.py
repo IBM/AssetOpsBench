@@ -163,7 +163,7 @@ def test_the_training_table_samples_every_agent_and_fold_and_evaluates_every_var
 def test_the_second_round_of_sampling_plays_the_next_samples_of_one_agent_and_fold(capsys):
     """An agent and fold whose first round kept too few episodes samples once more, the next samples of the
     training configuration for that agent and fold alone, which the command writes as a grid file and never by hand."""
-    agent, fold = design.CD[0], training.TRAINING_FOLDS[-1]
+    agent, fold = design.CausalDiagnosis_ROW[0], training.TRAINING_FOLDS[-1]
     entries = run_lines.second_round(agent, fold)
     fields = [pending_lines.expected(line, "training") for _comment, line in entries]
     assert [(f["agent"], f["training_fold"], f["training_sample"]) for f in fields] == [(agent, fold, k) for k in training.extension_samples(training.DEFAULT_ASSET)]

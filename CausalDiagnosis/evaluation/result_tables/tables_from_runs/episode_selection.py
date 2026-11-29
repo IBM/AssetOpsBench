@@ -7,7 +7,7 @@ from CausalDiagnosis.experiments.episode_runners.run_configuration import load_c
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.start_state_seeds import REPLICATES
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment import start_state_seeds as start_states  # the fractions of the test set (fraction_plan, fraction_text, fraction_value)
 from CausalDiagnosis.evaluation.result_tables import pooling_rules
-from CausalDiagnosis.experiments.table_definitions.experiment_tables import ABLATION_PLACES, ARM_PRESETS, AS_RELEASED, HEALTHY_CONTROL_PRESET, PARALLEL_OFF_SUFFIX, OURS, POLICY_TABLE_POLICIES, REFERENCE_POLICIES, AGENTS_PRESET, AGENT_ROWS, row_label
+from CausalDiagnosis.experiments.table_definitions.experiment_tables import ABLATION_PLACES, ARM_PRESETS, AS_RELEASED, HEALTHY_CONTROL_PRESET, PARALLEL_OFF_SUFFIX, CausalDiagnosis_AGENT, POLICY_TABLE_POLICIES, REFERENCE_POLICIES, AGENTS_PRESET, AGENT_ROWS, row_label
 from . import cell_statistics
 
 
@@ -134,7 +134,7 @@ def causal_episodes(episodes):
     """The episodes of the causal agent and its ablations (the labels causal..._<model>) in the gym mode and in the clock
     mode of their config preset."""
     return [e for e in episodes if e.get("mode") == "gym" and e.get("model") and in_config_mode(e)
-            and str(e.get("agent", "")).startswith(OURS) and str(e["agent"]).endswith(f"_{e['model']}")]
+            and str(e.get("agent", "")).startswith(CausalDiagnosis_AGENT) and str(e["agent"]).endswith(f"_{e['model']}")]
 
 
 EN4_PRESET = AGENTS_PRESET  # the row of the six rows, whose runs rescore_under_verifier_scope.py scores again

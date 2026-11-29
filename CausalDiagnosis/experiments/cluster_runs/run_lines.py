@@ -210,7 +210,7 @@ def pilot():
 def gate():
     """(comment, line) of the development gate: the CausalDiagnosis agent and the paper-era Plan-and-Execute, both without the MCP,
     on layer 0."""
-    return [(f"development gate, {row[2]}", run_line(design.AGENTS_PRESET, row)) for row in (design.CD, design.PE)]
+    return [(f"development gate, {row[2]}", run_line(design.AGENTS_PRESET, row)) for row in (design.CausalDiagnosis_ROW, design.PE)]
 
 
 def sampling():

@@ -413,10 +413,10 @@ def choose(runs, since, running):
     in_flight = {slot: run for run in running if (slot := classify(run)) and counts(run, since)}
     chosen = {}
     for model in sorted({run["model"] for slot, run in placed if run["model"]}) or [""]:
-        mine = [(slot, run) for slot, run in placed if run["model"] in (model, "")]
-        wanted = chosen_set(mine)
-        best = latest_per_slot(mine, wanted)
-        chosen[model] = (wanted, best, {slot: run for slot, run in in_flight.items() if run["model"] in (model, "") and slot not in best}, mine)
+        model_runs = [(slot, run) for slot, run in placed if run["model"] in (model, "")]
+        wanted = chosen_set(model_runs)
+        best = latest_per_slot(model_runs, wanted)
+        chosen[model] = (wanted, best, {slot: run for slot, run in in_flight.items() if run["model"] in (model, "") and slot not in best}, model_runs)
     return placed, chosen
 
 
@@ -458,8 +458,8 @@ def left_out(run, since, placed, chosen):
     if not episode_set(run):
         return "seeds of its own, outside the combinations set and the evaluation set"
     reasons = []
-    for model, (wanted, best, _, mine) in chosen.items():
-        slot = next((s for s, r in mine if r is run), None)
+    for model, (wanted, best, _, model_runs) in chosen.items():
+        slot = next((s for s, r in model_runs if r is run), None)
         if slot is None:
             continue
         if episode_set(run) != wanted:
@@ -479,11 +479,11 @@ def index_section(runs, since, running):
     which the page marks still running and verify_results_folder.py needs to write the same page again."""
     placed, chosen = choose(runs, since, running)
     lines = []
-    for model, (wanted, best, _, mine) in chosen.items():
+    for model, (wanted, best, _, model_runs) in chosen.items():
         for slot, run in sorted(best.items(), key=lambda item: (item[0].kind, -1 if item[0].row is None else item[0].row, item[0].ablation, item[0].arm)):
             framework = framework_of(run["agent"], run["model"])[0]
             lines.append({"model": model, "line": line_of(slot), "run": run["run"],
-                          "candidates": sorted(r["run"] for s, r in mine if s == slot and r is not run),
+                          "candidates": sorted(r["run"] for s, r in model_runs if s == slot and r is not run),
                           "rule": {"cutoff": since.get(framework), "episode_set": wanted, "choice": "the latest start among the counted runs of the set"}})
     return {"since": dict(sorted(since.items())), "lines": lines,
             "left_out": [{"run": run["run"], "reason": reason} for run in runs if (reason := left_out(run, since, placed, chosen))],

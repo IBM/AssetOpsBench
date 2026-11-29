@@ -73,14 +73,14 @@ def written_by_ibm(port, spec):
 
 
 @pytest.mark.parametrize("preset", PRESETS)
-@pytest.mark.parametrize("ours", (False, True))
+@pytest.mark.parametrize("CausalDiagnosis_mcp", (False, True))
 @pytest.mark.parametrize("level", (1, 2, 3))
-def test_every_server_the_question_names_appears_in_one_listed_agent_description(world, preset, ours, level):
-    text, config = question(world, preset, ours, level)
-    servers = registered_servers("aob", ours)
+def test_every_server_the_question_names_appears_in_one_listed_agent_description(world, preset, CausalDiagnosis_mcp, level):
+    text, config = question(world, preset, CausalDiagnosis_mcp, level)
+    servers = registered_servers("aob", CausalDiagnosis_mcp)
     served = {server: frozenset(contract_tools(server, config=config)) for server in servers}
     named = servers_named(text, served)
-    if ours and level >= 2:
+    if CausalDiagnosis_mcp and level >= 2:
         assert CAUSAL_SERVER in named.values()  # the case under test: the question names the diagnostics server
     for port, listing in listings(servers, config).items():
         for word, server in named.items():
@@ -91,7 +91,7 @@ def test_every_server_the_question_names_appears_in_one_listed_agent_description
                 assert naming == [owner[0][0]], (port, word, naming)
             else:
                 assert naming in ([], [owner[0][0]]), (port, word, naming)
-        if ours:
+        if CausalDiagnosis_mcp:
             causal = next(description for _, description, spec in listing if CAUSAL_SERVER in spec.servers)
             assert all(mentions(causal, tool) for tool in served[CAUSAL_SERVER]), (port, causal)
 

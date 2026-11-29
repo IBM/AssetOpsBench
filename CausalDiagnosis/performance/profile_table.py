@@ -178,13 +178,13 @@ def build(run_folders, exports=()):
         views.append(jobs.job_view(grid, job, [run for path, run in runs.items() if path.parent == grid]))
     summaries = []
     for index in dict.fromkeys(runs[path]["cell"] for path in given):
-        mine = [runs[path] for path in given if runs[path]["cell"] == index]
-        kept = {(run["dir"].name, row["episode"]) for run in mine for row in run["rows"] if not row["left_out"]}
-        summaries.append(cells.cell_summary(index, mine[0]["key"], [run["dir"].name for run in mine],
-                                            [row for run in mine for row in run["rows"]],
-                                            [s for run in mine for s in run["call_seconds"]],
+        cell_runs = [runs[path] for path in given if runs[path]["cell"] == index]
+        kept = {(run["dir"].name, row["episode"]) for run in cell_runs for row in run["rows"] if not row["left_out"]}
+        summaries.append(cells.cell_summary(index, cell_runs[0]["key"], [run["dir"].name for run in cell_runs],
+                                            [row for run in cell_runs for row in run["rows"]],
+                                            [s for run in cell_runs for s in run["call_seconds"]],
                                             [row for row in joined if (row["run"], row["episode"]) in kept], views,
-                                            [note for run in mine for note in cell_notes(run)]))
+                                            [note for run in cell_runs for note in cell_notes(run)]))
     calls = [row for path in given for row in joined if row["run"] == path.name]
     return [row for path in given for row in runs[path]["rows"]], summaries, views, calls, engine
 

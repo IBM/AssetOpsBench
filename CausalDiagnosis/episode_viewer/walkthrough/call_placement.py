@@ -31,11 +31,11 @@ def plan_column(ep):
     for plan in plans:
         indices = [i for i, label in enumerate(labels) if label[0] == plan["index"] and label[1] > 0]
         for k, step in enumerate(plan.get("steps") or [], 1):
-            mine = [i for i in indices if labels[i][1] == k]
-            if not mine:
+            step_calls = [i for i in indices if labels[i][1] == k]
+            if not step_calls:
                 silent.append(f"Plan {plan['index']} step {k} made no tool call, {step_text(plan, k, ep.components)}.")
                 continue
-            anchor = next((i for i in mine if ep.calls[i].tool == ep.tools.get(controller_walk.step_kind(step))), mine[0])
+            anchor = next((i for i in step_calls if ep.calls[i].tool == ep.tools.get(controller_walk.step_kind(step))), step_calls[0])
             texts[anchor] = step_text(plan, k, ep.components)
         if plan.get("after_surprise") and indices:
             texts[indices[0]] = "**re-plan** " + texts[indices[0]]

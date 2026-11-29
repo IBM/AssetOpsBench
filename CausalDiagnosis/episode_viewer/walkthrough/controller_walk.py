@@ -157,7 +157,7 @@ def walk_matches_plans(calls, labels, plans, tools, ranked_at=None):
     ranked_at = ranked_at or {}
     for plan in plans:
         for k, step in enumerate(plan.get("steps") or [], 1):
-            mine = [c for c, label in zip(calls, labels) if label == (plan["index"], k)]
+            step_calls = [c for c, label in zip(calls, labels) if label == (plan["index"], k)]
             observed = step.get("observed") or {}
             if step_kind(step) == "read" and observed.get("top_mass") is not None:
                 at = ranked_at.get((plan["index"], k), (plan["index"], k))
@@ -165,7 +165,7 @@ def walk_matches_plans(calls, labels, plans, tools, ranked_at=None):
                 if not ranks or ranks[0].answer["candidates"][0].get("probability") != observed["top_mass"]:
                     return False
             if step_kind(step) == "order" and observed.get("work_order"):
-                orders = [c for c in mine if c.tool == tools["order"] and c.result]
+                orders = [c for c in step_calls if c.tool == tools["order"] and c.result]
                 if not orders or order_id(orders[0].result) != observed["work_order"]:
                     return False
     return True

@@ -305,9 +305,9 @@ def paired_difference(pairs, metric, ctx):
     with as many flips as the bootstrap has resamples for any other metric."""
     if not pairs:
         return {f"{metric}_diff": "", f"{metric}_diff_low": "", f"{metric}_diff_high": "", f"{metric}_diff_se": "", f"{metric}_p": "", "pairs": 0, "clusters": 0}
-    mine, theirs, blocks = [value(a, metric) for a, _ in pairs], [value(b, metric) for _, b in pairs], [cluster_of(a) for a, _ in pairs]
-    boot = paired_cluster_bootstrap(mine, theirs, blocks, ctx["resamples"], ctx["seed"])
-    p = sign_flip_p([x - y for x, y in zip(mine, theirs)], blocks, ctx["resamples"], ctx["seed"], whole=metric in PROPORTIONS or metric in WHOLE_OUTCOMES)
+    values, reference_values, blocks = [value(a, metric) for a, _ in pairs], [value(b, metric) for _, b in pairs], [cluster_of(a) for a, _ in pairs]
+    boot = paired_cluster_bootstrap(values, reference_values, blocks, ctx["resamples"], ctx["seed"])
+    p = sign_flip_p([x - y for x, y in zip(values, reference_values)], blocks, ctx["resamples"], ctx["seed"], whole=metric in PROPORTIONS or metric in WHOLE_OUTCOMES)
     cells = {f"{metric}_diff": _r(boot["difference"]), f"{metric}_diff_low": _r(boot["low"]), f"{metric}_diff_high": _r(boot["high"]),
              f"{metric}_diff_se": _r(boot.get("se")), f"{metric}_p": _r(p, 6), "pairs": boot["episodes"], "clusters": boot["clusters"]}
     return blank_spread(cells, (f"{metric}_diff_low", f"{metric}_diff_high", f"{metric}_diff_se"), boot["clusters"], ctx)

@@ -146,8 +146,8 @@ class OnlineLoop:
         kept = [cid for cid in members if any(cid in leaders[s] for s in strata)]
 
         def dominates(other, cid):
-            mine, theirs = scores[cid], scores[other]
-            return (set(mine) <= set(theirs) and all(theirs[s] >= mine[s] for s in mine) and any(theirs[s] > mine[s] for s in mine))
+            cid_scores, other_scores = scores[cid], scores[other]
+            return (set(cid_scores) <= set(other_scores) and all(other_scores[s] >= cid_scores[s] for s in cid_scores) and any(other_scores[s] > cid_scores[s] for s in cid_scores))
 
         front = sorted(cid for cid in kept if not any(dominates(other, cid) for other in kept if other != cid))
         return front, {cid: sum(1 for s in strata if cid in leaders[s]) for cid in front}

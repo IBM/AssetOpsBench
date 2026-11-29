@@ -30,7 +30,7 @@ def _surface(name):
     return with_contract(RigSurface() if name == "rig" else AobSurface(), "hyd_1")
 
 
-def _ours(name):
+def _CausalDiagnosis_table(name):
     surface, listing = _surface(name), fx.listing(name)
     servers = SERVERS["rig"] if name == "rig" else list(listing)
     return tool_table.table_of_episode(surface.declaration(listing), listing, servers, surface.contract_listing)
@@ -46,12 +46,12 @@ def _keys(row):
 
 @pytest.mark.parametrize("name", ["rig", "aob_base", "aob_real_time"])
 def test_the_rows_from_the_contracts_equal_the_rows_of_the_page_that_the_freeze_states(name):
-    ours, theirs = _ours(name), _fixture(name)
-    assert list(ours.tools) == list(theirs.tools)
-    assert {n: _keys(r) for n, r in ours.tools.items()} == {n: _keys(r) for n, r in theirs.tools.items()}
+    actual, expected = _CausalDiagnosis_table(name), _fixture(name)
+    assert list(actual.tools) == list(expected.tools)
+    assert {n: _keys(r) for n, r in actual.tools.items()} == {n: _keys(r) for n, r in expected.tools.items()}
     # one table, one schema: the present agent's and the freeze's give the generator the same schema
-    assert (reply_schema.plan_schema_of(ours, readers.expectation_forms(ours, ()), OPTIONS)
-            == reply_schema.plan_schema_of(theirs, readers.expectation_forms(theirs, ()), OPTIONS))
+    assert (reply_schema.plan_schema_of(actual, readers.expectation_forms(actual, ()), OPTIONS)
+            == reply_schema.plan_schema_of(expected, readers.expectation_forms(expected, ()), OPTIONS))
 
 
 def test_a_run_whose_sessions_list_nothing_joins_with_the_listing_of_the_contracts():
@@ -121,7 +121,7 @@ def _kind_form_tools(surface):
 
 @pytest.mark.parametrize("name", ["rig", "aob_base", "aob_real_time"])
 def test_the_table_holds_the_tools_of_the_kinds_each_row_serves_in_the_kind_form_and_the_change_summary(name):
-    table = _ours(name)
+    table = _CausalDiagnosis_table(name)
     tools = _planned(table)
     assert tools == {plan_schema.TOOL_OF_HANDLER[kind] for kind in KIND_FORM_SERVED[name]} | {"summarize_changes_since"}
     # the surface leaves out of its prompts the same kinds that the table lacks
@@ -214,21 +214,21 @@ def test_the_rows_on_the_listing_of_an_episode_of_every_registered_row_equal_tho
     changed, a deviation that no list names, fails the equality."""
     from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers import aob_tool_contract
 
-    _built, listing, ours = _live_table(surface, preset, server)
+    _built, listing, actual = _live_table(surface, preset, server)
     if surface == "rig":
-        theirs = fx.rig_declaration().table(listing)
+        expected = fx.rig_declaration().table(listing)
     else:
         row, data_file = aob_tool_contract.row_of(_episode_listing(surface, preset, server)[0]), fx.listing
         monkeypatch.setattr(fx, "listing", lambda wanted: listing if wanted == f"aob_{row}" else data_file(wanted))
-        theirs = fx.aob_declaration(row).table(listing)
-    assert list(ours.tools) == list(theirs.tools)
-    assert {n: _keys(r) for n, r in ours.tools.items()} == {n: _keys(r) for n, r in theirs.tools.items()}
-    assert (reply_schema.plan_schema_of(ours, readers.expectation_forms(ours, ()), OPTIONS)
-            == reply_schema.plan_schema_of(theirs, readers.expectation_forms(theirs, ()), OPTIONS))
+        expected = fx.aob_declaration(row).table(listing)
+    assert list(actual.tools) == list(expected.tools)
+    assert {n: _keys(r) for n, r in actual.tools.items()} == {n: _keys(r) for n, r in expected.tools.items()}
+    assert (reply_schema.plan_schema_of(actual, readers.expectation_forms(actual, ()), OPTIONS)
+            == reply_schema.plan_schema_of(expected, readers.expectation_forms(expected, ()), OPTIONS))
     # control: one key of one row of the freeze's table changed
-    changed, stated = next((n, r) for n, r in theirs.tools.items() if r.role != "advice")
-    deviating = {**{n: _keys(r) for n, r in theirs.tools.items()}, changed: {**_keys(stated), "withheld": not stated.withheld}}
-    assert {n: _keys(r) for n, r in ours.tools.items()} != deviating
+    changed, stated = next((n, r) for n, r in expected.tools.items() if r.role != "advice")
+    deviating = {**{n: _keys(r) for n, r in expected.tools.items()}, changed: {**_keys(stated), "withheld": not stated.withheld}}
+    assert {n: _keys(r) for n, r in actual.tools.items()} != deviating
 
 
 @pytest.mark.parametrize(("surface", "preset", "server"), LIVE_CASES, ids=[live_id(case) for case in LIVE_CASES])

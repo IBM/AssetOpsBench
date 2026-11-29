@@ -75,10 +75,10 @@ LABEL_COLUMNS = ("rules_key", "ranking_model", "starts", "both_separable", "sepa
                  "kappa", "share_spearman", "commit_share_spearman")
 
 
-def label_kappa(ours, theirs):
+def label_kappa(CausalDiagnosis_label, e18_label):
     """Cohen's kappa of the two labels, None when one label puts every start on one side: a margin is empty there, and the
     formula reads 0 whatever the other label says, which would print as an agreement no better than chance."""
-    return cohens_kappa(ours, theirs) if len(set(ours)) > 1 and len(set(theirs)) > 1 else None
+    return cohens_kappa(CausalDiagnosis_label, e18_label) if len(set(CausalDiagnosis_label)) > 1 and len(set(e18_label)) > 1 else None
 
 
 def table_labels(episodes, ctx):
@@ -95,11 +95,11 @@ def table_labels(episodes, ctx):
     rows = []
     for (key, model), by_start in sorted(starts.items()):
         records = [record for record, _ in by_start.values()]
-        ours, theirs = [r["separable"] for r in records], [r["e18"]["separable"] for r in records]
-        cells = Counter(zip(ours, theirs))
+        CausalDiagnosis_label, e18_label = [r["separable"] for r in records], [r["e18"]["separable"] for r in records]
+        cells = Counter(zip(CausalDiagnosis_label, e18_label))
         rows.append({"rules_key": key, "ranking_model": model, "starts": len(records), "both_separable": cells[(True, True)],
                      "separable_label_only": cells[(True, False)], "separable_e18_only": cells[(False, True)],
-                     "both_inseparable": cells[(False, False)], "kappa": _r(label_kappa(ours, theirs)),
+                     "both_inseparable": cells[(False, False)], "kappa": _r(label_kappa(CausalDiagnosis_label, e18_label)),
                      "share_spearman": _r(spearman([r["share"] for r in records], [r["e18"]["first_share"] for r in records])),
                      "commit_share_spearman": _r(spearman([r["share"] for r in records], [r["e18"]["commit_share"] for r in records]))})
         cell_statistics.trace(ctx, rows[-1], [e for _, e in by_start.values()])

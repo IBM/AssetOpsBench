@@ -197,7 +197,7 @@ PAPER = {  # the descriptions and request fields of the paper's tools, IoTTool.p
                        "knowledge of available sensors for the asset, and can execute rules on sensor data stored in a file.",
                        "A Rule Logic Agent request describing the logic of a monitoring rule."),
 }
-OURS = {
+CausalDiagnosis_DESCRIPTIONS = {
     "TaskAgent": ("The TaskAgent works on the task itself. It reads the asset profile with the rules of the task, records a diagnosis of "
                   "the asset or a declaration that the evidence is insufficient, and ends the task. Where the task has a clock it also "
                   "reads the clock and waits for notifications, and where repair rules hold it looks up the repair manual.",
@@ -212,7 +212,7 @@ DECLARATION_TOOL, CLOCK_TOOLS, MANUAL_TOOL = "declare_insufficient_evidence", ("
 
 def _task_description(names):
     """TaskAgent's description from the names of the tools it holds (a text names only what the row serves): the
-    declaration, the clock and the repair manual each where its tool is held, so that with every task tool it is the text of OURS
+    declaration, the clock and the repair manual each where its tool is held, so that with every task tool it is the text of CausalDiagnosis_DESCRIPTIONS
     and on the level without the CausalDiagnosis MCP it names the profile, the diagnosis and the end of the task alone."""
     text = ("The TaskAgent works on the task itself. It reads the asset profile with the rules of the task, records a diagnosis of the asset"
             + (" or a declaration that the evidence is insufficient" if DECLARATION_TOOL in names else "") + ", and ends the task.")
@@ -224,7 +224,7 @@ def _task_description(names):
 
 
 def _spec(name, servers, max_steps, own, supervisor, speaker, **kwargs):
-    description, request = (PAPER.get(name) or OURS[name])
+    description, request = (PAPER.get(name) or CausalDiagnosis_DESCRIPTIONS[name])
     return SubAgentSpec(name, description, request, servers, max_steps, own, supervisor, speaker, **kwargs)
 
 

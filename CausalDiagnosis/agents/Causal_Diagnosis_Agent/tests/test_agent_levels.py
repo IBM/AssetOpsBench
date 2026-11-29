@@ -22,8 +22,8 @@ from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.advice.troubleshooting_pla
 
 # the task tools of a row without the CausalDiagnosis MCP whose layers list no time tool (the answer tools are on every row at both levels), and of a
 # clocked row with them
-WITHOUT_OUR_TOOLS = ("get_asset_profile", "submit_diagnosis", "declare_insufficient_evidence", "finish")
-WITH_OUR_TOOLS = (*WITHOUT_OUR_TOOLS, "summarize_changes_since", "get_current_time", "wait_for_notification")
+CausalDiagnosis_UNCLOCKED_TOOLS = ("get_asset_profile", "submit_diagnosis", "declare_insufficient_evidence", "finish")
+CausalDiagnosis_CLOCKED_TOOLS = (*CausalDiagnosis_UNCLOCKED_TOOLS, "summarize_changes_since", "get_current_time", "wait_for_notification")
 # what would offer a kind on a row that does not serve it: its step line, its tool, and the sentences that promise it
 PROMISES = {
     "declare": ("- declare_insufficient_evidence:", "declare_insufficient_evidence", "declar"),
@@ -56,17 +56,17 @@ def _texts(surface, server):
 def test_the_table_names_every_kind_a_level_may_leave_out_and_the_listing_decides_it():
     assert OPTIONAL_KIND_TOOLS == {"declare": "declare_insufficient_evidence", "wait": "wait_for_notification", "time": "get_current_time",
                                    "changes": "summarize_changes_since"}
-    assert _surface(WITHOUT_OUR_TOOLS).unserved_kinds() == {"wait", "time", "changes"}
-    assert _surface([t for t in WITHOUT_OUR_TOOLS if t != "declare_insufficient_evidence"]).unserved_kinds() == {"declare", "wait", "time", "changes"}  # a stand-in listing
-    assert _surface(WITH_OUR_TOOLS).unserved_kinds() == frozenset()
-    assert _surface([t for t in WITH_OUR_TOOLS if t not in ("get_current_time", "wait_for_notification")]).unserved_kinds() == {"wait", "time"}
+    assert _surface(CausalDiagnosis_UNCLOCKED_TOOLS).unserved_kinds() == {"wait", "time", "changes"}
+    assert _surface([t for t in CausalDiagnosis_UNCLOCKED_TOOLS if t != "declare_insufficient_evidence"]).unserved_kinds() == {"declare", "wait", "time", "changes"}  # a stand-in listing
+    assert _surface(CausalDiagnosis_CLOCKED_TOOLS).unserved_kinds() == frozenset()
+    assert _surface([t for t in CausalDiagnosis_CLOCKED_TOOLS if t not in ("get_current_time", "wait_for_notification")]).unserved_kinds() == {"wait", "time"}
     assert AobSurface().unserved_kinds() == frozenset() and RigSurface().unserved_kinds() == frozenset()  # before a listing every tool is served
 
 
 @pytest.mark.parametrize("kind", sorted(OPTIONAL_KIND_TOOLS))
 @pytest.mark.parametrize("server", (False, True))
 def test_a_kind_the_row_does_not_serve_is_named_nowhere_and_refused(kind, server):
-    tools = [t for t in WITH_OUR_TOOLS if t != OPTIONAL_KIND_TOOLS[kind]]
+    tools = [t for t in CausalDiagnosis_CLOCKED_TOOLS if t != OPTIONAL_KIND_TOOLS[kind]]
     surface = _profiled(_surface(tools))
     assert surface.unserved_kinds() == {kind}
     for text in _texts(surface, server):
@@ -82,10 +82,10 @@ def test_a_kind_the_row_does_not_serve_is_named_nowhere_and_refused(kind, server
 
 @pytest.mark.parametrize("server", (False, True))
 def test_the_texts_of_a_row_that_serves_every_kind_are_those_of_today(server):
-    for listed, today in ((_surface(WITH_OUR_TOOLS), AobSurface()), (_profiled(_surface(WITH_OUR_TOOLS)), _profiled(AobSurface()))):
+    for listed, today in ((_surface(CausalDiagnosis_CLOCKED_TOOLS), AobSurface()), (_profiled(_surface(CausalDiagnosis_CLOCKED_TOOLS)), _profiled(AobSurface()))):
         assert _texts(listed, server) == _texts(today, server)
     board = _synthetic_board()
-    assert orientation_turn("q", board.profile, [], 6, surface=_surface(WITH_OUR_TOOLS), server=server) == orientation_turn(
+    assert orientation_turn("q", board.profile, [], 6, surface=_surface(CausalDiagnosis_CLOCKED_TOOLS), server=server) == orientation_turn(
         "q", board.profile, [], 6, surface=AobSurface(), server=server)
 
 
@@ -111,7 +111,7 @@ def test_the_rule_writes_no_kind_the_row_does_not_serve():
 
 
 def test_the_change_summary_is_a_counted_call_where_served_and_no_step_elsewhere():
-    served, without = _surface(WITH_OUR_TOOLS), _surface(WITHOUT_OUR_TOOLS)
+    served, without = _surface(CausalDiagnosis_CLOCKED_TOOLS), _surface(CausalDiagnosis_UNCLOCKED_TOOLS)
     assert served.summary_is_call and served.bind("changes", None, since=3) == ("task", "summarize_changes_since", {"cycle": 3})
     assert not without.summary_is_call and without.bind("changes", None, since=3) is None and "changes" in without.unserved_kinds()
     reply = '{"since": 3, "time": 5, "cycles_elapsed": 2, "alarms": [], "work_orders_closed": []}\n{"budget_left": 10, "steps_left": 7, "cycle": 5}'
@@ -120,16 +120,16 @@ def test_the_change_summary_is_a_counted_call_where_served_and_no_step_elsewhere
 
 
 # ----- the repair tail -----
-def _row_board(world, preset, ours, time_tools=None):  # noqa: F811
+def _row_board(world, preset, CausalDiagnosis_mcp, time_tools=None):  # noqa: F811
     """The board of an AssetOpsBench row of the preset at a level, as the runner sets it after the opening listing and the profile,
     with the switch of the time tools of the preset, or as given."""
-    config = preset_config(preset, diagnostics_server=ours, **({} if time_tools is None else {"time_tools": time_tools}))
+    config = preset_config(preset, diagnostics_server=CausalDiagnosis_mcp, **({} if time_tools is None else {"time_tools": time_tools}))
     engine = RecordedRigEnv(*world, config)
     engine.reset(7)
     surface = AobSurface()
     surface.listed({s: [SimpleNamespace(name=n) for n in layer_contract.tools_for(s, config)]
                     for s in (*layer_contract.AOB_SERVERS, layer_contract.TASK_SERVER)})
-    board = Board(reads_take_time=False, server=ours)
+    board = Board(reads_take_time=False, server=CausalDiagnosis_mcp)
     board.unserved = surface.unserved_kinds()
     board.set_profile(engine.public_profile())
     board.clock_runs = real_time.has_clock(config.clock_mode, config.durations)
@@ -138,12 +138,12 @@ def _row_board(world, preset, ours, time_tools=None):  # noqa: F811
 
 
 @pytest.mark.parametrize("preset", CLOCKED)
-@pytest.mark.parametrize("ours", (False, True))
+@pytest.mark.parametrize("CausalDiagnosis_mcp", (False, True))
 @pytest.mark.parametrize("time_tools", (False, True))
-def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(world, preset, ours, time_tools):  # noqa: F811
+def test_the_tail_reads_the_verifying_group_forward_where_no_wait_is_served(world, preset, CausalDiagnosis_mcp, time_tools):  # noqa: F811
     """The wait is served on a clocked row at both levels wherever the switch lists the time tools, and the row without it reads
     forward."""
-    board = _row_board(world, preset, ours, time_tools)
+    board = _row_board(world, preset, CausalDiagnosis_mcp, time_tools)
     assert ("wait" not in board.unserved) == time_tools
     board.diagnosis = {"diagnosis": holding_faulty(board, board.profile["healthy"], ["pump"]), "evidence_ids": []}  # the part it orders
     tail = board.completion(["pump"], commit=False)
@@ -198,7 +198,7 @@ def test_the_task_agent_shows_and_describes_only_the_tools_it_holds(names, count
     assert ("declaration" in description) == ("declare_insufficient_evidence" in names)
     assert ("clock" in description) == ("get_current_time" in names)
     if count == 7:
-        assert description == sub_agent_registry.OURS["TaskAgent"][0] and shown.count("Question:") == len(examples.TASK_TOOLS)
+        assert description == sub_agent_registry.CausalDiagnosis_DESCRIPTIONS["TaskAgent"][0] and shown.count("Question:") == len(examples.TASK_TOOLS)
 
 
 def test_no_listing_serves_every_tool_and_an_empty_listing_stops_the_episode():

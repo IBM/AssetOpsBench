@@ -63,7 +63,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.prompts import ORIENTATION_HE
 from CausalDiagnosis.frameworks.AssetOpsBench.LLM_Judges.tests.test_episode_judge import RUBRIC_PASS, FakeJudge, episode_folder
 
 DEMO, BENCH = "demo_1", "bench_1"
-OUR_PORTS = Path(__file__).resolve().parent / "ports"  # bench_1, beside this file
+CausalDiagnosis_PORTS = Path(__file__).resolve().parent / "ports"  # bench_1, beside this file
 MODEL = "granite-stand-in"
 CACHED = 4  # the cached prompt tokens that the stand-in endpoints report on every model reply of the six rows
 END_TASK = react_tool_adapter.agent_name("finish")  # the name under which the agents see the task tool finish
@@ -89,7 +89,7 @@ def mounted(tmp_path_factory):
     variable of its asset file, for the length of the module, so that the models the driver fits and the tables a label
     computes land in that folder."""
     root = tmp_path_factory.mktemp("ports")
-    for source in (LAYER_PORTS / DEMO, OUR_PORTS / BENCH):
+    for source in (LAYER_PORTS / DEMO, CausalDiagnosis_PORTS / BENCH):
         shutil.copytree(source, root / source.name, ignore=shutil.ignore_patterns("data", "__pycache__"))
     with mount_port(root), pytest.MonkeyPatch.context() as patch:
         patch.setenv(get_profile(DEMO).records["data_env"], str(write_port_records(root / "demo_records.jsonl")))
@@ -208,7 +208,7 @@ def play(agent, args, monkeypatch, asset_id, mcp, cached=None):
     given, the run folder it returns."""
     monkeypatch.setenv("API_KEY", "stand-in-key")
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
-    if agent == design.OURS:
+    if agent == design.CausalDiagnosis_AGENT:
         server = chat_endpoint(causal_reply(asset_id), cached)
         try:
             return run_episodes.main([*args, "--model", "vendor/stand-in-1.0", "--base-url", f"http://127.0.0.1:{server.server_address[1]}/v1/"])
@@ -460,7 +460,7 @@ def test_the_static_agent_reads_the_full_sensor_group_of_its_asset(mounted):
 
 
 # the plans of the scripted wiring check on hyd_1 as literals, step by step, from before the plan followed the asset of the run
-RIG, CD = run_episodes.RIG_SERVER, run_episodes.CAUSAL_SERVER
+RIG, CausalDiagnosis_SERVER = run_episodes.RIG_SERVER, run_episodes.CAUSAL_SERVER
 TASK, IOT, FMSR, WO = run_episodes.TASK_SERVER, run_episodes.IOT_SERVER, run_episodes.FMSR_SERVER, run_episodes.WO_SERVER
 RIG_DIAGNOSIS = '{"cooler": 100, "valve": 100, "pump": 1, "accumulator": 130, "evidence_ids": ""}'
 RIG_CHEAPEST_FIELDS = ["TS1_Temperature_C_1Hz", "TS2_Temperature_C_1Hz", "TS3_Temperature_C_1Hz", "TS4_Temperature_C_1Hz",
@@ -472,17 +472,17 @@ RIG_STEPS = [
     ("Look up the repair manual of the pump", RIG, "lookup_fix", '{"component": "pump"}'),
     ("Read one cycle of the cheapest sensor group", RIG, "read_sensors", '{"sensor_group": "tier1", "cycles": 1}'),
     ("Read one cycle of the full sensor group", RIG, "read_sensors", '{"sensor_group": "tier3", "cycles": 1}'),
-    ("List the released evidence", CD, "get_episode_evidence", '{"sensor_group": "all"}'),
-    ("Rank the candidate fault combinations", CD, "rank_root_causes", '{"top_k": 3}'),
+    ("List the released evidence", CausalDiagnosis_SERVER, "get_episode_evidence", '{"sensor_group": "all"}'),
+    ("Rank the candidate fault combinations", CausalDiagnosis_SERVER, "rank_root_causes", '{"top_k": 3}'),
     ("Summarize the changes since the start", RIG, "summarize_changes_since", '{"cycle": 0}'),
     ("Submit a diagnosis", RIG, "submit_diagnosis", RIG_DIAGNOSIS),
-    ("Predict the effect of replacing the pump", CD, "estimate_intervention_effect", '{"action": "replace:pump"}'),
+    ("Predict the effect of replacing the pump", CausalDiagnosis_SERVER, "estimate_intervention_effect", '{"action": "replace:pump"}'),
     ("Create a work order for the pump", RIG, "create_work_order", '{"component": "pump", "prediction_id": "pred/1", "evidence_ids": ""}'),
     ("Wait until the technician starts the repair", RIG, "wait_for_notification", '{"timeout": 5}'),
     ("Wait until the work order closes", RIG, "wait_for_notification", '{"timeout": 5}'),
     ("Read the clock", RIG, "get_current_time", "{}"),
     ("Read one cycle of the cheapest sensor group after the repair", RIG, "read_sensors", '{"sensor_group": "tier1", "cycles": 1}'),
-    ("Verify the prediction against the reading", CD, "verify_outcome", '{"prediction_id": "pred/1"}'),
+    ("Verify the prediction against the reading", CausalDiagnosis_SERVER, "verify_outcome", '{"prediction_id": "pred/1"}'),
     ("Try to declare the evidence insufficient after the diagnosis", RIG, "declare_insufficient_evidence",
      '{"sensor_group": "tier3", "cycles": 1, "evidence_ids": ""}'),
     ("End the episode", RIG, "finish", '{"summary": "scripted run complete"}'),
@@ -494,8 +494,8 @@ RIG_AOB_STEPS = [
     ("Read the recorded history of the cheapest sensor group", IOT, "history",
      json.dumps({"site_name": "MAIN", "asset_id": "hyd_1", "sensors": RIG_CHEAPEST_FIELDS, "limit": 5})),
     ("Read the newest recorded row of every field", IOT, "latest_reading", '{"site_name": "MAIN", "asset_id": "hyd_1"}'),
-    ("List the released evidence", CD, "get_episode_evidence", '{"sensor_group": "all"}'),
-    ("Rank the candidate fault combinations", CD, "rank_root_causes", '{"top_k": 3}'),
+    ("List the released evidence", CausalDiagnosis_SERVER, "get_episode_evidence", '{"sensor_group": "all"}'),
+    ("Rank the candidate fault combinations", CausalDiagnosis_SERVER, "rank_root_causes", '{"top_k": 3}'),
     ("Submit a diagnosis", TASK, "submit_diagnosis", RIG_DIAGNOSIS),
     ("Create a work order for the pump", WO, "generate_work_order",
      '{"description": "replace the pump", "asset_num": "hyd_1_pump", "site_id": "MAIN", "priority": 2, "work_type": "CM"}'),

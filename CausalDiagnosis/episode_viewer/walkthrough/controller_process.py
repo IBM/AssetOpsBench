@@ -25,8 +25,8 @@ def causal_process_lines(ep):
         for k, step in enumerate(plan.get("steps") or [], 1):
             refuted = (step.get("observed") or {}).get("refuted")
             if refuted:
-                mine = [i for i, label in enumerate(labels) if label == (plan["index"], k)]
-                events.append((mine[-1] if mine else starts[plan["index"]], 1,
+                step_calls = [i for i, label in enumerate(labels) if label == (plan["index"], k)]
+                events.append((step_calls[-1] if step_calls else starts[plan["index"]], 1,
                                rewind_text(plan, k, refuted, board, by_index.get(plan["index"] + 1), ep.plans.get("end_reason"))))
     for i, call in enumerate(ep.calls):
         if call.tool == ep.tools["read"] and labels[i] in reads:

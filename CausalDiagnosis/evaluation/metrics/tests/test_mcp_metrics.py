@@ -492,10 +492,10 @@ def test_the_appendix_table_prints_the_cells_of_mcp_with_intervals_and_no_value_
     sheet = main_tables.Sheet({"MCP": rows}, "m")
     table = main_tables.mcp_table(sheet)
     lines = {tuple(labels): [cell.full for cell in cells] for group in table.groups for labels, cells in group}
-    ours = "CausalDiagnosis agent + CausalDiagnosis MCP"
+    CausalDiagnosis_row_name = "CausalDiagnosis agent + CausalDiagnosis MCP"
     assert [len(group) for group in table.groups] == [3, 3]
-    assert lines[("All six big layers", ours)] == ["0.50 [0.25, 0.75]"] * 6 + ["+2.50 [+1.00, +4.00]"]
-    assert lines[("Layer 0", ours)] == ["0.50 [0.25, 0.75]"] * 3 + ["none"] * 4
+    assert lines[("All six big layers", CausalDiagnosis_row_name)] == ["0.50 [0.25, 0.75]"] * 6 + ["+2.50 [+1.00, +4.00]"]
+    assert lines[("Layer 0", CausalDiagnosis_row_name)] == ["0.50 [0.25, 0.75]"] * 3 + ["none"] * 4
     assert lines[("All six big layers", "Plan-and-Execute + CausalDiagnosis MCP")] == ["no run"] * 7
     assert [cell.short for cell in table.groups[0][2][1]] == ["0.50"] * 6 + ["+2.50 [+1.00, +4.00]"]
     assert {(entry["table"], entry["csv"], entry["row"]) for entry in sheet.cited} == {("mcpvalue", "MCP.csv", 1), ("mcpvalue", "MCP.csv", 2)}

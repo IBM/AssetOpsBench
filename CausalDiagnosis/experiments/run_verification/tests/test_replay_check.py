@@ -632,10 +632,10 @@ def _tree_copy(folder, path, old, new):
     (tree / path).write_text(text.replace(old, new), encoding="utf-8")
     probe = subprocess.run([sys.executable, "-c", DATA_PROBE], cwd=tree, env=_tree_env(tree), capture_output=True, text=True, timeout=300)
     assert probe.returncode == 0, probe.stdout + probe.stderr
-    ours = {name: entry["path"] for name, entry in ledger.data_files(str(default_facts_path())).items()}
+    data_paths = {name: entry["path"] for name, entry in ledger.data_files(str(default_facts_path())).items()}
     for name, target in json.loads(probe.stdout.splitlines()[-1]).items():
-        if Path(ours[name]).is_file() and Path(ours[name]).resolve() != Path(target).resolve():
-            shutil.copyfile(ours[name], target)
+        if Path(data_paths[name]).is_file() and Path(data_paths[name]).resolve() != Path(target).resolve():
+            shutil.copyfile(data_paths[name], target)
     return tree
 
 

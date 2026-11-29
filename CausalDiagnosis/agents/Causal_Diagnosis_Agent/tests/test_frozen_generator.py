@@ -379,27 +379,27 @@ def _fields(cls):
     return tuple(f.name for f in fields(cls))
 
 
-def _same(ours, theirs):
-    return _fields(ours) == _fields(theirs)
+def _same(actual, expected):
+    return _fields(actual) == _fields(expected)
 
 
 def test_the_records_steps_plans_and_the_reader_take_the_forms_of_the_freeze():
     from dataclasses import dataclass, field
 
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent import episode_result as ours_records
-    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema as ours_plan, reply_parser as ours_reader
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent import episode_result as CausalDiagnosis_records
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import plan_schema as CausalDiagnosis_plan, reply_parser as CausalDiagnosis_reader
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next import episode_result as frozen_records
     from CausalDiagnosis.agents.Causal_Diagnosis_Agent_next.plan import plan_schema as frozen_plan, reply_parser as frozen_reader
 
-    assert _same(ours_records.StepRecord, frozen_records.StepRecord)
+    assert _same(CausalDiagnosis_records.StepRecord, frozen_records.StepRecord)
     for name in ("Step", "Plan", "Unusable", "Refusal", "Parsed"):
-        assert _fields(getattr(ours_plan, name))[:len(_fields(getattr(frozen_plan, name)))] == _fields(getattr(frozen_plan, name)), name
-    step = ours_plan.Step("submit_diagnosis", {}, {}, ["obs/1/x"], candidate=2)
+        assert _fields(getattr(CausalDiagnosis_plan, name))[:len(_fields(getattr(frozen_plan, name)))] == _fields(getattr(frozen_plan, name)), name
+    step = CausalDiagnosis_plan.Step("submit_diagnosis", {}, {}, ["obs/1/x"], candidate=2)
     assert step.to_json() == frozen_plan.Step("submit_diagnosis", {}, {}, ["obs/1/x"], candidate=2).to_json()
-    plan = ours_plan.Plan(follow=1, why="w", steps=[step], candidates=[{"cooler": 3, "cites": []}], raw="{}")
+    plan = CausalDiagnosis_plan.Plan(follow=1, why="w", steps=[step], candidates=[{"cooler": 3, "cites": []}], raw="{}")
     assert plan.to_json() == frozen_plan.Plan(follow=1, why="w", steps=[step], candidates=[{"cooler": 3, "cites": []}], raw="{}").to_json()
     for name in ("parse_usable_plan", "parse_candidates", "last_json_object"):
-        assert tuple(inspect.signature(getattr(ours_reader, name)).parameters) == tuple(inspect.signature(getattr(frozen_reader, name)).parameters), name
+        assert tuple(inspect.signature(getattr(CausalDiagnosis_reader, name)).parameters) == tuple(inspect.signature(getattr(frozen_reader, name)).parameters), name
 
     # control: a step record whose first field is kind fails the pin
     @dataclass

@@ -164,12 +164,12 @@ def code_drift(meta):
     return sorted(path for paths in replay_check.changed_files(meta).values() for path in paths if path in recorded)
 
 
-def csv_differences(name, ours, theirs):
+def csv_differences(name, expected, actual):
     """Where two CSV files differ, by row and column and never by value."""
     def rows(path):
         with open(path, newline="", encoding="utf-8") as f:
             return list(csv.reader(f))
-    a, b = rows(ours), rows(theirs)
+    a, b = rows(expected), rows(actual)
     if not a or not b or a[0] != b[0]:
         return [f"{name}: the header differs"]
     if len(a) != len(b):
@@ -221,17 +221,17 @@ def check_tables(index, results, found):
                     for run, reason in sorted(pooling_rules.pooling_left_out(Path(scratch) / index["runs_root"]).items())]
         names = sorted({p.name for p in (results / "tables").glob("*.csv")} | {p.name for p in (out / "tables").glob("*.csv")})
         for name in names:
-            ours, theirs = results / "tables" / name, out / "tables" / name
-            if not ours.exists() or not theirs.exists():
-                problems.append(f"tables/{name}: {'missing in the results folder' if not ours.exists() else 'not written by the rebuild'}")
-            elif ours.read_bytes() != theirs.read_bytes():
-                problems += csv_differences(f"tables/{name}", ours, theirs)
+            expected, actual = results / "tables" / name, out / "tables" / name
+            if not expected.exists() or not actual.exists():
+                problems.append(f"tables/{name}: {'missing in the results folder' if not expected.exists() else 'not written by the rebuild'}")
+            elif expected.read_bytes() != actual.read_bytes():
+                problems += csv_differences(f"tables/{name}", expected, actual)
         for name, kind in (("tables/aggregate.md", "aggregate.md"), ("README.md", "README.md"), ("LEADERBOARD.md", "LEADERBOARD.md"),
                            ("MAIN_TABLES.md", "MAIN_TABLES.md"), ("main_tables.tex", "main_tables.tex")):
-            ours, theirs = results / name, out / name
-            if ours.exists() != theirs.exists():
-                problems.append(f"{name}: {'missing in the results folder' if not ours.exists() else 'not written by the rebuild'}")
-            elif ours.exists() and markdown_lines(ours, kind) != markdown_lines(theirs, kind):
+            expected, actual = results / name, out / name
+            if expected.exists() != actual.exists():
+                problems.append(f"{name}: {'missing in the results folder' if not expected.exists() else 'not written by the rebuild'}")
+            elif expected.exists() and markdown_lines(expected, kind) != markdown_lines(actual, kind):
                 problems.append(f"{name}: the text differs")
         rebuilt = json.loads((out / "INDEX.json").read_text(encoding="utf-8"))
         for section in sorted(set(index) | set(rebuilt)):

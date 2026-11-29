@@ -85,9 +85,9 @@ def table_a7(episodes, ctx):
             row.update({f"pass_{scope}": s["scope_pass"], f"pass_{scope}_low": s["scope_pass_low"], f"pass_{scope}_high": s["scope_pass_high"], f"n_{scope}": s["scope_pass_n"]})
             if s["scope_pass"] != "":
                 by_scope[scope][key] = s["scope_pass"]
-        mine = [e for e in eps if e.get("verifier_scope") in ("writes", "all") and cell_statistics.value(e, "pass") is not None]
-        scoped += mine
-        rows.append(cell_statistics.trace(ctx, row, mine))
+        scope_eps = [e for e in eps if e.get("verifier_scope") in ("writes", "all") and cell_statistics.value(e, "pass") is not None]
+        scoped += scope_eps
+        rows.append(cell_statistics.trace(ctx, row, scope_eps))
     shared = sorted(set(by_scope["writes"]) & set(by_scope["all"]))
     for model in sorted({row["model"] for row in rows}):
         of_model = [key for key in shared if dict(zip(A7_KEY, key))["model"] == model]
@@ -156,9 +156,9 @@ def table_a12(episodes, ctx):
         for e in eps:
             # each answer against the hidden combination at its own moment, which a repair or a drop moves away from the start,
             # and no point for an answer that the log cannot place
-            mine = [(cell_statistics.cluster_of(e), readings, float(top == truth), p) for readings, top, p, truth in rankings(e) if truth is not None]
-            points += mine
-            owners += [e] * len(mine)
+            episode_points = [(cell_statistics.cluster_of(e), readings, float(top == truth), p) for readings, top, p, truth in rankings(e) if truth is not None]
+            points += episode_points
+            owners += [e] * len(episode_points)
         if not points:
             continue
         for readings in [*sorted({r for _, r, _, _ in points}), "all"]:

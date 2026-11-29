@@ -17,24 +17,24 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (D
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.harness import preset_config
 from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.tests.test_tool_levels import PRESETS
 
-OURS = tuple(contract.tools_of(contract.ACTION_SERVER))
+CausalDiagnosis_ACTION_TOOLS = tuple(contract.tools_of(contract.ACTION_SERVER))
 
 
-def question(world, preset, ours, level):
+def question(world, preset, CausalDiagnosis_mcp, level):
     cycles, blocks = world
-    config = dataclasses.replace(preset_config(preset, diagnostics_server=ours), guidance_level=level)
+    config = dataclasses.replace(preset_config(preset, diagnostics_server=CausalDiagnosis_mcp), guidance_level=level)
     env = RecordedRigEnv(cycles, blocks, config)
     env.reset(7)
     return briefing(env.public_profile(), config, env.readings_loop()), config
 
 
 @pytest.mark.parametrize("preset", PRESETS)
-@pytest.mark.parametrize("ours", (False, True))
+@pytest.mark.parametrize("CausalDiagnosis_mcp", (False, True))
 @pytest.mark.parametrize("level", (1, 2, 3))
-def test_the_question_names_only_served_tools_and_tells_every_rule_that_plays(world, preset, ours, level):
-    text, config = question(world, preset, ours, level)
+def test_the_question_names_only_served_tools_and_tells_every_rule_that_plays(world, preset, CausalDiagnosis_mcp, level):
+    text, config = question(world, preset, CausalDiagnosis_mcp, level)
     served = {name for server in (*AOB_SERVERS, TASK_SERVER) for name in layer_contract.tools_for(server, config)}  # fmsr shares a name
-    assert not [name for name in OURS if name in text and name not in served]
+    assert not [name for name in CausalDiagnosis_ACTION_TOOLS if name in text and name not in served]
     assert "declaration of insufficient evidence" in text  # the three answer tools at both levels
     if level >= 2:  # the lines of the task tools and their rules start at guidance 2
         assert "declare_insufficient_evidence" in text and DECLARATION_RULE in text
@@ -49,17 +49,17 @@ def test_the_question_names_only_served_tools_and_tells_every_rule_that_plays(wo
 
 
 @pytest.mark.parametrize("preset", PRESETS)
-@pytest.mark.parametrize("ours", (False, True))
-def test_the_question_tells_the_turn_without_a_call_and_takes_the_procedure_of_the_rig(world, preset, ours):
+@pytest.mark.parametrize("CausalDiagnosis_mcp", (False, True))
+def test_the_question_tells_the_turn_without_a_call_and_takes_the_procedure_of_the_rig(world, preset, CausalDiagnosis_mcp):
     """Levels 2 and 3 state the step of a turn without a call, with the rule that a call of the diagnostics server is no call of
     the rig where the row registers that server, and the scored end at the wall limit in the rig's words, level 1 neither;
     level 3 declares when the evidence cannot separate the remaining candidates and creates the orders one after another as
     one visit, as the rig's procedure does, with the manual and the wait only where the task server lists them."""
     texts = {}
     for level in (1, 2, 3):
-        texts[level], config = question(world, preset, ours, level)
-    assert [texts[level].count(idle_turn_sentence("rig", ours)) for level in (1, 2, 3)] == [0, 1, 1]
-    assert ("diagnostics server is no call of the rig" in texts[2]) == ours
+        texts[level], config = question(world, preset, CausalDiagnosis_mcp, level)
+    assert [texts[level].count(idle_turn_sentence("rig", CausalDiagnosis_mcp)) for level in (1, 2, 3)] == [0, 1, 1]
+    assert ("diagnostics server is no call of the rig" in texts[2]) == CausalDiagnosis_mcp
     assert [texts[level].count(WALL_END_SENTENCE) for level in (1, 2, 3)] == [0, 1, 1]
     listed = layer_contract.tools_for(TASK_SERVER, config)
     step = repair_step(config, " on the child asset of its component", manual="lookup_fix" in listed, waits="wait_for_notification" in listed)

@@ -32,8 +32,8 @@ CUTOFF = "plan_execute=2026-11-02T12:00:00"
 # the names of the six rows: each agent without and then with the CausalDiagnosis MCP
 LABELS = ["Plan-and-Execute", "Plan-and-Execute + CausalDiagnosis MCP", "Agents-as-Tools",
           "Agents-as-Tools + CausalDiagnosis MCP", "CausalDiagnosis agent", "CausalDiagnosis agent + CausalDiagnosis MCP"]
-PE, PE_MCP, AAT, AAT_MCP, CD, CD_MCP = LABELS
-LADDER_AGENTS = [PE_MCP, AAT_MCP, CD_MCP]
+PE, PE_MCP, AAT, AAT_MCP, CausalDiagnosis_LABEL, CausalDiagnosis_MCP_LABEL = LABELS
+LADDER_AGENTS = [PE_MCP, AAT_MCP, CausalDiagnosis_MCP_LABEL]
 BASE_POINTER = "the rows with the CausalDiagnosis MCP of the main table above"
 # the supporting ablations in the order of the leaderboard: the scoring method, the parts of the environment and of the
 # MCP, the small switches of layers 2, 3 and 5 under the ids of their layers, and the switches of the CausalDiagnosis agent
@@ -142,13 +142,13 @@ def test_the_main_table_has_the_six_rows_in_order_with_still_running_and_judge_p
     assert text.startswith("# Leaderboard of the hydraulic rig gym") and "preliminary" in text and "Columbia's cluster" in text
     main, _, _ = _sections(text)
     assert [row[0] for row in _rows(main)] == LABELS
-    pe, pe_mcp, aat, aat_mcp, cd, cd_mcp = (_lines(main, label)[0] for label in LABELS)
+    pe, pe_mcp, aat, aat_mcp, CausalDiagnosis_line, CausalDiagnosis_mcp_line = (_lines(main, label)[0] for label in LABELS)
     assert pe[1:4] == ["m", "base", "combinations"] and pe[4:] == ["still running", "", "", "", "", ""]
     # the run before the cutoff, which passes every episode, does not count
     assert pe_mcp[4] == "4" and pe_mcp[5].startswith("0.250 [") and pe_mcp[6] == "1.000" and pe_mcp[9] == "`pe_mcp`"
     assert aat[6] == "judge pending" and aat[9] == "`aat_bare`"
     assert aat_mcp[6] == "1.000" and aat_mcp[9] == "`aat_mcp`"
-    assert cd[5].startswith("0.750 [") and cd[9] == "`causal_bare`" and cd_mcp[9] == "`causal_mcp`"
+    assert CausalDiagnosis_line[5].startswith("0.750 [") and CausalDiagnosis_line[9] == "`causal_bare`" and CausalDiagnosis_mcp_line[9] == "`causal_mcp`"
     assert "in the run folder `oracle`" in main and "is the best of the five reference policies and not a row of this table." in main
 
 
@@ -180,7 +180,7 @@ def test_a_line_of_five_replicate_runs_is_one_line_of_the_page_over_their_pooled
              {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "seeds": seeds, "replicate": r, "replicate_rule": "rule",
               "episodes_planned": 4, "started": f"2026-11-02T1{r}:00:00"})
     main, _, _ = _sections(_page(tmp_path, runs))
-    causal, = _lines(main, CD_MCP)
+    causal, = _lines(main, CausalDiagnosis_MCP_LABEL)
     assert causal[3:5] == ["evaluation, master seed 42", "20"] and causal[5].startswith("0.200 [")
     assert causal[9] == " ".join(f"`causal_r{r}`" for r in range(1, 6))
 
@@ -206,7 +206,7 @@ def test_the_ablation_table_names_every_ablation_and_marks_the_runs_in_progress(
     assert list(dict.fromkeys(ids)) == [ablation for ablation, _, _ in leaderboard.ABLATIONS] == PAPER_IDS
     len1, = _lines(ablations, "Ag3")
     assert len1[2:4] == ["the plan length", "plan length 1" + leaderboard.on_preset(LEN1_PLACE)]
-    assert len1[6] == LEN1_PLACE and len1[4] == CD_MCP and len1[13] == "`len1`"
+    assert len1[6] == LEN1_PLACE and len1[4] == CausalDiagnosis_MCP_LABEL and len1[13] == "`len1`"
     assert _lines(ablations, "Ag1")[0][8] == "still running" and _lines(ablations, "Ag2")[0][8] == "not run"
     # Ag7 has two arms and no run yet, so it shows one line without an arm
     assert _lines(ablations, "Ag7")[0][2:4] == ["the read the board advises", ""] and _lines(ablations, "Ag9")[0][8] == "not run"
@@ -234,7 +234,7 @@ def test_a_run_of_the_declaring_policy_moves_no_table_to_its_set_and_reads_still
     _run(runs, "declare_eval", [_main_row(s, agent="declare", model="") for s in range(4)], {**REFERENCE, "starts": "sampled", "master_seed": 42})
     _running(runs, design.AGENTS_PRESET, "declare", model="")
     main, _, _ = _sections(_page(tmp_path, runs))
-    assert _lines(main, CD_MCP)[0][3] == "combinations"
+    assert _lines(main, CausalDiagnosis_MCP_LABEL)[0][3] == "combinations"
     assert "and is not a row of this table. On the same set it is still running." in main
 
 
@@ -253,8 +253,8 @@ def test_the_tables_move_to_the_evaluation_set_once_a_run_played_it(tmp_path):
     runs = _runs(tmp_path / "runs")
     _run(runs, "causal_eval", [_main_row(s, agent="causal_m") for s in range(4)], {**DEVELOPMENT, "starts": "sampled", "master_seed": 42, "started": "2026-11-02T14:00:00"})
     main, environment, _ = _sections(_page(tmp_path, runs))
-    cd_mcp, = _lines(main, CD_MCP)
-    assert cd_mcp[3] == "evaluation, master seed 42" and cd_mcp[9] == "`causal_eval`"
+    CausalDiagnosis_mcp_line, = _lines(main, CausalDiagnosis_MCP_LABEL)
+    assert CausalDiagnosis_mcp_line[3] == "evaluation, master seed 42" and CausalDiagnosis_mcp_line[9] == "`causal_eval`"
     assert _lines(main, AAT_MCP)[0][4] == "not run"  # its only run played the combinations set and is finished, so nothing is in flight
     assert _rows(environment)[0][4] == "evaluation, master seed 42"  # the tables of a model share one set of episodes
 
@@ -323,10 +323,10 @@ def test_a_run_of_an_arm_preset_is_the_arm_of_its_small_switch_and_the_presets_n
     _run(runs, "nobranch_static", [_on("static", s, agent="causal_nobranch_m") for s in range(4)], {**DEVELOPMENT, "config_name": "static"})
     text = _page(tmp_path, runs)
     main, _, ablations = _sections(text)
-    assert _lines(main, CD_MCP)[0][2] == "base" and _lines(main, CD_MCP)[0][9] == "`causal_mcp`"
+    assert _lines(main, CausalDiagnosis_MCP_LABEL)[0][2] == "base" and _lines(main, CausalDiagnosis_MCP_LABEL)[0][9] == "`causal_mcp`"
     l2 = {line[3]: line for line in _lines(ablations, "L2")}
     assert set(l2) == {"the thinking time off", "the thinking time at twice its price"}  # a point of the time pressure curve
-    assert l2["the thinking time off"][2:7] == ["the thinking time of layer 2", "the thinking time off", CD, "m", "deterioration_thinking_off"]
+    assert l2["the thinking time off"][2:7] == ["the thinking time of layer 2", "the thinking time off", CausalDiagnosis_LABEL, "m", "deterioration_thinking_off"]
     assert l2["the thinking time off"][13] == "`causal_thinking_off`"
     assert l2["the thinking time at twice its price"][4:7] == [AAT, "m", "deterioration_thinking_price_double"]
     assert l2["the thinking time at twice its price"][13] == "`aat_price_double`"
@@ -376,7 +376,7 @@ def test_the_copies_that_rescore_scope_writes_are_the_arm_of_en4_and_their_runs_
     en4 = _lines(ablations, "En4")
     assert [line[3:7] for line in en4] == [["verifier scope all", label, "m", "base"] for label in LABELS[1:]]
     assert [line[13] for line in en4] == [f"`{name}{rescore_scope.SUFFIX}`" for name in main_runs[1:]]
-    assert en4[-1][9].startswith("0.500 [") and _lines(main, CD_MCP)[0][5].startswith("1.000 [")  # the same run with and without the gate
+    assert en4[-1][9].startswith("0.500 [") and _lines(main, CausalDiagnosis_MCP_LABEL)[0][5].startswith("1.000 [")  # the same run with and without the gate
     left_out = _left_out(tmp_path)
     assert left_out["pe_mcp_old_scope_all"] == left_out["pe_mcp_old"] == "started 2026-11-02T11:00:00, before the cutoff 2026-11-02T12:00:00 of plan_execute"
 
@@ -397,9 +397,9 @@ def test_the_environment_table_lists_every_row_of_the_ladder_in_order_with_the_t
     assert by_line[("+ priced reads and writes", PE_MCP)][3] == "priced" and by_line[("+ priced reads and writes", PE_MCP)][10] == "`pe_priced`"
     assert by_line[("+ priced reads and writes", AAT_MCP)][5] == "not run"
     assert by_line[("+ real-time clock", AAT_MCP)][3] == "real_time" and by_line[("+ real-time clock", AAT_MCP)][10] == "`aat_real_time`"
-    assert by_line[("+ deterioration and failure", CD_MCP)][10] == "`causal_deterioration`"
+    assert by_line[("+ deterioration and failure", CausalDiagnosis_MCP_LABEL)][10] == "`causal_deterioration`"
     ag9, = _lines(ablations, "Ag9")  # Ag9 plays on its ablation place, the full environment with all six big layers on, which its line names
-    assert ag9[3:7] == [leaderboard.SWITCHES["seq"][1] + ", on the row + deterioration and failure", CD_MCP, "m", design.TRAINING_PRESET]
+    assert ag9[3:7] == [leaderboard.SWITCHES["seq"][1] + ", on the row + deterioration and failure", CausalDiagnosis_MCP_LABEL, "m", design.TRAINING_PRESET]
     assert ag9[13] == "`seq_full`"
 
 
@@ -425,10 +425,10 @@ def test_a_run_of_the_scheduled_preset_is_the_schedule_arm_of_l5_and_the_deterio
     _run(runs, "causal_deterioration", [_on("deterioration", s, agent="causal_m") for s in range(4)], {**DEVELOPMENT, "config_name": "deterioration"})
     _, environment, ablations = _sections(_page(tmp_path, runs))
     l5, = _lines(ablations, "L5")
-    assert l5[3:7] == ["the fixed schedule of level drops against the random hazard rates", CD, "m", "scheduled"] and l5[13] == "`causal_scheduled`"
-    reference, = (line for line in _lines(ablations, "En6") if line[4] == CD and line[13] == "`causal_reference`")
+    assert l5[3:7] == ["the fixed schedule of level drops against the random hazard rates", CausalDiagnosis_LABEL, "m", "scheduled"] and l5[13] == "`causal_scheduled`"
+    reference, = (line for line in _lines(ablations, "En6") if line[4] == CausalDiagnosis_LABEL and line[13] == "`causal_reference`")
     assert reference[3].startswith(design.REFERENCE_ARM) and reference[6] == "deterioration"
-    deterioration, = (line for line in _lines(environment, "+ deterioration and failure") if line[1] == CD_MCP)
+    deterioration, = (line for line in _lines(environment, "+ deterioration and failure") if line[1] == CausalDiagnosis_MCP_LABEL)
     assert deterioration[3] == "deterioration" and deterioration[10] == "`causal_deterioration`"
 
 
@@ -449,7 +449,7 @@ def test_a_trained_agent_and_a_row_without_the_mcp_beside_layer_0_are_left_out_w
     _run(runs, "pe_bare_priced", [_on("priced", s, agent="plan_execute_m", diagnostics_server=False) for s in range(4)], {**DEVELOPMENT, "config_name": "priced"})
     text = _page(tmp_path, runs)
     main, environment, _ = _sections(text)
-    assert _lines(main, CD_MCP)[0][9] == "`causal_mcp`" and _lines(main, CD_MCP)[0][5].startswith("1.000 [")
+    assert _lines(main, CausalDiagnosis_MCP_LABEL)[0][9] == "`causal_mcp`" and _lines(main, CausalDiagnosis_MCP_LABEL)[0][5].startswith("1.000 [")
     for name in ("causal_mcp_gepa", "causal_mcp_ft", "pe_bare_priced"):
         assert f"`{name}`" not in text
     top, = (line for line in _lines(environment, "+ deterioration and failure") if line[1] == PE_MCP)
@@ -460,7 +460,7 @@ def test_a_trained_agent_and_a_row_without_the_mcp_beside_layer_0_are_left_out_w
     # INDEX.json shows each reason to a reader without the code, so each names what its run is
     assert leaderboard.TRAINED.startswith("a trained agent")
     assert leaderboard.WITHOUT_MCP_BESIDE_LAYER_0.startswith("a row without the CausalDiagnosis MCP on a later layer")
-    assert not [line for line in _rows(environment) if line[1] in (PE, AAT, CD)]
+    assert not [line for line in _rows(environment) if line[1] in (PE, AAT, CausalDiagnosis_LABEL)]
 
 
 def test_a_running_run_of_a_trained_agent_is_no_untrained_row_still_running(tmp_path):
@@ -474,7 +474,7 @@ def test_a_running_run_of_a_trained_agent_is_no_untrained_row_still_running(tmp_
     _running(runs, design.AGENTS_PRESET, "agent_as_tool_m", variant=design.AS_RELEASED)
     _running(runs, design.AGENTS_PRESET, "causal_m")
     main, _, _ = _sections(_page(tmp_path, runs))
-    assert _lines(main, PE_MCP)[0][4] == "not run" and _lines(main, AAT_MCP)[0][4] == "still running" and _lines(main, CD_MCP)[0][4] == "still running"
+    assert _lines(main, PE_MCP)[0][4] == "not run" and _lines(main, AAT_MCP)[0][4] == "still running" and _lines(main, CausalDiagnosis_MCP_LABEL)[0][4] == "still running"
     running = {run["agent"]: run for run in _index(tmp_path)["running"]}
     assert {agent: run["training_variant"] for agent, run in running.items()} == {"plan_execute_m": "gepa", "agent_as_tool_m": design.AS_RELEASED, "causal_m": design.AS_RELEASED}
     assert leaderboard.classify(running["plan_execute_m"]) is None and leaderboard.classify(running["agent_as_tool_m"]) == leaderboard.Slot("main", 3)

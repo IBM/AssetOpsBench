@@ -392,8 +392,8 @@ def test_the_system_contrast_equals_the_sum_of_its_two_parts_and_holds_no_p_valu
     from CausalDiagnosis.evaluation.result_tables.tests.test_tables_from_runs import BASE_META, _base_row, _run
 
     runs = tmp_path / "runs"
-    ours = next(row for row in design.AGENT_ROWS if row[0] == design.OURS and row[1])
-    cells = {(ours[0], True): (True, True, True, True), (design.PE[0], True): (True, True, False, False), (design.PE[0], False): (True, False, False, False)}
+    CausalDiagnosis_row = next(row for row in design.AGENT_ROWS if row[0] == design.CausalDiagnosis_AGENT and row[1])
+    cells = {(CausalDiagnosis_row[0], True): (True, True, True, True), (design.PE[0], True): (True, True, False, False), (design.PE[0], False): (True, False, False, False)}
     for (agent, server), passes in cells.items():
         _run(runs, f"{agent}_{server}", [_base_row(s, agent=f"{agent}_m", diagnostics_server=server, **{"pass": passes[s], "diagnosis_all_correct": passes[s],
                                                                                                          "faulty_set_right": passes[s]}) for s in range(4)], BASE_META)
@@ -426,7 +426,7 @@ def test_the_pairs_by_fault_have_one_row_per_component_and_per_faulty_level_of_a
     finally:
         unregister_profile(tiny.asset_id)
     runs = tmp_path / "runs"
-    for agent, passes in ((design.CD[0], (True, True, True, True)), (design.PE[0], (False, True, True, True))):
+    for agent, passes in ((design.CausalDiagnosis_ROW[0], (True, True, True, True)), (design.PE[0], (False, True, True, True))):
         _run(runs, agent, [_base_row(s, agent=f"{agent}_m", diagnostics_server=False, **{"pass": passes[s], "diagnosis_all_correct": passes[s]})
                            for s in range(4)], BASE_META)
     rows = [r for r in aggregate.table_pairs_by_fault(aggregate.load_episodes(runs), CTX) if r["hypothesis"] == "H1a"]
