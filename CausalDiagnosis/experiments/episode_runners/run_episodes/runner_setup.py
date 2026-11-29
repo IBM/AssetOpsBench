@@ -162,7 +162,7 @@ def diagnostics_models(asset_id, servers, blocks, facts_path, fit_models):
     the server on an asset whose models the model code of the server cannot fit (CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline.fit_models.unfit_reasons)
     stops here by name, before any server starts and before the run folder exists, and the message names the row without the
     server, so that no row reads the models of another asset. With fit_models the models of an asset that the server can fit are
-    fitted on the data file of the run when they are missing or of another format (fit.ensure_models)."""
+    fitted on the data file of the run when they are missing, of another format or fitted by other code (fit.ensure_models)."""
     from CausalDiagnosis.mcp_servers.Causal_Diagnosis_MCP.offline import fit_models as fit
 
     unfit = fit.unfit_reasons(asset_id, set(blocks))
