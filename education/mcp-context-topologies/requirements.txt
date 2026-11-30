@@ -1,0 +1,11 @@
+# Core: everything in the notebooks runs with these.
+nbformat>=5.9
+matplotlib>=3.7
+numpy>=1.24
+jupyterlab>=4.0
+
+# Optional. Gives exact BPE token counts instead of the heuristic estimator.
+# tiktoken>=0.5
+
+# Optional. Only for the live-model section of notebook 05.
+# anthropic>=0.40

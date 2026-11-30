@@ -1,0 +1,9 @@
+Advanced undergraduate and graduate, and directly usable by practising engineers. Not suitable pre-university.
+
+Required: Python, and the idea that an LLM can call a tool described to it in JSON. That is the whole list. Not required: prior MCP experience, reinforcement learning, deep learning theory, or mathematics beyond counting and a bootstrap resample, explained where first used.
+
+Deliberately excluded: model internals, attention, and training. The model is treated as a black box that selects among tool descriptions, because the concept lives at the system level, above the model. This is what keeps the prerequisite list short.
+
+Split by level: notebooks 01 and 02 are within reach of a strong first-year undergraduate and already deliver the central insight, that ambiguity is created by aggregating well-designed components. Notebooks 03 to 05 assume comfort with evaluation design, including confidence intervals, retrieval metrics, and reasoning about threats to validity, placing them at advanced undergraduate or graduate level. The capstone, designing a controlled experiment the literature is missing, is graduate work.
+
+Everything runs offline from a shipped JSON corpus, with no API key, network, or MCP server to start, so a session works on a student laptop or in a classroom with poor connectivity.

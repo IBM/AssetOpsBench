@@ -1,0 +1,8 @@
+{
+ "standing tokens": 20284.0,
+ "avg tokens/task": 20284.0,
+ "top-1 accuracy": 0.7,
+ "top-5 accuracy": 0.9,
+ "unrecoverable failures": 0.0,
+ "round trips": 1.0
+}

@@ -1,0 +1,4 @@
+# Notebooks are shipped executed on purpose: the outputs are the teaching
+# content. Do not strip them.
+*.ipynb -text
+*.pdf binary

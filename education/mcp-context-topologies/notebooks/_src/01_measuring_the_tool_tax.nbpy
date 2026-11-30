@@ -1,0 +1,341 @@
+#%% md
+# # 01 - Measuring the tool tax
+#
+# **Time:** 25 minutes &nbsp;|&nbsp; **Runs offline:** yes &nbsp;|&nbsp; **Needs an API key:** no
+#
+# At the KDD 2026 AssetOpsBench tutorial, a participant asked the question this
+# whole resource is built around:
+#
+# > *"Is MCP dead?"*
+#
+# It is a fair question. Through 2025 and 2026 a steady stream of engineering
+# posts argued that the Model Context Protocol wastes context, that a CLI call
+# is cheaper than a tool call, and that agents should write code instead of
+# calling tools. Some of those posts are titled, more or less literally, "MCP
+# is dead."
+#
+# By the end of this notebook you will answer that question with a number
+# instead of an opinion. The skill on offer is measurement. You will learn how
+# to price the thing both sides are arguing about.
+#
+# ## What you will do
+#
+# 1. Load 85 real MCP tool schemas from six industrial servers.
+# 2. Compute exactly what they cost, in tokens, before the agent does anything.
+# 3. Find where that cost is concentrated, and check it against the thresholds
+#    vendors publish.
+# 4. Discover a second problem that tokens alone do not reveal.
+
+#%% md
+# ## Setup
+#
+# Everything runs from a JSON file in `assets/`. There is no network call, no
+# API key, no database, and no MCP server to start. We chose that deliberately,
+# because learners abandon a tutorial that needs five services running.
+
+#%% code
+# Works three ways: pip-installed, run from a clone, or opened in Colab.
+# On Colab the package is fetched from the repository branch.
+try:
+    import mcpctx
+except ImportError:
+    import subprocess, sys
+    from pathlib import Path
+    _local = Path.cwd().parent
+    if (_local / "mcpctx").is_dir():
+        sys.path.insert(0, str(_local))
+    else:
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "-q",
+            "git+https://github.com/IBM/AssetOpsBench.git@mcp-context-topologies#subdirectory=education/mcp-context-topologies",
+        ])
+    import mcpctx
+print("mcpctx", mcpctx.__version__)
+
+#%% code
+import sys, json
+from pathlib import Path
+
+from mcpctx import load_corpus, context_share, backend
+from mcpctx.tokens import serialize_tool
+
+corpus = load_corpus()
+print("token backend:", backend())
+print(json.dumps(corpus.provenance, indent=2))
+
+#%% md
+# ### A word on the token backend
+#
+# If the line above says `heuristic`, the counts here come from a
+# characters-per-token divisor rather than a real byte-pair encoder. Install
+# `tiktoken` and re-run to get exact counts.
+#
+# We print the backend rather than hiding it, because **people quote token
+# numbers without naming the tokenizer, and that is the most common error in
+# this area.** Vendors count differently and envelopes differ, so a reader
+# cannot reproduce your figure unless you name the method. Report the backend
+# line alongside every number you take from this package.
+
+#%% md
+# ## Step 1 - What did we actually connect?
+
+#%% code
+print(f"{'server':12}{'tools':>7}  {'title'}")
+print("-" * 60)
+for s in corpus.servers:
+    print(f"{s.id:12}{len(s.tools):>7}  {s.title}")
+print("-" * 60)
+print(f"{'TOTAL':12}{corpus.n_tools:>7}")
+
+#%% md
+# Six servers, 85 tools. A maintenance engineer gets exactly this by connecting
+# the AssetOpsBench servers that the KDD tutorial used. We did not build a
+# stress test or pick a synthetic worst case, and by 2026 standards this counts
+# as a *modest* deployment.
+#
+# Remember the number 85. The next cell prices it.
+
+#%% md
+# ## Step 2 - The bill
+#
+# The model needs a description of every one of those 85 tools: its name, what
+# it does, and the full JSON Schema of its arguments. Flat exposure puts all of
+# that text into the context window at the start of every conversation.
+#
+# Let us price it.
+
+#%% code
+rows = []
+for s in corpus.servers:
+    rows.append((s.id, len(s.tools), s.tokens, s.tokens / max(1, len(s.tools))))
+
+rows.sort(key=lambda r: -r[2])
+print(f"{'server':12}{'tools':>7}{'tokens':>10}{'tok/tool':>10}{'share':>9}")
+print("-" * 50)
+for sid, n, tok, per in rows:
+    print(f"{sid:12}{n:>7}{tok:>10,}{per:>10,.0f}{tok/corpus.tokens:>8.0%}")
+print("-" * 50)
+print(f"{'TOTAL':12}{corpus.n_tools:>7}{corpus.tokens:>10,}")
+print()
+for w, label in [(200_000, "200K context"), (128_000, "128K context"), (1_000_000, "1M context")]:
+    print(f"  {corpus.tokens:,} tokens = {context_share(corpus.tokens, w):5.1f}% of a {label}")
+
+#%% md
+# ### What that total means
+#
+# Tool descriptions take roughly **one tenth of a 200K context window before
+# the user types anything.** No conversation, no retrieved documents and no
+# code have arrived yet, and the task at hand will never touch most of those
+# tools.
+#
+# You pay that cost on *every turn*. A twenty-turn debugging session re-sends
+# those tokens twenty times.
+#
+# Practitioners report figures in the same range, which is a useful
+# calibration. Anthropic's engineering write-up on advanced tool use prices a
+# five-server developer setup (GitHub, Slack, Sentry, Grafana, Splunk) at
+# roughly 55K tokens for 58 tools. Cloudflare puts their full API surface, if
+# exposed as tools, at over a million tokens. Our six industrial servers land
+# in between, closer to the low end, and it is *still* a tenth of the window.
+
+#%% md
+# ## Step 3 - Where the cost concentrates
+#
+# Look at the `tok/tool` column above before continuing. The per-tool cost is
+# not uniform, and neither is the per-server total.
+
+#%% code
+top = sorted(corpus.tools, key=lambda t: -t.tokens)[:10]
+print("Ten most expensive individual tools\n")
+print(f"{'tool':45}{'tokens':>8}")
+print("-" * 55)
+for t in top:
+    print(f"{t.qualified_name:45}{t.tokens:>8,}")
+
+heaviest = max(corpus.servers, key=lambda s: s.tokens)
+print(f"\n{heaviest.id} alone: {heaviest.tokens:,} tokens "
+      f"({heaviest.tokens/corpus.tokens:.0%} of the total) from "
+      f"{len(heaviest.tools)}/{corpus.n_tools} tools "
+      f"({len(heaviest.tools)/corpus.n_tools:.0%} of the tools)")
+
+#%% md
+# One server dominates. Most deployments look like this, and that gives you a
+# cheap first move: **disconnecting one server often saves more than any
+# routing scheme would.**
+#
+# Check whether a single server carries most of the weight, and whether your
+# tasks need that server, before you design anything. Try the cheap fix first
+# and measure what it bought you.
+
+#%% md
+# ## Step 4 - The problem tokens do not show
+#
+# Suppose you had an infinite context window and the token cost were free.
+# Would flat exposure then be fine?
+#
+# No. The next cell groups the 85 tools by the content words in their names,
+# which is a crude first look at how many of them compete for the same request.
+
+#%% code
+import re
+from collections import defaultdict
+
+groups = defaultdict(list)
+for t in corpus.tools:
+    # crude signature: the content words in the tool's name
+    key = frozenset(w for w in re.split(r"[_\s]+", t.name.lower())
+                    if w not in {"get", "list", "compute", "return", "find", "search"})
+    if key:
+        groups[key].append(t.qualified_name)
+
+print("Tools whose names share a content-word signature:\n")
+for key, names in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+    if len(names) > 1:
+        print(f"  {{{', '.join(sorted(key))}}}")
+        for n in names:
+            print(f"      {n}")
+
+#%% md
+# Now the semantic version, which is worse. These are groups of tools that a
+# *user* would describe with the same words even though their names differ. We
+# grouped them by hand; the package ships the list as `CONFUSABLE_CLUSTERS`.
+
+#%% code
+from mcpctx import CONFUSABLE_CLUSTERS
+
+for label, members in CONFUSABLE_CLUSTERS.items():
+    servers = sorted({m.split('.')[0] for m in members})
+    print(f'\nA user asking to "{label}" could plausibly mean any of '
+          f'{len(members)} tools across {len(servers)} servers {servers}:')
+    for m in members:
+        t = corpus.by_name(m)
+        print(f"    {m:38} {t.description[:64]}")
+
+#%% md
+# ### Why this matters more than the token count
+#
+# Six different tools mean "list the sensors." Three mean "look up failures."
+# Different teams wrote the servers they live on, and **every one of those
+# servers is individually well designed.** `iot.installed_sensors` and
+# `vibration.list_vibration_sensors` are both perfectly clear names *in their
+# own server's context*.
+#
+# Connecting the servers creates the ambiguity. No single server holds it, so
+# editing any one server cannot remove it. Remember this rule for the rest of
+# the resource:
+#
+# > Each server names its tools clearly on its own. Connect six and the agent
+# > can no longer tell which one the user meant. Adding a well-designed server
+# > can make your agent worse.
+#
+# The obvious fix is therefore unavailable. You cannot email the authors of six
+# independent open-source servers and ask them to coordinate their naming.
+
+#%% md
+# ## Step 5 - Against the published thresholds
+#
+# Vendors have begun publishing guidance on when tool count becomes a problem.
+# Anthropic's documentation for its tool-search feature states that a model's
+# ability to pick the right tool degrades once you exceed roughly 30 to 50
+# available tools, and lists "aggregating multiple MCP servers" as a primary
+# trigger for needing dynamic tool loading.
+#
+# GitHub's Copilot team published a measured version of the same effect: on
+# SWE-bench Verified and SWE-Lancer, giving the agent their full 40-tool set
+# instead of a curated 13-tool core cost **2 to 5 percentage points of
+# resolution rate**, with both GPT-5 and Sonnet 4.5. The agent began ignoring
+# instructions and calling tools it did not need.
+#
+# Where does our deployment sit?
+
+#%% code
+n = corpus.n_tools
+print(f"Our deployment: {n} tools")
+print(f"  Anthropic's stated degradation threshold: 30-50 tools")
+print(f"  We are at {n/50:.1f}x the top of that range.")
+print()
+print(f"  GitHub's measured comparison: 13 tools (curated) vs 40 (full)")
+print(f"  We are at {n/40:.1f}x their 'full' condition,")
+print(f"  which already cost them 2-5 points of resolution rate.")
+
+#%% md
+# We are past every published threshold, with a deployment that any engineer
+# would call reasonable.
+#
+# **One honest caveat, and it matters.** GitHub measured *built-in* tools
+# rather than MCP servers. The mechanism is the same, because tool definitions
+# crowd the context and pull the model's attention away from the task, and
+# their post names MCP as an aggravating factor. Nobody we can find has
+# published a controlled study that varies MCP server count and measures
+# coding-agent accuracy. That gap is a real research opportunity, and the
+# exercises below take a first step toward filling it.
+
+#%% md
+# ## Step 6 - So, is MCP dead?
+#
+# You now have the evidence to answer properly, and the answer has two halves.
+#
+# **The critics measured something real.** We just reproduced their complaint:
+# a tenth of the window disappears before the first user message. The
+# engineering posts were right about the cost.
+#
+# **The conclusion they drew does not follow.** In the same period MCP was
+# donated to the Agentic AI Foundation under the Linux Foundation, co-founded
+# by Anthropic, Block, and OpenAI, with Google, Microsoft, and AWS supporting.
+# It shipped a stateless protocol revision in July 2026. A2A, framed for a year
+# as its rival, joined the same foundation in August 2026 as a complementary
+# layer. The most-cited "MCP is dead" post now carries an update conceding that
+# the fix shipped.
+#
+# The standard followed the ordinary life cycle of an interoperability
+# standard. It hit a scaling wall, and the ecosystem added a layer above it
+# rather than replacing it. Anthropic's tool search, Cloudflare's Code Mode,
+# and Copilot's dynamic tool selection are all **built on** MCP, not instead of
+# it.
+#
+# > MCP is not dead. Flat tool exposure is dead. Readers who hear those two
+# > claims as one claim end up arguing past each other.
+#
+# The rest of this resource is about what replaces flat exposure. Notebook 02
+# establishes the baseline properly; 03 and 04 build the two standard fixes; 05
+# helps you choose between them.
+
+#%% md
+# ---
+# ## Exercises
+#
+# **1. Calibrate the tokenizer (10 min).**
+# If you have `tiktoken`, install it and re-run. How far off was the heuristic
+# on schema text? Now count a paragraph of English prose both ways. Explain why
+# the divisor differs between JSON and prose, and what that implies for
+# anyone quoting a token figure without a method.
+#
+# **2. The envelope matters (10 min).**
+# `serialize_tool` in `mcpctx/tokens.py` writes compact JSON. Change it to
+# indented JSON and re-run Step 2. How much does the total move? Now argue
+# either side: does this invalidate the measurement, or not? *Hint: look at
+# what changes and what does not when you compare topologies in notebook 05.*
+#
+# **3. Budget an addition (15 min).**
+# Your team wants to connect a seventh server: 20 tools, similar in style to
+# `wo`. Predict the new total and the new context share **before** running
+# anything. Then simulate it by duplicating the `wo` entries in the corpus.
+# How close were you? Which do you find easier to reason about - absolute
+# tokens or percentage of window - and why does that suggest a better habit for
+# reporting?
+#
+# **4. Find the cheapest win (15 min).**
+# You must cut standing tool cost by 40% without any architectural change.
+# Which server or tools would you drop, and what capability do you lose? State
+# the trade-off in one sentence a manager would accept.
+#
+# **5. Design against the overlap (20 min).**
+# Pick one confusable cluster from Step 4. Rewrite the tool names and
+# descriptions so a router could tell them apart from an utterance alone. Now
+# the hard part: your rewrite requires changing servers owned by three
+# different teams. Propose a fix that requires changing **none** of them, and
+# keep it in mind - notebook 04 builds exactly that.
+#
+# ---
+# **Next:** `02_baseline_flat_exposure.ipynb` - what flat exposure actually
+# gets right, and how to measure it fairly before we try to beat it.

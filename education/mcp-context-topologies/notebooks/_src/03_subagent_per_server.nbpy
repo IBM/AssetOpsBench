@@ -1,0 +1,327 @@
+#%% md
+# # 03 - One sub-agent per server
+#
+# **Time:** 30 minutes &nbsp;|&nbsp; **Runs offline:** yes
+#
+# The first fix most teams reach for, and the one that feels most natural if
+# you already think in terms of multi-agent systems.
+#
+# **The idea.** Do not give one agent 85 tools. Give an orchestrator six short
+# *server cards* and let it delegate: a request about vibration goes to a
+# vibration sub-agent, which is the only agent that ever sees the eight
+# vibration tool schemas. Each agent holds a small, coherent tool set.
+#
+# The instinct is sound. Each agent reads only its own server's schemas, the
+# token saving is large, and the design maps onto how the servers are already
+# organized.
+#
+# This notebook shows what the instinct misses.
+
+#%% code
+# Works three ways: pip-installed, run from a clone, or opened in Colab.
+# On Colab the package is fetched from the repository branch.
+try:
+    import mcpctx
+except ImportError:
+    import subprocess, sys
+    from pathlib import Path
+    _local = Path.cwd().parent
+    if (_local / "mcpctx").is_dir():
+        sys.path.insert(0, str(_local))
+    else:
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "-q",
+            "git+https://github.com/IBM/AssetOpsBench.git@mcp-context-topologies#subdirectory=education/mcp-context-topologies",
+        ])
+    import mcpctx
+print("mcpctx", mcpctx.__version__)
+
+#%% code
+import sys, json
+from pathlib import Path
+
+from mcpctx import load_corpus, TASKS, FlatTopology, SubAgentTopology
+from mcpctx.retrieval import server_index
+
+corpus = load_corpus()
+flat = FlatTopology(corpus=corpus)
+sub  = SubAgentTopology(corpus=corpus)
+
+#%% md
+# ## Step 1 - What the orchestrator sees
+#
+# The orchestrator sees six cards instead of 85 schemas. Read them the way it
+# does, because the cards are all the information it has when it decides where
+# a request goes.
+
+#%% code
+for s in corpus.servers:
+    print(f"--- {s.id} ({len(s.tools)} tools, {s.tokens:,} tokens if expanded) ---")
+    print(f"  {s.card()[:300]}")
+    print()
+
+print(f"orchestrator standing cost: {sub.standing_tokens():,} tokens")
+print(f"flat standing cost:         {flat.standing_tokens():,} tokens")
+print(f"reduction:                  {1 - sub.standing_tokens()/flat.standing_tokens():.1%}")
+
+#%% md
+# The top-level agent carries roughly **97% less** (the exact figure is
+# printed above; it moves if you edit the cards). A saving that large explains
+# why the pattern spread so quickly. Anthropic's own
+# multi-agent research system, the sub-agent features in Claude Code, and the
+# "specialist agent" pattern in most orchestration frameworks all rest on this
+# observation.
+
+#%% md
+# ## Step 2 - Run it
+
+#%% code
+sub_results = sub.run(TASKS)
+flat_results = flat.run(TASKS)
+
+def summarize(rs, name):
+    return {
+        "topology": name,
+        "top-1": sum(r.correct for r in rs) / len(rs),
+        "top-5": sum(r.in_topk for r in rs) / len(rs),
+        "avg tokens": sum(r.prompt_tokens for r in rs) / len(rs),
+        "unrecoverable": sum(not r.recoverable for r in rs),
+        "round trips": rs[0].round_trips,
+    }
+
+rows = [summarize(flat_results, "flat"), summarize(sub_results, "subagent")]
+print(f"{'topology':10}{'top-1':>8}{'top-5':>8}{'avg tok':>10}{'unrecov':>9}{'trips':>7}")
+print("-" * 52)
+for r in rows:
+    print(f"{r['topology']:10}{r['top-1']:>8.0%}{r['top-5']:>8.0%}"
+          f"{r['avg tokens']:>10,.0f}{r['unrecoverable']:>9}{r['round trips']:>7}")
+
+#%% md
+# ### The trade shows up immediately
+#
+# Tokens per task fall by roughly 72%. Accuracy falls too, and the `unrecov`
+# column, which was zero for flat exposure, is no longer zero.
+#
+# The rest of this notebook is about that column.
+
+#%% md
+# ## Step 3 - Unrecoverable failures
+#
+# In flat exposure, a wrong first guess is cheap. Every tool is still visible,
+# so the agent sees an unhelpful result and picks another.
+#
+# Under sub-agent routing, the orchestrator picks a server from card text
+# alone, **before it reads any tool schema**. A wrong pick spawns a sub-agent
+# that *cannot see the correct tool at all*. The sub-agent does not know it is
+# missing anything. It picks the closest thing in its own toolbox and answers
+# with full confidence.
+
+#%% code
+bad = [r for r in sub_results if not r.recoverable]
+print(f"{len(bad)} of {len(TASKS)} tasks routed to a server that does not "
+      f"contain the answer\n")
+for r in bad:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    chosen = r.notes.split("'")[1]
+    print(f"#{r.task_id:2d} [{t.difficulty}] {t.text}")
+    print(f"     correct tool lives on : {t.gold[0].split('.')[0]}")
+    print(f"     orchestrator chose    : {chosen}")
+    print(f"     sub-agent's options   : "
+          f"{', '.join(x.name for x in corpus.server(chosen).tools[:6])}"
+          f"{' ...' if len(corpus.server(chosen).tools) > 6 else ''}")
+    print(f"     -> answers confidently from the wrong toolbox\n")
+
+#%% md
+# Look at task 2 closely.
+#
+# > *"List every asset registered at site MAIN."*
+#
+# This is an **easy** task. Flat exposure answers it correctly at rank 1. The
+# gateway in notebook 04 answers it correctly at rank 1. There is no ambiguity
+# in the utterance and no difficulty in the retrieval.
+#
+# Sub-agent routing fails it, and here is why. The `utilities` server holds
+# reference catalogs, and its card honestly says so:
+# *"Reference catalogs of sensor types, asset classes and failure modes."* The
+# word **asset** appears there. It also appears in the request. The orchestrator
+# matched them, routed to `utilities`, and spawned a sub-agent that has never
+# heard of `iot.asset_ids`.
+#
+# Nobody wrote a bad description. The `utilities` card is accurate. The `iot`
+# card is accurate. The request is clear. **The routing layer manufactured a
+# failure out of three correct things.**
+#
+# Let us confirm the two claims rather than asserting them.
+
+#%% code
+from mcpctx import FlatTopology, GatewayTopology
+f_res = {r.task_id: r for r in flat.run(TASKS)}
+g_res = {r.task_id: r for r in GatewayTopology(corpus=corpus, k=5).run(TASKS)}
+print(f"{'task':>5}{'tier':>8}   {'flat top-1':>11}{'gateway top-1':>15}{'subagent':>11}")
+print("-" * 54)
+for r in bad:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    print(f"{r.task_id:>5}{t.difficulty:>8}   "
+          f"{'correct' if f_res[r.task_id].correct else 'wrong':>11}"
+          f"{'correct' if g_res[r.task_id].correct else 'wrong':>15}"
+          f"{'UNREACHABLE':>11}")
+print("\nOn four of the five, both other topologies answer correctly at rank 1")
+print("and the sub-agent cannot reach the tool at all. On task 8 no topology")
+print("gets rank 1, but flat and gateway both surface the gold tool in their")
+print("top-5, so an agent can still recover. The sub-agent cannot.")
+
+#%% md
+# State the finding carefully, because the loose version is easy to say and
+# wrong. Sub-agent routing loses a little accuracy, and it also loses every
+# chance to correct the mistake. Flat exposure and the gateway keep the gold
+# tool within reach on these tasks, so the agent can still find it on a second
+# attempt. Remember this rule:
+#
+# > The orchestrator picks a server before it reads a single tool schema.
+# > Nothing downstream can notice the mistake, so a recoverable error becomes a
+# > silent, permanent one.
+
+#%% md
+# ## Step 4 - Why the cards are the bottleneck
+#
+# The orchestrator can only decide as well as a server card lets it. Let us
+# measure how much each card throws away.
+
+#%% code
+print(f"{'server':12}{'card tok':>10}{'full tok':>10}{'compression':>13}")
+print("-" * 46)
+from mcpctx.tokens import count_tokens
+for s in corpus.servers:
+    c = count_tokens(s.card())
+    print(f"{s.id:12}{c:>10,}{s.tokens:>10,}{s.tokens/c:>12.0f}x")
+
+#%% md
+# The `tsfm` card compresses 41 tools into a sentence and a name list. Every
+# argument, every constraint, every distinguishing detail is gone. The
+# orchestrator picks a server from a summary that cannot hold the details the
+# choice depends on, and it cannot go back.
+#
+# Better prose does not fix this, because a card that fits in a sentence has no
+# room for what the decision needs. *Tool-to-Agent Retrieval*
+# (arXiv:2511.01854) reports the same thing: routing on coarse agent-level
+# descriptions hides fine-grained tool capability, and embedding tools and
+# agents in one shared space instead recovers +19.4% Recall@5 over agent-level
+# routing.
+
+#%% code
+print("Where the orchestrator went wrong, term by term:\n")
+sidx = server_index(corpus)
+for r in bad[:2]:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    print(f'  "{t.text}"')
+    for name, score in sidx.search(t.text, k=3):
+        mark = " <- correct" if name == t.gold[0].split(".")[0] else ""
+        print(f"      {score:6.2f}  {name}{mark}")
+    print()
+
+#%% md
+# ## Step 5 - The cost that is not tokens
+#
+# Sub-agent routing adds a second round trip: the orchestrator decides, the
+# sub-agent executes. The orchestrator restates the task at every hand-off, and
+# the description can drift when it does.
+#
+# This is well documented. *Why Do Multi-Agent LLM Systems Fail?*
+# (arXiv:2503.13657) analysed 150 traces by hand and produced a taxonomy of 14
+# failure modes in three categories, one of which is **inter-agent
+# misalignment**: information lost or distorted at hand-off. Our simulation
+# does not model that at all - we pass the utterance through verbatim.
+#
+# So the accuracy figures here are, if anything, **generous** to sub-agent
+# routing. A real implementation has failure modes our harness cannot see.
+
+#%% code
+print("What this simulation does NOT model, and which direction it biases:\n")
+for item, direction in [
+    ("task description drift at hand-off", "we are too generous to subagent"),
+    ("sub-agent lacking conversation history", "too generous to subagent"),
+    ("orchestrator re-planning after a bad result", "too harsh on subagent"),
+    ("latency of the extra round trip", "too generous to subagent"),
+    ("attention dilution from 85 schemas", "too generous to FLAT"),
+]:
+    print(f"  - {item:44} {direction}")
+
+#%% md
+# Name the direction of every effect your simulation leaves out. A reader can
+# check and argue with each line of that table, and can do nothing with a vague
+# admission that the simulation is imperfect.
+
+#%% md
+# ## Step 6 - The verdict
+#
+# Check this against the bar you set at the end of notebook 02.
+
+#%% code
+base = json.loads(Path("baseline.json").read_text()) if Path("baseline.json").exists() else None
+s = summarize(sub_results, "subagent")
+checks = [
+    ("cuts standing tokens substantially",
+     sub.standing_tokens() < 0.5 * flat.standing_tokens(),
+     f"{sub.standing_tokens():,} vs {flat.standing_tokens():,}"),
+    ("preserves top-5 accuracy",
+     s["top-5"] >= summarize(flat_results, "flat")["top-5"] - 0.02,
+     f"{s['top-5']:.0%} vs {summarize(flat_results,'flat')['top-5']:.0%}"),
+    ("adds no unrecoverable failures",
+     s["unrecoverable"] == 0,
+     f"{s['unrecoverable']} added"),
+]
+for name, ok, detail in checks:
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name:38} {detail}")
+
+#%% md
+# Sub-agent-per-server passes on cost and fails on safety. Keep the pattern for
+# the cases that suit it. Isolating one server's tools in one agent works well
+# when you already know which server a task belongs to, and a specialist
+# sub-agent is then an excellent design.
+#
+# Be precise about when it applies:
+#
+# > Use sub-agent-per-server where the routing decision is easy to check. Avoid
+# > it as a general mechanism, because the orchestrator chooses a server with
+# > less information than the choice needs and cannot revisit it.
+#
+# Notebook 04 asks whether we can keep the token saving and still let the agent
+# correct a bad first guess.
+
+#%% md
+# ---
+# ## Exercises
+#
+# **1. Rescue the cards (25 min).**
+# Rewrite `Server.card()` in `mcpctx/corpus.py` to give the orchestrator more
+# to work with - include each tool's first description sentence, say. Re-run
+# Steps 2 and 3. How many unrecoverable failures did you remove, and what did
+# the orchestrator's standing cost become? Plot the trade-off. At what card
+# size have you simply rebuilt flat exposure with extra steps?
+#
+# **2. Route to more than one (20 min).**
+# Change `SubAgentTopology.route` to select the **top 2** servers and expand
+# both. Recompute all four metrics. Does this fix the unrecoverable failures?
+# What does it cost? Now argue: is top-2 server routing a distinct architecture,
+# or a badly-tuned gateway?
+#
+# **3. Give the sub-agent an escape hatch (30 min).**
+# Add a rule: if the sub-agent's best tool scores below a threshold, it reports
+# "not my domain" and control returns to the orchestrator, which tries its
+# second choice. Implement it, tune the threshold, and report the new numbers.
+# What is the cost of a false "not my domain"? Which error would you rather
+# have in a maintenance system, and why?
+#
+# **4. Find the pathological case (20 min).**
+# Write an utterance that (a) any human would route correctly, and (b) sends
+# the orchestrator to the wrong server. Explain what property of card text you
+# exploited. This is how you build an adversarial evaluation for a real router.
+#
+# **5. Argue the other side (15 min).**
+# In one paragraph, make the strongest case that sub-agent-per-server is the
+# *right* choice for a production industrial agent, given what you measured
+# here. What would have to be true of the deployment for you to be correct?
+#
+# ---
+# **Next:** `04_mcp_gateway_routing.ipynb` - keeping the saving while the agent
+# can still change its mind.

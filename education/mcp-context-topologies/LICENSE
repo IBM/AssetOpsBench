@@ -1,0 +1,8 @@
+Code (mcpctx/, scripts/, notebook code cells): Apache License 2.0
+Text (README, paper, slides, lecture notes, notebook prose): CC BY 4.0
+
+Tool schemas in assets/tool_corpus.json are extracted from IBM/AssetOpsBench
+(https://github.com/IBM/AssetOpsBench) and remain under that project's license.
+Server titles and one-line descriptions in that file are ours, written for this
+resource. All teaching materials here are original and were created for the
+NeurIPS 2026 Education Track.

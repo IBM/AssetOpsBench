@@ -1,0 +1,1 @@
+Six MCP servers cost 20,284 tokens of tool schemas before the user types anything. Learners measure that cost and compare the three ways of routing tools: load everything, split by server, or fetch on demand.

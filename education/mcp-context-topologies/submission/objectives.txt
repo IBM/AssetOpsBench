@@ -1,0 +1,11 @@
+By the end, a learner can:
+
+Remember and understand: state why tool definitions consume context on every turn, and explain why aggregating independently well-designed MCP servers creates ambiguity that no single server author can fix.
+
+Apply: measure the standing context cost of any MCP deployment, naming the tokenizer and separating computed quantities from estimated ones; implement all three routing topologies against a shared interface.
+
+Analyse: distinguish recoverable from unrecoverable routing failures, and argue why a low error rate on state-changing tools is worse than a higher rate on read-only ones; identify which parts of a result are artifacts of the instrument rather than findings.
+
+Evaluate: assess a tool retriever with a chance-corrected metric that prevents larger shortlists from flattering themselves; bootstrap confidence intervals and judge when an accuracy difference is too noisy to carry an argument; choose a topology for a stated deployment, name the evidence that would change that choice, and recognise when the correct answer is to build no routing at all.
+
+Create: extract a corpus from their own MCP servers, reproduce every measurement on it, and write a defensible recommendation for their team. The capstone asks learners to design the controlled experiment the literature is missing.

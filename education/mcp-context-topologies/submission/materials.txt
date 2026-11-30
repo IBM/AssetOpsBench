@@ -1,0 +1,13 @@
+All artifacts are original, created for this track, and run offline.
+
+Five Jupyter notebooks (about 2.5 hours), shipped executed, rendered to PDF, and each opening in Colab with one click: (1) price the deployment and uncover its confusable tool clusters; (2) build the harness, state the offline selector's limits, and surface read-intent-to-write-tool confusions; (3) build sub-agent routing and catch it converting recoverable errors into silent ones; (4) build the gateway, tune the retriever, and report a case where rephrasing made retrieval worse; (5) bootstrap intervals, derive a decision rule, enumerate six threats to validity.
+
+Twenty-five graded exercises, several open-ended, including a capstone asking learners to design a controlled experiment the literature is missing.
+
+A 50-slide lecture deck as one self-contained HTML file, with speaker notes and inline-SVG diagrams, plus a PDF rendering.
+
+Instructor notes of about 5,000 words: objectives mapped to notebooks, 90-minute and 3-hour timing plans, per-section misconceptions, twelve anticipated questions with answers, and a grading rubric.
+
+A pip-installable package (mcpctx) carrying the 85-tool corpus as package data, plus the extractor. The mcpctx-report command prints the comparison table in a second, which verifies any install.
+
+Everything is at https://github.com/IBM/AssetOpsBench/tree/mcp-context-topologies/education/mcp-context-topologies

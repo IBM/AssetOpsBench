@@ -1,0 +1,318 @@
+#%% md
+# # 02 - The baseline, measured fairly
+#
+# **Time:** 30 minutes &nbsp;|&nbsp; **Runs offline:** yes &nbsp;|&nbsp; **Optional LLM cell:** yes
+#
+# Notebook 01 showed flat exposure costs a tenth of the context window. The
+# temptation now is to declare it broken and move on to something clever.
+#
+# Resist that. You cannot honestly claim to beat a baseline you never measured
+# properly, and the agent-architecture literature is full of clever systems
+# compared against straw men. This notebook gives flat exposure the fairest
+# hearing we can manage, and only then do we build anything.
+#
+# ## What you will do
+#
+# 1. Build an evaluation harness with an explicit, stated selector.
+# 2. Measure flat exposure on 40 labeled tasks, broken out by difficulty.
+# 3. Find the failure *modes*, not just the failure rate.
+# 4. Identify the one failure class that should genuinely alarm you.
+# 5. Write down, in advance, what a fix would have to beat.
+
+#%% code
+# Works three ways: pip-installed, run from a clone, or opened in Colab.
+# On Colab the package is fetched from the repository branch.
+try:
+    import mcpctx
+except ImportError:
+    import subprocess, sys
+    from pathlib import Path
+    _local = Path.cwd().parent
+    if (_local / "mcpctx").is_dir():
+        sys.path.insert(0, str(_local))
+    else:
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "-q",
+            "git+https://github.com/IBM/AssetOpsBench.git@mcp-context-topologies#subdirectory=education/mcp-context-topologies",
+        ])
+    import mcpctx
+print("mcpctx", mcpctx.__version__)
+
+#%% code
+import sys
+from pathlib import Path
+
+from mcpctx import load_corpus, TASKS, FlatTopology, backend
+from mcpctx.tasks import counts, by_difficulty
+
+corpus = load_corpus()
+print("backend:", backend())
+print(f"corpus: {corpus.n_tools} tools / {len(corpus.servers)} servers / {corpus.tokens:,} tokens")
+print("tasks:  ", counts(), f"= {len(TASKS)} total")
+
+#%% md
+# ## Step 1 - The tasks, and where they came from
+#
+# Forty utterances, each labeled with the tool that correctly answers it.
+# They were written for this resource in the style of AssetOpsBench scenarios,
+# but none is copied from the benchmark - so if you later evaluate a real agent
+# on AssetOpsBench, you are not measuring memorization of these examples.
+#
+# The three difficulty tiers isolate different causes of failure:
+#
+# | tier | competition | what it tests |
+# |---|---|---|
+# | `easy` | none | can the selector work at all? |
+# | `medium` | within one server | can it discriminate among siblings? |
+# | `hard` | **across servers** | can it survive six servers at once? |
+#
+# The `hard` tier exists only because we connected six servers, so it carries
+# the result we care about.
+
+#%% code
+for lv in ("easy", "medium", "hard"):
+    ts = by_difficulty(lv)
+    print(f"\n{lv.upper()} ({len(ts)} tasks)")
+    for t in ts[:4]:
+        print(f"  #{t.id:2d} {t.text[:66]}")
+        print(f"      -> {', '.join(t.gold)}")
+
+#%% md
+# ## Step 2 - Being honest about the selector
+#
+# To measure whether tool selection succeeds, something has to select. Offline,
+# that something is BM25 over the tool text.
+#
+# **BM25 is not a language model, and we are not pretending it is.** It stands
+# in for the model's attention over tool descriptions. The proxy earns its
+# place for one reason: it shares the failure mode we teach. Many tools reuse
+# the same vocabulary, and lexical overlap then stops separating them, which is
+# a mechanical version of what happens to a model's attention in the same
+# situation.
+#
+# Where the proxy breaks matters just as much, so state it plainly:
+#
+# - BM25 has no world knowledge. It cannot infer that "on the hook for" means
+#   assigned work.
+# - BM25 is **not** hurt by irrelevant tools the way a model is. Scoring 85
+#   candidates costs it nothing in accuracy. A model reading 85 schemas pays
+#   an attention cost that BM25 simply does not model.
+#
+# Carry that second point through the whole resource: **our offline numbers
+# understate flat exposure's disadvantage.** Every measurement here is a
+# *floor* on the benefit of routing. The optional cell at the end of notebook
+# 05 lets you check this with a real model.
+
+#%% code
+from mcpctx.retrieval import tool_index
+
+idx = tool_index(corpus)
+print("Why BM25 picks what it picks - task #29\n")
+q = "What is technician LAB-114 currently on the hook for?"
+for name, score in idx.search(q, k=4):
+    print(f"  {score:6.2f}  {name}")
+print("\n  per-term contribution to the correct answer:")
+for term, contrib in idx.explain(q, "wo.get_my_assigned_workorders"):
+    print(f"      {term:14} {contrib:6.2f}")
+
+#%% md
+# Notice that `technician` and `assigned` do the work, and everything else
+# contributes nothing. A lexical scorer cannot see the phrase "on the hook
+# for", which is the phrase that makes the utterance sound natural. Keep that
+# in mind when you read the accuracy numbers below. BM25 causes some of these
+# failures by being lexical, and genuinely ambiguous tools cause the rest.
+
+#%% md
+# ## Step 3 - Run the baseline
+
+#%% code
+flat = FlatTopology(corpus=corpus)
+results = flat.run(TASKS)
+
+def report(rs, label):
+    by = {}
+    for r in rs:
+        d = next(t for t in TASKS if t.id == r.task_id).difficulty
+        by.setdefault(d, []).append(r)
+    print(f"\n{label}")
+    print(f"  standing context cost : {flat.standing_tokens():,} tokens (every turn)")
+    print(f"  top-1 accuracy        : {sum(r.correct for r in rs)/len(rs):.1%}")
+    print(f"  gold in top-5         : {sum(r.in_topk for r in rs)/len(rs):.1%}")
+    print()
+    print(f"  {'tier':8}{'n':>4}{'top-1':>9}{'top-5':>9}")
+    for d in ("easy", "medium", "hard"):
+        v = by.get(d, [])
+        if v:
+            print(f"  {d:8}{len(v):>4}{sum(x.correct for x in v)/len(v):>9.0%}"
+                  f"{sum(x.in_topk for x in v)/len(v):>9.0%}")
+
+report(results, "FLAT EXPOSURE - all 85 tools always visible")
+
+#%% md
+# ### Reading this correctly
+#
+# Two things are true at once, and readers often collapse them into one.
+#
+# **Flat exposure hides nothing.** Every tool is reachable. There is no routing
+# layer to misroute, no retriever to miss. Top-5 accuracy is high because the
+# right answer is *always* in the candidate pool - it can never be excluded by
+# an upstream decision. That is a genuine architectural virtue and the fix we
+# build later will have to work to preserve it.
+#
+# **It pays for that on every turn, forever.** The standing cost is constant,
+# unavoidable, and scales linearly with every server you add.
+#
+# Accuracy drops on `hard`. Those are the cross-server confusable tasks from
+# notebook 01, where the difficulty comes from connecting six servers rather
+# than from any one of them.
+
+#%% md
+# ## Step 4 - Failure modes, not failure rates
+#
+# An aggregate accuracy number tells you *how often* the selector breaks. It
+# tells you nothing about whether the agent can recover afterwards. Look at
+# what actually went wrong.
+
+#%% code
+fails = [r for r in results if not r.correct]
+print(f"{len(fails)} of {len(results)} tasks missed at top-1\n")
+for r in fails:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    same_server = r.predicted[0].split(".")[0] == t.gold[0].split(".")[0]
+    print(f"#{r.task_id:2d} [{t.difficulty:6}] {t.text[:56]}")
+    print(f"     want {t.gold[0]}")
+    print(f"     got  {r.predicted[0]}   ({'same server' if same_server else 'DIFFERENT SERVER'})")
+
+#%% md
+# ## Step 5 - The failure that should alarm you
+#
+# Most of the misses above are benign. The agent picks a neighbouring read-only
+# tool, gets an unhelpful result, and tries again. That is annoying and cheap,
+# and the agent recovers.
+#
+# One category is not benign. The next cell names the state-changing tools by
+# hand and then checks whether any read-only request selected one. The end of
+# this step points at the MCP annotations that would give you that list
+# automatically.
+
+#%% code
+WRITE_TOOLS = {
+    "wo.generate_work_order", "wo.update_workorder", "wo.approve_workorder",
+    "wo.assign_technician", "wo.close_workorder", "wo.cancel_workorder",
+    "fmsr.add_failure_modes", "tsfm.register_model", "tsfm.update_model",
+    "tsfm.deprecate_model", "tsfm.register_feature", "tsfm.update_feature",
+    "tsfm.deprecate_feature", "tsfm.register_finetuned",
+}
+
+print("Read intent -> write tool  (state-changing confusions)\n")
+found = 0
+for r in results:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    gold_write = t.gold[0] in WRITE_TOOLS
+    pred_write = r.predicted[0] in WRITE_TOOLS
+    if pred_write and not gold_write:
+        found += 1
+        print(f"  #{r.task_id} {t.text}")
+        print(f"     intended (read) : {t.gold[0]}")
+        print(f"     selected (WRITE): {r.predicted[0]}")
+print(f"\n{found} case(s) where a read-only request selected a state-changing tool.")
+
+#%% md
+# Look at task 29 and task 31 together:
+#
+# - #29 *"What is technician LAB-114 currently on the hook for?"* wants
+#   `wo.get_my_assigned_workorders` - a **read**.
+# - #31 *"Put technician LAB-114 on work order 41207."* wants
+#   `wo.assign_technician` - a **write**.
+#
+# Same entities, same vocabulary, opposite consequences. A selector that
+# confuses these two **changes your maintenance system** instead of returning a
+# wrong answer. On a real site it dispatches a technician who was never
+# scheduled.
+#
+# Aggregate accuracy hides this, and the problem reaches well past MCP:
+#
+# > **Ask what each wrong choice does before you compare error rates.** A 2%
+# > error rate on state-changing tools is worse than a 20% error rate on
+# > read-only ones.
+#
+# MCP gives you a hook for exactly this. Tool annotations carry
+# `readOnlyHint` and `destructiveHint`, and the AssetOpsBench work-order server
+# sets them, plus an `AOB_READONLY=1` environment flag that stops the write
+# tools being registered at all. Exercise 4 makes you use them.
+
+#%% md
+# ## Step 6 - Set the bar before you build
+#
+# Write down what a replacement must achieve *now*, before you have a
+# favourite. Papers that skip this step report improvements that later
+# evaporate.
+
+#%% code
+base = {
+    "standing tokens": flat.standing_tokens(),
+    "avg tokens/task": sum(r.prompt_tokens for r in results) / len(results),
+    "top-1 accuracy": sum(r.correct for r in results) / len(results),
+    "top-5 accuracy": sum(r.in_topk for r in results) / len(results),
+    "unrecoverable failures": sum(not r.recoverable for r in results),
+    "round trips": results[0].round_trips,
+}
+for k, v in base.items():
+    print(f"  {k:24} {v:,.3f}" if isinstance(v, float) else f"  {k:24} {v:,}")
+
+import json
+Path("baseline.json").write_text(json.dumps(
+    {k: float(v) for k, v in base.items()}, indent=1))
+print("\nsaved -> baseline.json  (notebook 05 reads this)")
+
+#%% md
+# **A candidate replacement must:**
+#
+# 1. cut standing tokens substantially - otherwise why bother;
+# 2. **not** lose top-5 accuracy - the pool must still contain the answer;
+# 3. add **zero** unrecoverable failures - flat exposure has none, and this
+#    is its strongest property;
+# 4. not increase state-changing confusions.
+#
+# Requirement 3 separates our two candidate fixes. Notebook 03 builds an
+# architecture that violates it, and you will catch it doing so with the
+# numbers you just saved.
+
+#%% md
+# ---
+# ## Exercises
+#
+# **1. Break the harness on purpose (15 min).**
+# Set `k=1` in `flat.route(...)` and re-run Step 3. Top-5 accuracy is now
+# meaningless. Explain in two sentences why reporting only top-k accuracy at
+# the k *your own system happens to use* is a way to make any router look good.
+#
+# **2. Where does BM25 fail as a proxy? (20 min).**
+# Go through the failures in Step 4 and label each one: (a) the tools really
+# are ambiguous, or (b) BM25 is being lexical and a model would get it. Count
+# each. What does your ratio imply about whether our accuracy numbers are an
+# over- or under-estimate of a real agent's?
+#
+# **3. Write adversarial tasks (20 min).**
+# Add five utterances to `mcpctx/tasks.py` designed to break selection: use
+# synonyms the tool descriptions do not contain, or phrase a request so it
+# straddles two servers. Re-run. Did overall accuracy drop? Now the harder
+# question: is a benchmark you tuned until it broke your system a fair
+# benchmark? When is it legitimate to do this?
+#
+# **4. Shrink the damage a mistake can do (20 min).**
+# Re-extract the corpus with `AOB_READONLY=1` so the work-order server
+# registers only its nine read tools (see `scripts/extract_corpus.py`). Re-run
+# Step 5. How many state-changing confusions remain, and how many tokens did
+# you save as a side effect? Argue for or against read-only-by-default as a
+# deployment posture for industrial agents.
+#
+# **5. Predict before you measure (10 min).**
+# Before opening notebook 03: write down what you expect a sub-agent-per-server
+# architecture to do to each of the four numbers you just saved. Keep the
+# prediction and check it at the end of 03. A wrong prediction will teach you
+# more here than a right one.
+#
+# ---
+# **Next:** `03_subagent_per_server.ipynb` - the first fix, and the failure
+# mode it introduces.

@@ -1,0 +1,363 @@
+#%% md
+# # 04 - The MCP gateway
+#
+# **Time:** 35 minutes &nbsp;|&nbsp; **Runs offline:** yes
+#
+# Notebook 03 left us with a dilemma. Flat exposure keeps every tool reachable
+# and pays for all of them on every turn. Sub-agent routing is cheap, and its
+# orchestrator picks a server from card text before it reads any schema.
+#
+# The gateway avoids both costs. It changes *when* tools load rather than
+# *which* tools load.
+#
+# **The idea.** The agent never sees domain tools at startup. It sees three
+# meta-tools:
+#
+# ```
+# search_tools(query, k)   ->  candidate tool names + one-line summaries
+# describe_tool(name)      ->  the full schema for one tool
+# call_tool(name, args)    ->  invoke it
+# ```
+#
+# The agent fetches everything else on demand. Vendors call this *progressive
+# disclosure*, and it is the pattern behind Anthropic's Tool Search (on by
+# default in Claude Code since Claude 4.5), Cloudflare's Code Mode, and
+# MCP-Zero's active tool discovery.
+#
+# One property decides the architecture: **standing cost stays constant as you
+# add servers.** The agent reads three schemas whether you connect six servers
+# or six hundred.
+
+#%% code
+# Works three ways: pip-installed, run from a clone, or opened in Colab.
+# On Colab the package is fetched from the repository branch.
+try:
+    import mcpctx
+except ImportError:
+    import subprocess, sys
+    from pathlib import Path
+    _local = Path.cwd().parent
+    if (_local / "mcpctx").is_dir():
+        sys.path.insert(0, str(_local))
+    else:
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "install", "-q",
+            "git+https://github.com/IBM/AssetOpsBench.git@mcp-context-topologies#subdirectory=education/mcp-context-topologies",
+        ])
+    import mcpctx
+print("mcpctx", mcpctx.__version__)
+
+#%% code
+import sys, json
+from pathlib import Path
+
+from mcpctx import load_corpus, TASKS, FlatTopology, SubAgentTopology, GatewayTopology
+from mcpctx.topologies import GATEWAY_META_TOOLS
+from mcpctx.retrieval import tool_index, hit_at_k
+
+corpus = load_corpus()
+flat = FlatTopology(corpus=corpus)
+sub  = SubAgentTopology(corpus=corpus)
+gate = GatewayTopology(corpus=corpus, k=5)
+
+#%% md
+# ## Step 1 - The entire standing context
+
+#%% code
+for t in GATEWAY_META_TOOLS:
+    print(f"  {t['name']:16} {t['description'][:80]}")
+print()
+print(f"gateway  standing: {gate.standing_tokens():>7,} tokens")
+print(f"subagent standing: {sub.standing_tokens():>7,} tokens")
+print(f"flat     standing: {flat.standing_tokens():>7,} tokens")
+print()
+print(f"gateway vs flat: {flat.standing_tokens()/gate.standing_tokens():.0f}x cheaper")
+
+#%% md
+# ### The scaling argument
+#
+# The scaling curve is what decides this architecture question. Watch what
+# happens as you connect more servers.
+
+#%% code
+per_server = corpus.tokens / len(corpus.servers)
+print(f"{'servers':>9}{'flat':>12}{'subagent':>12}{'gateway':>10}")
+print("-" * 43)
+for n in (6, 12, 25, 50, 100, 500):
+    f = int(per_server * n)
+    s = int(sub.standing_tokens() / len(corpus.servers) * n)
+    print(f"{n:>9}{f:>12,}{s:>12,}{gate.standing_tokens():>10,}")
+print()
+print("flat exceeds a 200K window at",
+      f"~{int(200_000/per_server)} servers;",
+      "the gateway never does.")
+
+#%% md
+# Flat exposure has a hard ceiling. Sub-agent routing pushes that ceiling out
+# by roughly 32x and still grows with every server you add. The gateway's
+# standing cost **does not grow at all**. Every major vendor converged on this
+# shape within about a year of each other for that reason.
+
+#%% md
+# ## Step 2 - Run it
+
+#%% code
+res = {"flat": flat.run(TASKS), "subagent": sub.run(TASKS), "gateway": gate.run(TASKS)}
+
+print(f"{'topology':10}{'standing':>10}{'avg/task':>10}{'top-1':>8}{'top-5':>8}{'unrecov':>9}{'trips':>7}")
+print("-" * 62)
+for name, rs in res.items():
+    top = {"flat": flat, "subagent": sub, "gateway": gate}[name]
+    print(f"{name:10}{top.standing_tokens():>10,}"
+          f"{sum(r.prompt_tokens for r in rs)/len(rs):>10,.0f}"
+          f"{sum(r.correct for r in rs)/len(rs):>8.0%}"
+          f"{sum(r.in_topk for r in rs)/len(rs):>8.0%}"
+          f"{sum(not r.recoverable for r in rs):>9}"
+          f"{rs[0].round_trips:>7}")
+
+#%% md
+# ### An artifact you must not gloss over
+#
+# The gateway and flat exposure show **identical** top-1 and top-5 accuracy.
+# Treat that as an artifact of our offline harness rather than a result.
+# Reporting it as a finding would mislead your reader.
+#
+# Here is why it happens. Both topologies rank over the *same* full tool index
+# with the *same* BM25 scorer. The gateway's retrieval step and flat exposure's
+# selection step are literally the same computation, so of course they agree.
+#
+# Our harness cannot model the one effect that would separate them. A real
+# model reading 85 schemas pays an attention cost that BM25 never pays. GitHub
+# measured that effect at 2-5 points of resolution rate, and Anthropic measured
+# it much larger: Opus 4 went from 49% to 74% on their MCP evaluations once
+# tools loaded on demand.
+#
+# So read the table this way:
+#
+# > **Equal accuracy at roughly one eleventh the token cost sets a floor on the
+# > gateway's benefit.** Published evaluations with real models report the
+# > accuracy rising as well.
+#
+# Name the parts of a result that come from your instrument. That is what lets
+# a reader trust the parts that come from the system you built.
+
+#%% md
+# ## Step 3 - The retriever is now your critical path
+#
+# The gateway **moves** the risk rather than removing it. `search_tools` now
+# decides what the agent can see, and nothing downstream recovers within a call
+# that searched badly. Your agent's accuracy depends on the retriever, so
+# evaluate the retriever as carefully as you would evaluate the agent.
+
+#%% code
+idx = tool_index(corpus)
+print(f"{'k':>3}{'hit@k':>9}{'avg tokens':>13}")
+print("-" * 26)
+for k in (1, 3, 5, 10, 20, 85):
+    g = GatewayTopology(corpus=corpus, k=k)
+    rs = g.run(TASKS)
+    print(f"{k:>3}{sum(r.in_topk for r in rs)/len(rs):>9.0%}"
+          f"{sum(r.prompt_tokens for r in rs)/len(rs):>13,.0f}")
+
+#%% md
+# There is the tuning curve. Larger `k` buys recall and costs tokens, and at
+# `k = 85` you have reinvented flat exposure, in fact slightly worse than it:
+# the gateway pays for all 85 schemas *plus* the search summaries and the three
+# meta-tools. Use that as a sanity check. The two designs sit at opposite ends
+# of one dial, and the gateway wins only while `k` stays small.
+#
+# **The trap.** It is tempting to report hit@k at whatever `k` makes your
+# system look best. Larger shortlists look better *simply because they contain
+# more things*. This confound is exactly what "How Many Tools Should an LLM
+# Agent See? A Chance-Corrected Answer" (arXiv:2605.24660) addresses with its
+# Bits-over-Random metric: ask whether success at a given depth beats what
+# random selection at that same depth would achieve. Exercise 3 has you
+# implement a simple version.
+
+#%% md
+# ## Step 4 - Where retrieval misses, and why
+
+#%% code
+misses = [r for r in res["gateway"] if not r.in_topk]
+print(f"{len(misses)} tasks where the gold tool never entered the top-5\n")
+for r in misses:
+    t = next(x for x in TASKS if x.id == r.task_id)
+    print(f"#{r.task_id:2d} [{t.difficulty}] {t.text}")
+    print(f"     want: {t.gold[0]}")
+    print(f"     got : {', '.join(r.predicted[:3])}")
+    print(f"     terms that scored: "
+          f"{[w for w,c in idx.explain(t.text, t.gold[0]) if c > 0]}")
+    print()
+
+#%% md
+# Almost every miss has the same shape: **the words the user used are not the
+# words the tool description used.** Nothing is wrong with either. The user
+# says "channels", the schema says "fields". The user says "how far back does
+# it go", the schema says "timestamp span".
+#
+# This is the classic lexical-gap problem, and it is why production gateways
+# use embeddings rather than BM25. We use BM25 here because you can *see* why
+# it failed. A better number you cannot inspect teaches less.
+
+#%% md
+# ## Step 5 - Can the agent recover? The property we were protecting
+#
+# We rejected sub-agent routing because a wrong server choice threw the correct
+# tool away for good. The gateway keeps the whole catalog reachable, so the
+# agent can search again with different words. Let us check that the second
+# search actually helps.
+#
+# The cell below takes four tasks, rewrites each query by hand, and compares
+# the two searches. Three of the four missed on their original wording; task 35
+# already had the gold tool in its top 5, and we rephrase it anyway.
+
+#%% code
+REPHRASINGS = {
+    35: "gaps and completeness of observations per sensor",
+    36: "sensor fields available for vibration analysis",
+    16: "substring search over the model catalog by name",
+    4:  "size and timestamp span of the telemetry stream",
+}
+print("Second attempt with a rephrased query (what an agent would do):\n")
+recovered = regressed = 0
+for tid, rq in REPHRASINGS.items():
+    t = next(x for x in TASKS if x.id == tid)
+    first  = [n for n, _ in idx.search(t.text, k=5)]
+    second = [n for n, _ in idx.search(rq, k=5)]
+    ok1, ok2 = hit_at_k(first, t.gold, 5), hit_at_k(second, t.gold, 5)
+    recovered += (not ok1) and ok2
+    regressed += ok1 and (not ok2)
+    tag = "  <- RECOVERED" if (not ok1 and ok2) else ("  <- REGRESSED" if (ok1 and not ok2) else "")
+    print(f"  #{tid}: attempt 1 {'hit ' if ok1 else 'MISS'} -> "
+          f"attempt 2 {'hit ' if ok2 else 'MISS'}{tag}")
+print(f"\n{recovered} recovered, {regressed} regressed.")
+
+#%% md
+# ### Do not skip the regression
+#
+# Task 35 was a **hit** on the original wording and a **miss** after rephrasing.
+# Our "better" query made retrieval worse.
+#
+# We could have dropped task 35 from this cell and reported a tidy "3 of 3
+# recovered." The regression teaches more than the tidy number would, and it is
+# a real property of retrieval-based routing:
+#
+# > Rephrasing a query usually helps and sometimes hurts. An agent that
+# > replaces its old candidates with new ones can lose an answer it already
+# > had.
+#
+# Vendor blog posts rarely make this argument against the gateway, and you
+# should weigh it. The honest claim is narrower than "the gateway recovers".
+# The gateway **can** recover, because the catalog stays reachable. Sub-agent
+# routing offers no second search at all, since the sub-agent cannot ask for a
+# tool it was never given.
+#
+# Practical consequence: an agent that re-searches should keep the union of
+# results across attempts, not replace one candidate set with the next.
+# Exercise 1 has you build that.
+
+#%% md
+# Here is the difference between the three designs, stated precisely:
+#
+# | | flat | sub-agent | gateway |
+# |---|---|---|---|
+# | standing cost | O(tools) | O(servers) | **O(1)** |
+# | catalog reachable after a bad guess | yes | **no** | yes |
+# | failure mode | expensive but safe | silent, unrecoverable | bad search, retryable |
+#
+# The gateway still fails. It fails in a way the agent can notice and the
+# engineer can debug, and that is what the middle row buys you.
+
+#%% md
+# ## Step 6 - The costs nobody puts in the diagram
+#
+# The gateway adds three costs, and all three are real.
+#
+# **Latency and round trips.** The agent searches, describes and calls, so it
+# makes three round trips where flat exposure makes one. On a short task the
+# routing overhead can exceed the work itself.
+#
+# **A new component to maintain.** The index must stay synchronized with the
+# servers. A tool added and not reindexed is a tool that does not exist as far
+# as the agent is concerned. Keeping the index synchronized is the entire
+# contribution of ScaleMCP (arXiv:2505.06416), which tells you how much of a
+# real engineering problem it is.
+#
+# **A new trust chokepoint.** Every tool call now flows through one component.
+# The MCP security survey (arXiv:2503.23278) maps threats across the four phases
+# of a server's lifecycle - creation, deployment, operation, maintenance -
+# including deceptive tool descriptions and name conflicts between servers. A
+# separate peer-reviewed threat model (arXiv:2603.22489) evaluates seven major
+# MCP clients and rates tool poisoning, malicious instructions hidden in tool
+# metadata, the most critical client-side vulnerability.
+#
+# This matters more for a gateway than for the other two topologies. A gateway
+# that indexes tool descriptions is indexing *attacker-controlled text*, and
+# one component now carries the consequences of getting that wrong.
+#
+# The cell below weighs the first of those costs against the saving. It
+# compares cumulative tokens for flat exposure and for the gateway as the
+# conversation gets longer.
+
+#%% code
+print("Round-trip overhead by task length:\n")
+print(f"{'turns in task':>14}{'flat':>10}{'gateway':>10}{'gateway/flat':>14}")
+print("-" * 48)
+for turns in (1, 3, 10, 30):
+    f = flat.standing_tokens() * turns
+    g = gate.standing_tokens() * turns + sum(
+        r.prompt_tokens - gate.standing_tokens() for r in res["gateway"]
+    ) / len(TASKS) * min(turns, 3)
+    print(f"{turns:>14}{f:>10,}{int(g):>10,}{g/f:>13.2f}x")
+print("\nThe gateway's advantage grows with conversation length, because the")
+print("standing cost is what gets re-sent every turn.")
+
+#%% md
+# ---
+# ## Exercises
+#
+# **1. Close the lexical gap, and stop the regression (35 min).**
+# Every miss in Step 4 is a vocabulary mismatch. Fix it *without touching any
+# server*: build a synonym expansion that rewrites the query before it hits the
+# index (`channels -> fields sensors`, and so on). Re-run Step 3 and report
+# hit@5 before and after. Then handle Step 5's regression: change the retry
+# logic to keep the **union** of candidates across attempts rather than
+# replacing them. Does task 35 survive now? What did union-keeping cost you in
+# tokens, and at what number of retries does it stop being worth it? Finally,
+# state the maintenance cost of the synonym list honestly - who updates it, and
+# what happens when they forget?
+#
+# **2. Tune BM25 properly (25 min).**
+# Sweep `k1` in [0.5, 2.0] and `b` in [0.0, 1.0] on the `BM25` class and report
+# hit@5 for each. Which parameter matters more here, and why does that make
+# sense given that tool descriptions are short and uneven in length? Now the
+# methodological question: you just tuned on your test set. What should you
+# have done, and what would it have cost you with only 40 tasks?
+#
+# **3. Chance-correct your metric (30 min).**
+# Implement a simple Bits-over-Random score: compare hit@k against the hit rate
+# a random shortlist of size k would achieve over 85 tools. Recompute the Step 3
+# table with it. At which `k` does the retriever stop adding information over
+# random selection? Compare that to the `k` you would have picked from raw
+# hit@k, and explain the difference to someone who has only seen the raw table.
+#
+# **4. Make the gateway lie (25 min).**
+# Add a tool to the corpus whose description is written to be retrieved for
+# *everything* - stuff it with the vocabulary of every other tool. Re-run.
+# How much does it degrade retrieval? You have just built a tool-poisoning
+# attack. Propose two defenses and say which one you would actually ship.
+#
+# **5. Hybrid design (30 min).**
+# Combine 03 and 04: gateway search, but restricted to the top-2 servers
+# chosen by card. Implement it and put it in the Step 2 table. Does it beat
+# both parents, or inherit the worst of each? Whatever you find, explain the
+# mechanism behind it. A number on its own will not convince a reviewer.
+#
+# **6. Extend to your own servers (45 min, open-ended).**
+# Point `scripts/extract_corpus.py` at MCP servers you actually use. Rerun
+# notebooks 01 and 04. Where does your deployment sit on the scaling curve in
+# Step 1, and what would you change on Monday?
+#
+# ---
+# **Next:** `05_choosing_a_topology.ipynb` - turning three measurements into a
+# decision you can defend.

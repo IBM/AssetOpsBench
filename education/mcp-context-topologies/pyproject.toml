@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcpctx"
+version = "1.0.0"
+description = "Teaching package for measuring and comparing MCP tool-routing topologies"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [
+    { name = "Dhaval Patel", email = "pateldha@us.ibm.com" },
+    { name = "Chathurangi Shyalika" },
+    { name = "Shuxin Lin" },
+    { name = "Miaomiao Feng" },
+]
+keywords = ["mcp", "model-context-protocol", "llm-agents", "tool-use", "education"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+# The corpus and the three topologies need nothing but the standard library.
+# numpy and matplotlib are only used by the notebooks' plots.
+dependencies = []
+
+[project.optional-dependencies]
+notebooks = ["jupyterlab>=4.0", "matplotlib>=3.7", "numpy>=1.24", "nbformat>=5.9"]
+exact-tokens = ["tiktoken>=0.5"]
+live-model = ["anthropic>=0.40"]
+dev = ["mcpctx[notebooks,exact-tokens]", "nbclient", "nbconvert", "pypdf"]
+
+[project.urls]
+Homepage = "https://github.com/IBM/AssetOpsBench/tree/mcp-context-topologies/education/mcp-context-topologies"
+Source = "https://github.com/IBM/AssetOpsBench/tree/mcp-context-topologies/education/mcp-context-topologies"
+Benchmark = "https://github.com/IBM/AssetOpsBench"
+
+[project.scripts]
+mcpctx-extract = "mcpctx.cli:extract_main"
+mcpctx-report = "mcpctx.cli:report_main"
+
+[tool.setuptools]
+packages = ["mcpctx"]
+
+[tool.setuptools.package-data]
+mcpctx = ["data/*.json"]

@@ -1,0 +1,2909 @@
+{
+ "provenance": {
+  "source_repo": "https://github.com/IBM/AssetOpsBench",
+  "extraction": "FastMCP list_tools() on modules under AssetOpsBench/src; schemas serialized verbatim. Server titles and descriptions are ours, written for this resource.",
+  "extracted_utc": "2026-08-29"
+ },
+ "servers": [
+  {
+   "id": "iot",
+   "title": "Industrial IoT",
+   "description": "Sites, assets, sensor inventories, and historical telemetry readings.",
+   "tools": [
+    {
+     "name": "sites",
+     "description": "List sorted site identifiers available in the asset registry.\n\n    Returns:\n        SitesResult: Distinct site identifiers, or `[\"MAIN\"]` when none are\n        available.\n    ",
+     "input_schema": {
+      "properties": {},
+      "title": "sitesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "asset_ids",
+     "description": "List asset identifiers registered at one site.\n\n    Use `assets()` when registry metadata is also needed.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n\n    Returns:\n        AssetsResult: Sorted asset identifiers and their count.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name"
+      ],
+      "title": "asset_idsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "asset_detail",
+     "description": "Return registry details for one asset.\n\n    Includes identity, description, type, status, location, installation date,\n    vintage, and installed-sensor count. Use `installed_sensors()` for names.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n\n    Returns:\n        AssetDetail: The available registry fields; optional values are null\n        when absent.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "asset_detailArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "measured_sensors",
+     "description": "List measurement fields observed in an asset's telemetry stream.\n\n    Returns the sorted union across the full stream, excluding record metadata.\n    Use `installed_sensors()` for assigned sensors, which may differ.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n\n    Returns:\n        SensorsResult: Observed measurement field names and their count.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "measured_sensorsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "installed_sensors",
+     "description": "List sensor names assigned to an asset in the registry.\n\n    Use `measured_sensors()` for fields observed in telemetry; the two lists may\n    differ.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n\n    Returns:\n        SensorsResult: Sensor names in registry order and their count.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "installed_sensorsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "assets",
+     "description": "List assets at one site with compact registry metadata.\n\n    Use `asset_ids()` for identifiers only and `asset_detail()` for more fields\n    about one asset.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        assettype: Optional exact, case-sensitive asset type filter, such as\n            `PUMP` or `COMPRESSOR`.\n\n    Returns:\n        AssetsWithMetadataResult: Assets sorted by identifier, with description,\n        type, vintage, and installed-sensor count.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "assettype": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Assettype"
+       }
+      },
+      "required": [
+       "site_name"
+      ],
+      "title": "assetsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "find_assets_by_sensors",
+     "description": "Find site assets by installed or measured sensor names.\n\n    Searches only assets registered at `site_name`. Duplicate queries are\n    removed while preserving first occurrence order.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        sensors: Sensor names, or fragments when `substring` is true.\n        match: `all` requires every query; `any` requires at least one.\n        substring: Use case-insensitive fragment matching instead of exact,\n            case-sensitive matching.\n        source: `measured` searches observed fields; `installed` searches\n            registry assignments. Defaults to `measured`.\n\n    Returns:\n        FindAssetsResult: Query settings and matching assets with the concrete\n        sensor names found.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "sensors": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Sensors",
+        "type": "array"
+       },
+       "match": {
+        "default": "all",
+        "title": "Match",
+        "type": "string"
+       },
+       "substring": {
+        "default": false,
+        "title": "Substring",
+        "type": "boolean"
+       },
+       "source": {
+        "default": "measured",
+        "title": "Source",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "sensors"
+      ],
+      "title": "find_assets_by_sensorsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "stream_extent",
+     "description": "Inspect the size and timestamp span of an asset's telemetry stream.\n\n    Optionally filter by one measured sensor and a half-open ISO 8601 window:\n    `start` is inclusive and `end` is exclusive. Sensor-filtered records count\n    only when the field is present and non-null. Bounds and record timestamps\n    must consistently include or omit timezone offsets; aware timestamps are\n    compared by instant even when their offsets differ.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n        sensor: Optional exact field name from `measured_sensors()`.\n            Reserved metadata fields such as `asset_id` and `timestamp` are not\n            valid sensor names.\n        start: Optional inclusive ISO 8601 date or datetime lower bound.\n        end: Optional exclusive ISO 8601 date or datetime upper bound.\n\n    Returns:\n        StreamExtentResult: Earliest and latest matching timestamps, record\n        count, whether the count exceeds one 1000-record page, and average\n        interval implied by the span and count.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "sensor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sensor"
+       },
+       "start": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Start"
+       },
+       "end": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "End"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "stream_extentArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "history",
+     "description": "Return one chronological page of telemetry observations for an asset.\n\n    Optional bounds form a half-open ISO 8601 window. Use `sensors` to project\n    exact measured fields; omit it to return all measured fields present in each\n    row. Every row includes `asset_id` and `timestamp` and excludes other record\n    metadata.\n\n    Leave `cursor` unset for the first page. When `has_more` is true, repeat the\n    same query with `next_cursor`. Cursors are opaque and query-bound. Timestamp\n    offset rules match `stream_extent()`.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n        start: Optional inclusive ISO 8601 lower bound.\n        end: Optional exclusive ISO 8601 upper bound.\n        sensors: Optional non-empty list of exact measured field names. Duplicate\n            names are removed while preserving order.\n        limit: Maximum observations in this page, from 1 to 1000.\n        cursor: Opaque `next_cursor` from the previous page of the same query.\n\n    Returns:\n        HistoryResult: Projected observations, returned count, echoed bounds,\n        and cursor fields for the next page.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "start": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Start"
+       },
+       "end": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "End"
+       },
+       "sensors": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sensors"
+       },
+       "limit": {
+        "default": 1000,
+        "title": "Limit",
+        "type": "integer"
+       },
+       "cursor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Cursor"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "historyArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "latest_reading",
+     "description": "Return the newest telemetry observation for an asset.\n\n    Omit `sensor` for all measured fields in the newest record. When a sensor is\n    provided, returns the newest record where that field is present and non-null.\n    Records are compared by parsed timestamp using the `stream_extent()` rules.\n\n    `age_seconds` is the difference between the current UTC time and the reading\n    timestamp. Offset-free timestamps are interpreted as UTC; a negative value\n    indicates a timestamp in the future.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n        sensor: Optional exact field name from `measured_sensors()`. Reserved\n            metadata fields are not valid sensor names.\n\n    Returns:\n        LatestReadingResult: Selected timestamp, values, and age in seconds.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "sensor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sensor"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "latest_readingArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "sensor_coverage",
+     "description": "Summarize non-null observation coverage for every measured sensor.\n\n    Scans the full timestamped stream. `non_null_count` includes present,\n    non-null values of any type. Fields observed only with null values have zero\n    count and null bounds. Timestamp offset rules match `stream_extent()`.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n\n    Returns:\n        SensorCoverageResult: Timestamped records scanned and per-sensor counts\n        and chronological bounds, sorted by field name.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "sensor_coverageArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "sensor_stats",
+     "description": "Compute numeric statistics for one or all measured sensors.\n\n    Omit `sensor` to summarize every measured field. Optional bounds form a\n    half-open ISO 8601 window. Timestamp offset rules match `stream_extent()`.\n\n    Finite numbers and numeric strings contribute to the numeric statistics.\n    Present null, boolean, non-numeric, and non-finite values contribute to\n    `null_count`; missing fields contribute to neither count. `stddev` is the\n    population standard deviation: `0.0` for one numeric value and null for none.\n\n    Args:\n        site_name: Exact site id to query, such as `MAIN`. Use `sites()` to\n            discover valid site ids.\n        asset_id: Exact asset id from `asset_ids()`, such as `Chiller 6`.\n        sensor: Optional exact field name from `measured_sensors()`. Omit it to\n            summarize all measured fields.\n        start: Optional inclusive ISO 8601 lower bound.\n        end: Optional exclusive ISO 8601 upper bound.\n\n    Returns:\n        SensorStatsResult: Per-field numeric and null counts, range, mean,\n        population standard deviation, and earliest/latest numeric timestamps.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "sensor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sensor"
+       },
+       "start": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Start"
+       },
+       "end": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "End"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "sensor_statsArguments",
+      "type": "object"
+     }
+    }
+   ]
+  },
+  {
+   "id": "fmsr",
+   "title": "Failure Mode / Sensor Relations",
+   "description": "Read, generate, and store failure modes for an asset class.",
+   "tools": [
+    {
+     "name": "get_failure_modes",
+     "description": "READ the known failure modes for an asset class.\n\n    Args:\n        asset_class: Asset class to look up, such as \"pump\". Case, whitespace,\n            digits, underscores, and hyphens are normalized before querying.\n    ",
+     "input_schema": {
+      "properties": {
+       "asset_class": {
+        "title": "Asset Class",
+        "type": "string"
+       }
+      },
+      "required": [
+       "asset_class"
+      ],
+      "title": "get_failure_modesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "generate_failure_modes",
+     "description": "GENERATE a new or extended failure-mode list for an asset class.\n\n    This tool does not write to the database. If the normalized `asset_class`\n    exists in the database, the current stored failure modes are used as context\n    and the LLM generates additional modes. If no stored modes exist, the LLM\n    generates a new list from scratch.\n\n    Args:\n        asset_class: Asset class to reason about, such as \"pump\". Case,\n            whitespace, digits, underscores, and hyphens are normalized before\n            prompting the LLM.\n        max_modes: Maximum number of new failure modes to request from the LLM.\n    ",
+     "input_schema": {
+      "properties": {
+       "asset_class": {
+        "title": "Asset Class",
+        "type": "string"
+       },
+       "max_modes": {
+        "default": 10,
+        "title": "Max Modes",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "asset_class"
+      ],
+      "title": "generate_failure_modesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "add_failure_modes",
+     "description": "WRITE failure modes for an asset class to the database.\n\n    Existing modes are preserved, incoming modes are merged case-insensitively,\n    and only newly added modes are reported. Use this after curated or generated\n    modes should become available to future `get_failure_modes` calls.\n\n    Args:\n        asset_class: Asset class to update, such as \"pump\". Case, whitespace,\n            digits, underscores, and hyphens are normalized before writing.\n        failure_modes: Failure modes to add for the asset class.\n        exhaustive: Set true only when the stored list is believed complete. If\n            omitted, the existing value is preserved; new records default false.\n        source: Optional provenance for the stored list.\n    ",
+     "input_schema": {
+      "properties": {
+       "asset_class": {
+        "title": "Asset Class",
+        "type": "string"
+       },
+       "failure_modes": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Failure Modes",
+        "type": "array"
+       },
+       "exhaustive": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Exhaustive"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Source"
+       }
+      },
+      "required": [
+       "asset_class",
+       "failure_modes"
+      ],
+      "title": "add_failure_modesArguments",
+      "type": "object"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tsfm",
+   "title": "Time Series Foundation Models",
+   "description": "Time-series model catalog, feature store, forecasting and anomaly recipes, run and result records.",
+   "tools": [
+    {
+     "name": "list_tasks",
+     "description": "List the standardized TSFM tasks available in the benchmark.\n\nThis is a discovery tool: it returns the canonical task definitions, including each task's\nrequired inputs, output type, evaluation protocol, and supporting notes. Use it first when you\nneed to understand what task families the TSFM server supports.\n\nArgs:\n    None\n\nReturns:\n    TasksResult: The task catalog, including task IDs, descriptions, required inputs, metrics,\n    and protocol metadata. ErrorResult if the task catalog cannot be loaded.\n",
+     "input_schema": {
+      "properties": {},
+      "title": "list_tasksArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "profile_series",
+     "description": "Profile a time-series dataset behind a file pointer.\n\nReturns factual evidence only; it does not predict, diagnose, or choose a model.\n\nArgs:\n    dataset_path: Dataset path or `file://` URI.\n    timestamp_column: Optional time column name.\n    channels: Optional numeric signal columns; omitted means infer usable numeric columns.\n\nReturns:\n    ProfileResult: Counts, channels, temporal/statistical evidence, or ErrorResult.\n",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "timestamp_column": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Timestamp Column"
+       },
+       "channels": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Channels"
+       }
+      },
+      "required": [
+       "dataset_path"
+      ],
+      "title": "profile_seriesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "characterize_series",
+     "description": "Characterize the shape of a time-series dataset as structured evidence.\n\nReports grouped-channel states and relationships; it does not assign fault labels.\n\nArgs:\n    dataset_path: Dataset path or `file://` URI.\n    timestamp_column: Optional name of the time column.\n    channels: Optional numeric signal columns.\n    groups: Optional `{group_name: [channel_names]}` mapping.\n    group_rules: Optional grouping preset, such as `\"vibration_temperature\"`.\n\nReturns:\n    CharacterizeResult: Summary, groups, phases, evidence file, or ErrorResult.\n",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "timestamp_column": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Timestamp Column"
+       },
+       "channels": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Channels"
+       },
+       "groups": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Groups"
+       },
+       "group_rules": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Group Rules"
+       }
+      },
+      "required": [
+       "dataset_path"
+      ],
+      "title": "characterize_seriesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "data_quality",
+     "description": "Assess data quality for a time-series dataset and produce a cleaned file pointer.\n\nRemoves rows that fail TSFM cleaning rules and reports missing-value stats.\n\nArgs:\n    dataset_path: Dataset path or `file://` URI.\n    timestamp_column: Timestamp column name.\n\nReturns:\n    DataQualityResult: Cleaned file, row counts, NaN stats, or ErrorResult.\n",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "timestamp_column": {
+        "default": "timestamp",
+        "title": "Timestamp Column",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dataset_path"
+      ],
+      "title": "data_qualityArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_features",
+     "description": "List feature catalog cards from the configured database.\n\n    Args:\n        kind: Optional `transform` or `extractor` filter; omit for both.\n        status: Optional exact status filter; defaults to `active`.\n\n    Returns:\n        FeaturesResult: Matching feature cards and a summary message, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "kind": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Kind"
+       },
+       "status": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": "active",
+        "title": "Status"
+       }
+      },
+      "title": "list_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_models",
+     "description": "List model cards in the catalog, optionally filtered by task / domain.\n\n    Args:\n        task_id: Optional known task id, e.g. `tsfm_forecasting`.\n        domain: Optional exact domain filter, e.g. `energy`.\n        status: Optional lifecycle status; defaults to `active`.\n\n    Returns:\n        ModelsResult: Full matching card dicts, or ErrorResult for unknown `task_id`.\n    ",
+     "input_schema": {
+      "properties": {
+       "task_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Task Id"
+       },
+       "domain": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Domain"
+       },
+       "status": {
+        "default": "active",
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "title": "list_modelsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "search_models",
+     "description": "Substring (case-insensitive) search over the model catalog.\n\n    Use this for text/tag discovery. For anomaly detection, select a card whose `task_ids`\n    include `tsfm_anomaly_detection`, then pass its `model_id` as the `run_recipe` estimator.\n\n    Args:\n        text: Required substring to match against id, description, family, or tags.\n        tags: Optional required tag set.\n        status: Lifecycle status to include; defaults to `active`.\n\n    Returns:\n        ModelsResult: Full matching card dicts, or ErrorResult if `text` is empty.\n    ",
+     "input_schema": {
+      "properties": {
+       "text": {
+        "title": "Text",
+        "type": "string"
+       },
+       "tags": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Tags"
+       },
+       "status": {
+        "default": "active",
+        "title": "Status",
+        "type": "string"
+       }
+      },
+      "required": [
+       "text"
+      ],
+      "title": "search_modelsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "find_models",
+     "description": "Filter the model catalog for a task and return a ranked shortlist.\n\n    Returns at most `top_k` cards (default 5) - this is a SHORTLIST tool. To enumerate every\n    card for a task (e.g. to build a leaderboard or map model ids to their params), use\n    `list_models`, which applies no `top_k` limit.\n\n    For anomaly detection, use `task_id=\"tsfm_anomaly_detection\"` and pass the selected\n    `model_id` as the `run_recipe` estimator.\n\n    Cards lacking filtered fields are excluded from the shortlist.\n\n    Args:\n        task_id: Required known task id.\n        min_context_length: Optional minimum `context_length`.\n        prediction_length: Optional required horizon.\n        domain: Optional exact domain filter.\n        top_k: Maximum cards to return; clamped to 1..50.\n\n    Returns:\n        ModelsResult: Shortlisted full card dicts, or ErrorResult for unknown `task_id`.\n    ",
+     "input_schema": {
+      "properties": {
+       "task_id": {
+        "title": "Task Id",
+        "type": "string"
+       },
+       "min_context_length": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Min Context Length"
+       },
+       "prediction_length": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Prediction Length"
+       },
+       "domain": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Domain"
+       },
+       "top_k": {
+        "default": 5,
+        "title": "Top K",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "task_id"
+      ],
+      "title": "find_modelsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "describe_candidates",
+     "description": "Return a shortlist of candidate models for a task, in catalog order.\n\n    No scoring is applied; use `hf_stats` separately for popularity.\n\n    Args:\n        task_id: Required known task id.\n        top_k: Maximum candidates; clamped to 1..50.\n        domain: Optional exact domain filter.\n\n    Returns:\n        CandidatesResult: Echoed `task_id` and candidate cards, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "task_id": {
+        "title": "Task Id",
+        "type": "string"
+       },
+       "top_k": {
+        "default": 5,
+        "title": "Top K",
+        "type": "integer"
+       },
+       "domain": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Domain"
+       }
+      },
+      "required": [
+       "task_id"
+      ],
+      "title": "describe_candidatesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "describe_models",
+     "description": "Return a compact record for each of the given model ids.\n\n    The by-id detail lookup that pairs with `list_models` / `find_models` (the model-side mirror\n    of `describe_features`). For each id it returns a trimmed view \u2014 description, family,\n    `sktime_class`, `context_length`, domain and tags \u2014 rather than the full card. Ids not in the\n    catalog are reported separately rather than raising an error.\n\n    Args:\n        model_ids: The model ids to describe. Discover valid ids with `list_models` /\n            `find_models`. At least one id is required.\n\n    Returns:\n        DescribeModelsResult: `models` (a compact record per found id), `unknown` (ids not in the\n        catalog), and a summary `message`. ErrorResult if `model_ids` is empty.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_ids": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Model Ids",
+        "type": "array"
+       }
+      },
+      "required": [
+       "model_ids"
+      ],
+      "title": "describe_modelsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "count_models",
+     "description": "Count the models in the catalog.\n\n    A quick catalog-size summary over active cards: the total, plus how many support each task (a\n    card that lists several `task_ids` is counted under each). Read-only; takes no arguments.\n\n    Returns:\n        ModelCountResult: `total`, the number of active models, and `by_task`, a task_id \u2192 count\n        breakdown (sorted by task id).\n    ",
+     "input_schema": {
+      "properties": {},
+      "title": "count_modelsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_domains",
+     "description": "List the distinct domains present in the model catalog, with counts.\n\n    Enumerates the values you can pass to the `domain` filter of `list_models` / `find_models` /\n    `describe_candidates`, each with the number of models in it (cards without a domain are\n    grouped under `unspecified`). Optionally scope the tally to a single task.\n\n    Args:\n        task_id: Optional. Restrict the tally to cards whose `task_ids` include this task.\n            Validated against the known tasks. None counts across every task.\n\n    Returns:\n        DomainsResult: `domains`, a domain \u2192 model-count mapping (sorted by domain name).\n        ErrorResult if `task_id` is not a known task.\n    ",
+     "input_schema": {
+      "properties": {
+       "task_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Task Id"
+       }
+      },
+      "title": "list_domainsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_model_lineage",
+     "description": "Return a model card's lineage.\n\n    Traces two relationships for the card: its fine-tune chain (base-model ancestors and\n    fine-tuned descendants, as recorded by `register_finetuned`) and its version links\n    (`supersedes` / `superseded_by`, as set by `new_model_version`). Use it to see where a card\n    came from and what replaced it.\n\n    Args:\n        model_id: Required. The card whose lineage to trace. Discover valid ids with `list_models`.\n\n    Returns:\n        LineageResult: the lineage graph for the card \u2014 its ancestors, descendants and supersede\n        links. ErrorResult if `model_id` is empty.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "model_id"
+      ],
+      "title": "get_model_lineageArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "register_model",
+     "description": "Register a model card in the catalog.\n\n    The card is schema-validated and stores pointers, never weights. Registering an existing\n    `model_id` is REJECTED; use `new_model_version` or `update_model` instead.\n\n    Args:\n        model: Card with `model_id`, `description`, `task_ids`, and at least one pointer.\n\n    Returns:\n        RegisterResult: `status`, registered `id`, stored `card`, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "model": {
+        "additionalProperties": true,
+        "title": "Model",
+        "type": "object"
+       }
+      },
+      "required": [
+       "model"
+      ],
+      "title": "register_modelArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "model_template",
+     "description": "Return the template for authoring a new model card.\n\n    Read this before `register_model` to learn the card shape: which fields are required, which\n    are optional, the ways a card can point at a model, and a filled example that registers\n    as-is. Static - it reads nothing from the catalog. Use `register_finetuned` for fine-tune\n    checkpoints.\n\n    Returns:\n        ModelTemplateResult: `required_fields`, `optional_fields`, `pointer_choices` (the ways a\n        card can reference a model), `resolution_rules`, and a worked `example`.\n    ",
+     "input_schema": {
+      "properties": {},
+      "title": "model_templateArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "register_finetuned",
+     "description": "Register a fine-tuned model as a card pointing at its checkpoint.\n    `base_model_id` must already be in the catalog with `sktime_class`; the new card inherits\n    class/params, sets `params.model_path`, and records lineage.\n\n    Args:\n        model_id: Id for the new fine-tuned card.\n        checkpoint_path: Fine-tuned weights path; becomes `params.model_path`.\n        base_model_id: Existing base card id whose wrapper/params are inherited.\n        context_length: Tuned input window.\n        prediction_length: Tuned forecast horizon.\n        description: Fine-tune description.\n        domain: Optional domain tag; defaults to `general`.\n\n    Returns: CardResult: Stored card, FLAT at top level, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       },
+       "checkpoint_path": {
+        "title": "Checkpoint Path",
+        "type": "string"
+       },
+       "base_model_id": {
+        "title": "Base Model Id",
+        "type": "string"
+       },
+       "context_length": {
+        "title": "Context Length",
+        "type": "integer"
+       },
+       "prediction_length": {
+        "title": "Prediction Length",
+        "type": "integer"
+       },
+       "description": {
+        "title": "Description",
+        "type": "string"
+       },
+       "domain": {
+        "default": "general",
+        "title": "Domain",
+        "type": "string"
+       }
+      },
+      "required": [
+       "model_id",
+       "checkpoint_path",
+       "base_model_id",
+       "context_length",
+       "prediction_length",
+       "description"
+      ],
+      "title": "register_finetunedArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "update_model",
+     "description": "Patch fields on an existing model card.\n\n    `fields` are merged into the card, `updated_at` is stamped, and the result is re-validated\n    against the schema, so an invalid patch is rejected. Unknown keys are accepted and stored.\n\n    Args:\n        model_id: Id of the card to patch. Use `list_models` to discover valid ids.\n        fields: Keys to merge, such as `status`, `tags`, `domain` or `description`.\n\n    Returns:\n        CardResult: The updated card, FLAT (fields at the top level). ErrorResult if the model is\n        unknown or the patch fails validation.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       },
+       "fields": {
+        "additionalProperties": true,
+        "title": "Fields",
+        "type": "object"
+       }
+      },
+      "required": [
+       "model_id",
+       "fields"
+      ],
+      "title": "update_modelArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "deprecate_model",
+     "description": "Retire a model card by setting `status=deprecated`.\n\n    A soft delete: the card stays in the catalog but drops out of the default active listings\n    (`list_models`, `find_models`). Reversible with `update_model(model_id, {\"status\": \"active\"})`.\n\n    Args:\n        model_id: Id of the card to retire. Use `list_models` to discover valid ids.\n        reason: Optional note, stored on the card as `deprecation_reason`.\n\n    Returns:\n        CardResult: The deprecated card, FLAT (fields at the top level). ErrorResult if the model\n        is unknown.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       },
+       "reason": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reason"
+       }
+      },
+      "required": [
+       "model_id"
+      ],
+      "title": "deprecate_modelArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "new_model_version",
+     "description": "Create a successor version of a model card.\n\n    Copies the card, applies `fields`, bumps `version` (its leading integer + 1) and links the\n    pair: the successor records `supersedes`, the predecessor is marked `status=superseded` with\n    `superseded_by`. Prefer this over re-registering, which would overwrite the original.\n\n    Args:\n        model_id: Id of the card to supersede. Use `list_models` to discover valid ids.\n        fields: Keys to change on the successor, such as `context_length` or `params`.\n        new_model_id: Id for the successor. Defaults to `<model_id>_v<version>`.\n\n    Returns:\n        CardResult: The successor's card, FLAT (fields at the top level). ErrorResult if the model\n        is unknown.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       },
+       "fields": {
+        "additionalProperties": true,
+        "title": "Fields",
+        "type": "object"
+       },
+       "new_model_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "New Model Id"
+       }
+      },
+      "required": [
+       "model_id",
+       "fields"
+      ],
+      "title": "new_model_versionArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "resolve_model",
+     "description": "Preflight a model card: check that it can actually be loaded.\n\n    Read-only. Confirms the card exists, that its `sktime_class` is importable, and reports where\n    the weights come from (`params.model_path`, `hf_repo` or a checkpoint; none for classical\n    models, which fit from scratch). Does NOT download weights or fit. Run it before composing a\n    recipe to fail fast on a broken card.\n\n    Args:\n        model_id: Id of the card to check. Use `list_models` to discover valid ids.\n\n    Returns:\n        ResolveResult: `resolvable` plus a human `reason`, and when resolvable the\n        `sktime_class`, `training_regime` and `weights_from`. ErrorResult if `model_id` is empty\n        or unknown.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "title": "Model Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "model_id"
+      ],
+      "title": "resolve_modelArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "hf_stats",
+     "description": "Look up HuggingFace popularity for a model card or repo.\n\n    Pass either a catalog `model_id` with `hf_repo` or an `hf_repo` directly.\n    Requires network access to huggingface.co.\n\n    Args:\n        model_id: Optional catalog model id to resolve to an HuggingFace repo.\n        hf_repo: Optional HuggingFace repository name, e.g. `ibm-granite/...`.\n\n    Returns:\n        HfStatsResult: `model_id`, `hf_repo`, `downloads`, `likes`, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "model_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Model Id"
+       },
+       "hf_repo": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Hf Repo"
+       }
+      },
+      "title": "hf_statsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "count_features",
+     "description": "Count the feature catalog cards by kind.\n\n    Use this for a quick sense of catalog size before browsing with `list_features()`\n    or `search_features()`.\n\n    Returns:\n        FeatureCountResult: The number of `extractor` cards, `transform` cards, and\n        their `total`. Returns ErrorResult if the backing database query fails.\n    ",
+     "input_schema": {
+      "properties": {},
+      "title": "count_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "describe_features",
+     "description": "Describe specific feature cards by name.\n\n    Use this after `list_features()` or `search_features()` to get a compact record\n    for a chosen subset, without pulling each full card. Names that are not extractor\n    or transform cards are reported separately rather than raising.\n\n    Args:\n        names: Feature ids to describe (extractors or transforms). Discover valid\n            names with `list_features()`. At least one name is required.\n\n    Returns:\n        DescribeFeaturesResult: `features` (a compact record per found id: `feature_id`,\n        `kind`, `name`, `description`), `unknown` (ids not found as a feature card), and\n        a summary `message`. Returns ErrorResult if `names` is empty.\n    ",
+     "input_schema": {
+      "properties": {
+       "names": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Names",
+        "type": "array"
+       }
+      },
+      "required": [
+       "names"
+      ],
+      "title": "describe_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "extract_features",
+     "description": "Compute scalar feature values from a series with the named extractors.\n\n    Use this for raw feature extraction with no model attached, e.g. to inspect what a\n    set of extractors produces before feeding the values into `run_tabular_recipe`.\n\n    Args:\n        dataset_path: File pointer to the input series (as returned by the evidence\n            tools or `materialize_iot`).\n        extractors: Extractor names to apply. Discover valid names with\n            `list_features(kind=\"extractor\")`; an unknown name returns ErrorResult.\n        target_columns: The column(s) to extract from. Required; no default column is\n            assumed. Each column yields its own `<column>.<extractor>` feature columns.\n        timestamp_column: Optional name of the time column, used to order the series.\n        window: Windowing. `None` yields one feature vector for the whole series;\n            an integer `W` yields a (windows x features) matrix over non-overlapping\n            `W`-length tiles.\n\n    Returns:\n        ExtractResult: `columns` (the feature-column names), `features` (the value\n        matrix, one row per window), `n_windows`, `window`, and a `message`. Returns\n        ErrorResult for empty `target_columns`/`extractors`, an unknown extractor, or a\n        load failure.\n    ",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "extractors": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Extractors",
+        "type": "array"
+       },
+       "target_columns": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Target Columns",
+        "type": "array"
+       },
+       "timestamp_column": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Timestamp Column"
+       },
+       "window": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Window"
+       }
+      },
+      "required": [
+       "dataset_path",
+       "extractors",
+       "target_columns"
+      ],
+      "title": "extract_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "select_features",
+     "description": "Rank candidate extractors on one series and return the shortlist worth keeping.\n\n    Use this to narrow a large candidate set to the few extractors that carry signal for\n    a given series, before computing them with `extract_features()`. The method is\n    self-supervised one-step-ahead forecasting: slide a window over the series and score\n    each candidate by how well the window's features predict the next value (no labels\n    needed), combining correlation, F-test, mutual information, and model importance by\n    mean rank, then keep those that beat `reference_feature` by at least `cd_margin`.\n\n    Args:\n        dataset_path: File pointer to the input series.\n        channel: The column to analyze. Required; no default column is assumed.\n        extractors: Candidate extractor names to score. Discover valid names with\n            `list_features(kind=\"extractor\")`; an unknown name returns ErrorResult.\n        timestamp_column: Optional name of the time column, used to order the series.\n        reference_feature: The baseline extractor a candidate must beat to be kept.\n            Defaults to `mean`.\n        cd_margin: The minimum margin over `reference_feature` required to keep a\n            candidate. Defaults to 0.05.\n\n    Returns:\n        FeatureSelectionResult: `selected` (the shortlist, names only), `lookback`,\n        `reference`, `scorers`, and a `detail_file` pointer to the full scoring record.\n        Returns ErrorResult for a blank `dataset_path`/`channel`, empty `extractors`, or\n        an unknown extractor.\n    ",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "channel": {
+        "title": "Channel",
+        "type": "string"
+       },
+       "extractors": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Extractors",
+        "type": "array"
+       },
+       "timestamp_column": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Timestamp Column"
+       },
+       "reference_feature": {
+        "default": "mean",
+        "title": "Reference Feature",
+        "type": "string"
+       },
+       "cd_margin": {
+        "default": 0.05,
+        "title": "Cd Margin",
+        "type": "number"
+       }
+      },
+      "required": [
+       "dataset_path",
+       "channel",
+       "extractors"
+      ],
+      "title": "select_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "search_features",
+     "description": "Search feature catalog cards by id, name, description, or tags.\n\n    The match is literal and case-insensitive, not semantic retrieval.\n\n    Args:\n        text: Optional substring; empty means all cards allowed by filters.\n        tags: Optional required tag set.\n        status: Optional exact status; defaults to `active`.\n\n    Returns:\n        FeaturesResult: Matching feature cards and message, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "text": {
+        "default": "",
+        "title": "Text",
+        "type": "string"
+       },
+       "tags": {
+        "anyOf": [
+         {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Tags"
+       },
+       "status": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": "active",
+        "title": "Status"
+       }
+      },
+      "title": "search_featuresArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_feature",
+     "description": "Return one feature catalog card by feature id.\n\n    Use this after `list_features()` or `search_features()` when the full card\n    is needed, including executable transform code and validity metadata.\n\n    Args:\n        feature_id: Exact feature id without the database `feature:` prefix, such\n            as `efe_time_robust_norm_v1`. Empty input returns ErrorResult.\n\n    Returns:\n        CardResult: The stored feature card with database revision metadata\n        stripped. Returns ErrorResult when the id is blank, absent, or the\n        backing database query fails.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature_id": {
+        "title": "Feature Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "feature_id"
+      ],
+      "title": "get_featureArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "register_feature",
+     "description": "Register an executable transform feature card.\n\n    Validates schema, required entry points, no in-place mutation, and optional invertibility.\n\n    Args:\n        feature: Card with `feature_id`, `interface`, and executable `code`.\n        overwrite: Whether to replace an existing `feature_id`.\n\n    Returns:\n        RegisterResult: Status, id, stored card, message, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature": {
+        "additionalProperties": true,
+        "title": "Feature",
+        "type": "object"
+       },
+       "overwrite": {
+        "default": false,
+        "title": "Overwrite",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "feature"
+      ],
+      "title": "register_featureArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "update_feature",
+     "description": "Patch fields on an existing feature catalog card.\n\n    Does not rerun transform-code validation; use versioning for executable code changes.\n\n    Args:\n        feature_id: Exact feature id without the `feature:` prefix.\n        fields: Non-empty fields to merge into the stored card.\n\n    Returns:\n        CardResult: Updated card with `updated_at`, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature_id": {
+        "title": "Feature Id",
+        "type": "string"
+       },
+       "fields": {
+        "additionalProperties": true,
+        "title": "Fields",
+        "type": "object"
+       }
+      },
+      "required": [
+       "feature_id",
+       "fields"
+      ],
+      "title": "update_featureArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "deprecate_feature",
+     "description": "Mark a feature catalog card as deprecated.\n\n    Deprecation keeps the document available for lineage and audit purposes but\n    removes it from default `active` list/search results.\n\n    Args:\n        feature_id: Exact feature id without the database `feature:` prefix.\n            Empty input returns ErrorResult.\n        reason: Optional human-readable reason stored as `deprecation_reason`.\n\n    Returns:\n        CardResult: The updated feature card with `status=deprecated`. Returns\n        ErrorResult when the id is blank, unknown, or the backing database write\n        fails.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature_id": {
+        "title": "Feature Id",
+        "type": "string"
+       },
+       "reason": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reason"
+       }
+      },
+      "required": [
+       "feature_id"
+      ],
+      "title": "deprecate_featureArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "new_feature_version",
+     "description": "Create a successor version for a transform feature.\n\n    Only `kind=transform` cards can be versioned; the predecessor is marked `superseded`.\n\n    Args:\n        feature_id: Exact transform feature id to version.\n        fields: Optional changes for the successor card.\n        new_feature_id: Optional explicit successor id; default is `<feature_id>_v<version>`.\n\n    Returns:\n        CardResult: New successor card, or ErrorResult.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature_id": {
+        "title": "Feature Id",
+        "type": "string"
+       },
+       "fields": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Fields"
+       },
+       "new_feature_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "New Feature Id"
+       }
+      },
+      "required": [
+       "feature_id"
+      ],
+      "title": "new_feature_versionArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_feature_lineage",
+     "description": "Return the parent and descendant chain for a feature catalog card.\n\n    Lineage is most useful for transform cards created through\n    `new_feature_version()`. Extractor cards can be queried but typically return\n    an empty ancestor and descendant list.\n\n    Args:\n        feature_id: Exact feature id without the database `feature:` prefix.\n            Empty input returns ErrorResult.\n\n    Returns:\n        LineageResult: `feature_id`, ordered ancestor ids, root id, and direct\n        descendant ids. Returns ErrorResult when the id is blank or the backing\n        database query fails.\n    ",
+     "input_schema": {
+      "properties": {
+       "feature_id": {
+        "title": "Feature Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "feature_id"
+      ],
+      "title": "get_feature_lineageArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "recipe_template",
+     "description": "Return the template for authoring a recipe for run_recipe / run_tabular_recipe.\n\n    Read this before run_recipe. A recipe is the agent's decision surface: it names the model and\n    every choice around it, and the server executes exactly what it says. Static - it reads nothing\n    from the catalog. Pair it with find_models / describe_candidates to choose a `model_id`, and\n    resolve_model to preflight that the card loads. For anomaly detection, set\n    `recipe[\"task\"] == \"tsfm_anomaly_detection\"` and provide a detector estimator; `run_recipe`\n    will route that recipe to the anomaly detector path.\n\n    Returns:\n        RecipeTemplateResult: `task_choices` (what recipe[\"task\"] dispatches on), `estimator_spec`\n        (the two ways to name a model), `optional_blocks` (what else a recipe may carry), `rules`,\n        and worked `examples` keyed by scenario - each one runs as-is.\n    ",
+     "input_schema": {
+      "properties": {},
+      "title": "recipe_templateArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "run_recipe",
+     "description": "Run a forecasting or anomaly-detection recipe on a target series from a file pointer.\n\n    For anomaly detection, first select a detector with\n    `find_models(task_id=\"tsfm_anomaly_detection\")` or `search_models`; call `run_recipe` with\n    `recipe={\"task\": \"tsfm_anomaly_detection\", \"estimator\": {\"model_id\": \"<model_id>\"}}`.\n    The anomaly path returns dense labels, counts, indexed records, and a `results_file` pointer;\n    ground final segment/JSON answers in those outputs. Recipes without that task are forecasting\n    (transforms + single/ensemble + optional conformal intervals). Use `recipe_template()` for the\n    recipe contract. The result is also findable later via `list_runs()` / `get_run()` and\n    `list_results()` / `get_result()`.\n\n    Args:\n        dataset_path: File pointer to the input series (from the evidence tools or\n            `materialize_iot`).\n        timestamp_column: Name of the time column used to order the series.\n        target_columns: The column(s) to forecast or screen for anomalies. Must not be empty.\n        recipe: The recipe dict: an `estimator` (a catalog `model_id`, or an inline\n            `sktime_class` + `params`) or an `ensemble`, plus optional blocks (`fh`,\n            `transforms`, `conformal`, `finetune`, `save_to`, `eval`, ...). For anomaly detection,\n            include `task: \"tsfm_anomaly_detection\"` and a detector estimator. See\n            `recipe_template()`.\n        asset_id: Asset this run belongs to; used to group runs and results.\n        parent_run_id: Optional id of a parent run, for chaining within a plan.\n\n    Returns:\n        RecipeResult: `status`, `run_id`, the engine's full `results` payload, a `results_file`\n        pointer, `training_regime`, `folds`, and either `backtest_score`/`metric` (forecasting)\n        or `n_anomalies`/`n_observations` (anomaly). Carries `checkpoint_path` when the recipe\n        used `save_to`. Returns ErrorResult on empty inputs or a run failure.\n    ",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "timestamp_column": {
+        "title": "Timestamp Column",
+        "type": "string"
+       },
+       "target_columns": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Target Columns",
+        "type": "array"
+       },
+       "recipe": {
+        "additionalProperties": true,
+        "title": "Recipe",
+        "type": "object"
+       },
+       "asset_id": {
+        "default": "asset",
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "parent_run_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Parent Run Id"
+       }
+      },
+      "required": [
+       "dataset_path",
+       "timestamp_column",
+       "target_columns",
+       "recipe"
+      ],
+      "title": "run_recipeArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "run_tabular_recipe",
+     "description": "Run a series-to-tabular recipe: regression, classification, or clustering.\n\n    Each row of the CSV file pointer is one instance; features are extracted (FeatureUnion)\n    and passed to the estimator. Omit `label_column` for unsupervised clustering.\n\n    Args:\n        dataset_path: File pointer to the tabular CSV (one instance per row).\n        recipe: The recipe dict naming the `estimator` and any feature blocks. See\n            `recipe_template()`.\n        label_column: Name of the target column for supervised tasks (regression /\n            classification). Omit for clustering. Returns ErrorResult if named but absent.\n        asset_id: Asset this run belongs to; used to group runs and results.\n\n    Returns:\n        TabularResult: `status`, `run_id`, the engine's full `results` payload, a `results_file`\n        pointer, the `task`, `metric`, `cv_score`, and `n_features`. Returns ErrorResult on a bad\n        recipe, a missing `label_column`, or a run failure.\n    ",
+     "input_schema": {
+      "properties": {
+       "dataset_path": {
+        "title": "Dataset Path",
+        "type": "string"
+       },
+       "recipe": {
+        "additionalProperties": true,
+        "title": "Recipe",
+        "type": "object"
+       },
+       "label_column": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Label Column"
+       },
+       "asset_id": {
+        "default": "asset",
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "dataset_path",
+       "recipe"
+      ],
+      "title": "run_tabular_recipeArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "run_plan",
+     "description": "Execute a plan: a DAG of recipes chained by file pointers.\n\n    A plan is a HuggingGPT-style task list where each step's output file pointer can feed\n    the next step's input, so multi-stage workflows (e.g. clean -> extract -> forecast)\n    run as one call. Individual steps are recorded like any other run.\n\n    Args:\n        plan_spec: The plan definition: the ordered steps and how their file pointers\n            chain. Must not be empty.\n        asset_id: Asset this plan belongs to; used to group runs and results.\n        scenario_id: Optional scenario tag carried onto the produced results.\n\n    Returns:\n        PlanResult: `status`, a `results_file` pointer to the plan record, and the plan's\n        per-step outcome fields. Returns ErrorResult on an empty `plan_spec` or a step\n        failure.\n    ",
+     "input_schema": {
+      "properties": {
+       "plan_spec": {
+        "additionalProperties": true,
+        "title": "Plan Spec",
+        "type": "object"
+       },
+       "asset_id": {
+        "default": "asset",
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "scenario_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Scenario Id"
+       }
+      },
+      "required": [
+       "plan_spec"
+      ],
+      "title": "run_planArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "evaluate",
+     "description": "Evaluate a recipe GIFT-Eval style across several dataset configs.\n\n    Scores the recipe with seasonal-naive-normalized MASE and CRPS on each config, then\n    reports the geometric mean across configs - a leaderboard-comparable summary of how a\n    recipe generalizes beyond a single series.\n\n    Args:\n        recipe: The recipe to evaluate (same shape as `run_recipe`; see `recipe_template()`).\n        configs: The dataset configs to score against. Must not be empty; each names the\n            series/horizon/settings for one evaluation.\n\n    Returns:\n        EvaluateResult: `status`, a `results_file` pointer to the full scores, a `message`,\n        and the per-config plus geo-mean MASE/CRPS (extra fields). Returns ErrorResult on a\n        bad recipe, empty `configs`, or an evaluation failure.\n    ",
+     "input_schema": {
+      "properties": {
+       "recipe": {
+        "additionalProperties": true,
+        "title": "Recipe",
+        "type": "object"
+       },
+       "configs": {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "title": "Configs",
+        "type": "array"
+       }
+      },
+      "required": [
+       "recipe",
+       "configs"
+      ],
+      "title": "evaluateArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_result",
+     "description": "Fetch one persisted result by task type and result id.\n\n    A result record is what a run produced and stored: its `results_file` pointer, model\n    id, and task summary. Discover ids with `list_results()`.\n\n    Args:\n        task_type: The task the result belongs to, e.g. `tsfm_forecasting`.\n        result_id: The result id from `list_results()`.\n\n    Returns:\n        ResultRecord: The stored result. Returns ErrorResult if no such id exists for that\n        task type.\n    ",
+     "input_schema": {
+      "properties": {
+       "task_type": {
+        "title": "Task Type",
+        "type": "string"
+       },
+       "result_id": {
+        "title": "Result Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "task_type",
+       "result_id"
+      ],
+      "title": "get_resultArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_results",
+     "description": "List persisted results for a task type, optionally narrowed by asset or scenario.\n\n    Returns compact records; use `get_result()` for the full stored payload of one id.\n\n    Args:\n        task_type: The task whose result collection to list, e.g. `tsfm_forecasting` or\n            `tsfm_anomaly_detection`. Unknown task types return ErrorResult.\n        asset_id: Optional asset filter.\n        scenario_id: Optional scenario filter.\n\n    Returns:\n        ResultsListResult: `results`, a list of compact result records (each with a\n        `result_id`, `results_file` pointer, and summary).\n    ",
+     "input_schema": {
+      "properties": {
+       "task_type": {
+        "title": "Task Type",
+        "type": "string"
+       },
+       "asset_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Asset Id"
+       },
+       "scenario_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Scenario Id"
+       }
+      },
+      "required": [
+       "task_type"
+      ],
+      "title": "list_resultsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_run",
+     "description": "Fetch one run record by id.\n\n    A run record is a single recipe or plan execution with its config and outcome.\n\n    Args:\n        run_id: The run id returned by `run_recipe()` / `run_plan()` (e.g. `run:ab12...`).\n\n    Returns:\n        RunRecord: The stored run. Returns ErrorResult if the id is unknown.\n    ",
+     "input_schema": {
+      "properties": {
+       "run_id": {
+        "title": "Run Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "run_id"
+      ],
+      "title": "get_runArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_runs",
+     "description": "List run records and plans, optionally filtered by asset.\n\n    Runs are individual executions; plans are multi-step sequences. Use `get_run()` for\n    one run's full detail.\n\n    Args:\n        asset_id: Optional asset filter. Omit to list runs and plans for every asset.\n\n    Returns:\n        RunsResult: `runs` (individual executions) and `plans` (multi-step sequences),\n        each a list of stored records.\n    ",
+     "input_schema": {
+      "properties": {
+       "asset_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Asset Id"
+       }
+      },
+      "title": "list_runsArguments",
+      "type": "object"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wo",
+   "title": "Work Orders",
+   "description": "Maintenance work order lifecycle: listing, costs, KPIs, scheduling, assignment, failure codes.",
+   "tools": [
+    {
+     "name": "list_workorders",
+     "description": "List work orders with optional filters (site, status, asset, priority, dates).\n    status accepts OPEN / APPROVED_PENDING; page_size=0 returns all matches in one call.",
+     "input_schema": {
+      "properties": {
+       "site_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Site Id"
+       },
+       "status": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Status"
+       },
+       "asset_num": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Asset Num"
+       },
+       "priority": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Priority"
+       },
+       "date_from": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Date From"
+       },
+       "date_to": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Date To"
+       },
+       "page_size": {
+        "default": 50,
+        "title": "Page Size",
+        "type": "integer"
+       },
+       "page_num": {
+        "default": 1,
+        "title": "Page Num",
+        "type": "integer"
+       }
+      },
+      "title": "list_workordersArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_workorder",
+     "description": "Get a single work order by number and site.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "get_workorderArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_workorder_tasks",
+     "description": "List the child tasks of a parent work order.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "get_workorder_tasksArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_workorder_costs",
+     "description": "Actual labor/material/service/tool cost breakdown for a work order.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "get_workorder_costsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_workorder_actuals_vs_planned",
+     "description": "Estimated vs actual hours and cost variance for a work order.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "get_workorder_actuals_vs_plannedArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_workorder_kpis",
+     "description": "Site KPIs: totals, backlog, overdue, avg completion, priority/asset breakdowns.",
+     "input_schema": {
+      "properties": {
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "period_months": {
+        "default": 3,
+        "title": "Period Months",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "site_id"
+      ],
+      "title": "get_workorder_kpisArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_schedule_calendar",
+     "description": "Scheduled (non-terminal) work orders in a date window, bucketed by day.",
+     "input_schema": {
+      "properties": {
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "date_from": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Date From"
+       },
+       "date_to": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Date To"
+       },
+       "group_by": {
+        "default": "date",
+        "title": "Group By",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_id"
+      ],
+      "title": "get_schedule_calendarArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_my_assigned_workorders",
+     "description": "Work orders assigned to a given technician (labor code).",
+     "input_schema": {
+      "properties": {
+       "labor_code": {
+        "title": "Labor Code",
+        "type": "string"
+       },
+       "site_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Site Id"
+       },
+       "open_only": {
+        "default": true,
+        "title": "Open Only",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "labor_code"
+      ],
+      "title": "get_my_assigned_workordersArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_failure_codes",
+     "description": "Read the FCC failure-code reference catalog from CouchDB.\n\n    Omit ``code`` to list all available failure codes, or pass an exact code\n    such as ``FC001``. Matching is case-insensitive and CouchDB metadata is not\n    returned.\n    ",
+     "input_schema": {
+      "properties": {
+       "code": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Code"
+       }
+      },
+      "title": "get_failure_codesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "generate_work_order",
+     "description": "Create a work order (status WAPPR). Attach aob_source provenance (agent/trigger/evidence).",
+     "input_schema": {
+      "properties": {
+       "description": {
+        "title": "Description",
+        "type": "string"
+       },
+       "asset_num": {
+        "title": "Asset Num",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "priority": {
+        "default": 3,
+        "title": "Priority",
+        "type": "integer"
+       },
+       "work_type": {
+        "default": "CM",
+        "title": "Work Type",
+        "type": "string"
+       },
+       "reported_by": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reported By"
+       },
+       "location": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Location"
+       },
+       "notes": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notes"
+       },
+       "wonum": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Wonum"
+       },
+       "aob_source": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Aob Source"
+       }
+      },
+      "required": [
+       "description",
+       "asset_num",
+       "site_id"
+      ],
+      "title": "generate_work_orderArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "update_workorder",
+     "description": "Update mutable fields on a work order.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "description": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Description"
+       },
+       "priority": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Priority"
+       },
+       "location": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Location"
+       },
+       "asset_num": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Asset Num"
+       },
+       "notes": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notes"
+       },
+       "failure_code": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Failure Code"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "update_workorderArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "approve_workorder",
+     "description": "Approve a work order (-> APPR).",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "approve_workorderArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "assign_technician",
+     "description": "Assign a technician (adds a wplabor line).",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "labor_code": {
+        "title": "Labor Code",
+        "type": "string"
+       },
+       "craft": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Craft"
+       },
+       "start_date": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Start Date"
+       },
+       "hours_planned": {
+        "default": 8.0,
+        "title": "Hours Planned",
+        "type": "number"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id",
+       "labor_code"
+      ],
+      "title": "assign_technicianArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "close_workorder",
+     "description": "Close a work order (-> COMP) with actuals and resolution.",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "actual_hours": {
+        "default": 0.0,
+        "title": "Actual Hours",
+        "type": "number"
+       },
+       "failure_code": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Failure Code"
+       },
+       "resolution_notes": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Resolution Notes"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "close_workorderArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "cancel_workorder",
+     "description": "Cancel a work order (-> CAN).",
+     "input_schema": {
+      "properties": {
+       "wonum": {
+        "title": "Wonum",
+        "type": "string"
+       },
+       "site_id": {
+        "title": "Site Id",
+        "type": "string"
+       },
+       "reason": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reason"
+       }
+      },
+      "required": [
+       "wonum",
+       "site_id"
+      ],
+      "title": "cancel_workorderArguments",
+      "type": "object"
+     }
+    }
+   ]
+  },
+  {
+   "id": "vibration",
+   "title": "Vibration Analysis",
+   "description": "Vibration signal analysis: FFT and envelope spectra, bearing fault frequencies, ISO 10816 severity.",
+   "tools": [
+    {
+     "name": "get_vibration_data",
+     "description": "Fetch vibration sensor time-series from CouchDB and load into the analysis store.\n\n    Returns a data_id that can be passed to analysis tools (compute_fft_spectrum,\n    compute_envelope_spectrum, diagnose_vibration, etc.).\n\n    Args:\n        site_name: Site identifier (e.g., 'MAIN').\n        asset_id: Asset identifier (e.g., 'Chiller 6').\n        sensor_name: Name of the sensor field in CouchDB documents.\n        start: ISO 8601 start timestamp (e.g., '2020-06-01T00:00:00').\n        final: Optional ISO 8601 end timestamp.\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       },
+       "sensor_name": {
+        "title": "Sensor Name",
+        "type": "string"
+       },
+       "start": {
+        "title": "Start",
+        "type": "string"
+       },
+       "final": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Final"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id",
+       "sensor_name",
+       "start"
+      ],
+      "title": "get_vibration_dataArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_vibration_sensors",
+     "description": "List available sensor fields for an asset.\n\n    Args:\n        site_name: Site identifier (e.g., 'MAIN').\n        asset_id: Asset identifier (e.g., 'Chiller 6').\n    ",
+     "input_schema": {
+      "properties": {
+       "site_name": {
+        "title": "Site Name",
+        "type": "string"
+       },
+       "asset_id": {
+        "title": "Asset Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "site_name",
+       "asset_id"
+      ],
+      "title": "list_vibration_sensorsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "compute_fft_spectrum",
+     "description": "Compute FFT amplitude spectrum of a stored vibration signal.\n\n    Returns a compact summary (top N peaks + statistics), not the full array.\n\n    Args:\n        data_id: Reference to a stored signal (from get_vibration_data).\n        window: Window function ('hann', 'hamming', 'blackman', 'rectangular').\n        top_n: Number of highest peaks to include in the summary.\n    ",
+     "input_schema": {
+      "properties": {
+       "data_id": {
+        "title": "Data Id",
+        "type": "string"
+       },
+       "window": {
+        "default": "hann",
+        "title": "Window",
+        "type": "string"
+       },
+       "top_n": {
+        "default": 20,
+        "title": "Top N",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "data_id"
+      ],
+      "title": "compute_fft_spectrumArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "compute_envelope_spectrum",
+     "description": "Compute the envelope spectrum for bearing fault detection.\n\n    Args:\n        data_id: Reference to a stored signal (from get_vibration_data).\n        band_low_hz: Band-pass lower cutoff. Auto if None.\n        band_high_hz: Band-pass upper cutoff. Auto if None.\n        top_n: Number of highest peaks to include.\n    ",
+     "input_schema": {
+      "properties": {
+       "data_id": {
+        "title": "Data Id",
+        "type": "string"
+       },
+       "band_low_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Band Low Hz"
+       },
+       "band_high_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Band High Hz"
+       },
+       "top_n": {
+        "default": 20,
+        "title": "Top N",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "data_id"
+      ],
+      "title": "compute_envelope_spectrumArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "assess_vibration_severity",
+     "description": "Classify vibration severity per ISO 10816.\n\n    IMPORTANT: expects RMS velocity in mm/s (not acceleration in g).\n    The diagnose_vibration tool performs the conversion automatically.\n\n    Machine groups:\n        group1 - Large machines (>300 kW) on rigid foundations\n        group2 - Medium machines (15-300 kW) on rigid foundations\n        group3 - Large machines on flexible foundations\n        group4 - Small machines (<15 kW)\n\n    Args:\n        rms_velocity_mm_s: Overall RMS velocity in mm/s (10-1000 Hz band).\n        machine_group: ISO 10816 machine group identifier.\n    ",
+     "input_schema": {
+      "properties": {
+       "rms_velocity_mm_s": {
+        "title": "Rms Velocity Mm S",
+        "type": "number"
+       },
+       "machine_group": {
+        "default": "group2",
+        "title": "Machine Group",
+        "type": "string"
+       }
+      },
+      "required": [
+       "rms_velocity_mm_s"
+      ],
+      "title": "assess_vibration_severityArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "calculate_bearing_frequencies",
+     "description": "Compute bearing characteristic frequencies (BPFO, BPFI, BSF, FTF) from geometry.\n\n    Args:\n        rpm: Shaft speed in revolutions per minute.\n        n_balls: Number of rolling elements.\n        ball_diameter_mm: Ball or roller diameter in mm.\n        pitch_diameter_mm: Pitch (cage) diameter in mm.\n        contact_angle_deg: Contact angle in degrees (0 for radial bearings).\n        bearing_name: Optional bearing designation for labeling.\n    ",
+     "input_schema": {
+      "properties": {
+       "rpm": {
+        "title": "Rpm",
+        "type": "number"
+       },
+       "n_balls": {
+        "title": "N Balls",
+        "type": "integer"
+       },
+       "ball_diameter_mm": {
+        "title": "Ball Diameter Mm",
+        "type": "number"
+       },
+       "pitch_diameter_mm": {
+        "title": "Pitch Diameter Mm",
+        "type": "number"
+       },
+       "contact_angle_deg": {
+        "default": 0.0,
+        "title": "Contact Angle Deg",
+        "type": "number"
+       },
+       "bearing_name": {
+        "default": "",
+        "title": "Bearing Name",
+        "type": "string"
+       }
+      },
+      "required": [
+       "rpm",
+       "n_balls",
+       "ball_diameter_mm",
+       "pitch_diameter_mm"
+      ],
+      "title": "calculate_bearing_frequenciesArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "list_known_bearings",
+     "description": "List all bearings in the built-in database with their geometric parameters.",
+     "input_schema": {
+      "properties": {},
+      "title": "list_known_bearingsArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "diagnose_vibration",
+     "description": "Full automated vibration diagnosis pipeline.\n\n    1. Compute FFT and extract shaft-frequency features (requires rpm)\n    2. Optionally perform envelope analysis for bearing faults\n    3. Classify faults (unbalance, misalignment, looseness, bearing)\n    4. Assess ISO 10816 severity\n    5. Generate human-readable report\n\n    rpm is optional but strongly recommended.  Without it the tool cannot\n    perform shaft-frequency analysis and will only report basic statistics.\n\n    Signal input: provide data_id referencing a signal from get_vibration_data.\n\n    Bearing information can be provided in three ways:\n        a) Direct fault frequencies in Hz: bpfo_hz, bpfi_hz, bsf_hz, ftf_hz\n        b) Custom geometry: bearing_n_balls, bearing_ball_dia_mm, bearing_pitch_dia_mm\n        c) Database lookup: bearing_designation (e.g., '6205', 'NU206')\n\n    Args:\n        data_id: Reference to a stored signal (from get_vibration_data).\n        rpm: Shaft speed in RPM.  Omit if unknown.\n        bearing_designation: Bearing code from built-in database.\n        bearing_n_balls: Number of rolling elements (custom geometry).\n        bearing_ball_dia_mm: Ball diameter in mm (custom geometry).\n        bearing_pitch_dia_mm: Pitch diameter in mm (custom geometry).\n        bearing_contact_angle_deg: Contact angle in degrees (default 0).\n        bpfo_hz: Known BPFO in Hz.\n        bpfi_hz: Known BPFI in Hz.\n        bsf_hz: Known BSF in Hz.\n        ftf_hz: Known FTF in Hz.\n        machine_group: ISO 10816 group ('group1'..'group4').\n        machine_description: Free text describing the machine for the report.\n    ",
+     "input_schema": {
+      "properties": {
+       "data_id": {
+        "title": "Data Id",
+        "type": "string"
+       },
+       "rpm": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Rpm"
+       },
+       "bearing_designation": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bearing Designation"
+       },
+       "bearing_n_balls": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bearing N Balls"
+       },
+       "bearing_ball_dia_mm": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bearing Ball Dia Mm"
+       },
+       "bearing_pitch_dia_mm": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bearing Pitch Dia Mm"
+       },
+       "bearing_contact_angle_deg": {
+        "default": 0.0,
+        "title": "Bearing Contact Angle Deg",
+        "type": "number"
+       },
+       "bpfo_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bpfo Hz"
+       },
+       "bpfi_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bpfi Hz"
+       },
+       "bsf_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Bsf Hz"
+       },
+       "ftf_hz": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Ftf Hz"
+       },
+       "machine_group": {
+        "default": "group2",
+        "title": "Machine Group",
+        "type": "string"
+       },
+       "machine_description": {
+        "default": "",
+        "title": "Machine Description",
+        "type": "string"
+       }
+      },
+      "required": [
+       "data_id"
+      ],
+      "title": "diagnose_vibrationArguments",
+      "type": "object"
+     }
+    }
+   ]
+  },
+  {
+   "id": "utilities",
+   "title": "Utilities",
+   "description": "Reference catalogs of sensor types, asset classes and failure modes, JSON file reading, and current date and time.",
+   "tools": [
+    {
+     "name": "json_reader",
+     "description": "Reads a JSON file, parses its content, and returns the parsed data.",
+     "input_schema": {
+      "properties": {
+       "file_name": {
+        "title": "File Name",
+        "type": "string"
+       }
+      },
+      "required": [
+       "file_name"
+      ],
+      "title": "json_readerArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_sensor_catalog",
+     "description": "Return cataloged sensor types.\n\n    Entries contain `sensor` and `description`. Omit sensor to list all cataloged\n    sensor types, or pass sensor for an exact sensor-name lookup.\n    ",
+     "input_schema": {
+      "properties": {
+       "sensor": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sensor"
+       }
+      },
+      "title": "get_sensor_catalogArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_asset_catalog",
+     "description": "Return cataloged asset classes and categories.\n\n    Entries contain `category`, `category_description`, `asset`, and\n    `description`. Omit filters to list all cataloged asset classes, or pass\n    asset and/or category for exact lookups.\n    ",
+     "input_schema": {
+      "properties": {
+       "asset": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Asset"
+       },
+       "category": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Category"
+       }
+      },
+      "title": "get_asset_catalogArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "get_failure_mode_catalog",
+     "description": "Return cataloged failure modes by asset category.\n\n    Entries contain `category`, `failure_mode`, and `description`. Omit filters\n    to list all cataloged failure modes, or pass failure_mode and/or category\n    for exact lookups.\n    ",
+     "input_schema": {
+      "properties": {
+       "failure_mode": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Failure Mode"
+       },
+       "category": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Category"
+       }
+      },
+      "title": "get_failure_mode_catalogArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "current_date_time",
+     "description": "Provides the current date time as a JSON object.",
+     "input_schema": {
+      "properties": {},
+      "title": "current_date_timeArguments",
+      "type": "object"
+     }
+    },
+    {
+     "name": "current_time_english",
+     "description": "Returns the current time in English text.",
+     "input_schema": {
+      "properties": {},
+      "title": "current_time_englishArguments",
+      "type": "object"
+     }
+    }
+   ]
+  }
+ ]
+}

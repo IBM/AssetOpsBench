@@ -1,0 +1,1292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Did My Context Go?</title>
+<style>
+:root{
+  --flat:#4C6EF5;
+  --sub:#E8A33D;
+  --gate:#2F9E6E;
+  --ink:#16181d;
+  --ink2:#454a55;
+  --ink3:#767d8c;
+  --paper:#fbfaf7;
+  --card:#ffffff;
+  --rule:#dcd8cf;
+  --hi:#f2efe8;
+  --sans: "Helvetica Neue", Helvetica, Arial, "Segoe UI", system-ui, sans-serif;
+  --mono: "SF Mono", "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#e9e6e0;font-family:var(--sans);color:var(--ink);overflow:hidden}
+#stage{
+  position:absolute;left:50%;top:50%;
+  width:1280px;height:720px;
+  transform-origin:center center;
+  background:var(--paper);
+  box-shadow:0 4px 40px rgba(0,0,0,.18);
+}
+.slide{
+  position:absolute;inset:0;
+  display:none;
+  padding:54px 68px 62px 68px;
+  flex-direction:column;
+}
+.slide.on{display:flex}
+h1{font-size:60px;line-height:1.06;letter-spacing:-.02em;font-weight:700}
+h2{font-size:40px;line-height:1.1;letter-spacing:-.015em;font-weight:700;margin-bottom:6px}
+h3{font-size:26px;font-weight:700;margin-bottom:8px}
+p,li{font-size:25px;line-height:1.42;color:var(--ink2)}
+li{margin:0 0 12px 0}
+ul,ol{margin-left:28px}
+strong{color:var(--ink);font-weight:700}
+em{font-style:italic}
+.sub{font-size:26px;color:var(--ink3);margin-top:14px;line-height:1.35}
+.kicker{
+  font-size:19px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--ink3);font-weight:700;margin-bottom:16px;
+}
+.rule{height:3px;background:var(--ink);width:74px;margin:18px 0 24px 0}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center}
+.top{flex:1;min-height:0;padding-top:6px}
+.cols{display:flex;gap:34px}
+.cols>*{flex:1;min-width:0}
+.mono{font-family:var(--mono);font-size:21px;line-height:1.5;color:var(--ink)}
+
+/* title slide */
+.title{background:var(--ink);color:#fff}
+.title h1{color:#fff;font-size:70px}
+.title p{color:#c8ccd6}
+.title .kicker{color:#8b93a5}
+.title .rule{background:var(--gate);width:120px}
+.swatchrow{display:flex;gap:0;margin-top:34px;height:12px;width:420px}
+.swatchrow div{flex:1}
+
+/* section dividers */
+.divider{background:var(--ink);color:#fff;justify-content:center}
+.divider h1{color:#fff}
+.divider .kicker{color:#8b93a5}
+.divider p{color:#c8ccd6;font-size:28px;margin-top:18px}
+
+/* big numbers */
+.bignum{font-size:118px;font-weight:700;letter-spacing:-.04em;line-height:.95;font-variant-numeric:tabular-nums}
+.bignum.sm{font-size:76px}
+.numlabel{font-size:21px;color:var(--ink3);margin-top:10px;line-height:1.3}
+.statrow{display:flex;gap:22px;margin:10px 0}
+.stat{
+  flex:1;background:var(--card);border:2px solid var(--rule);
+  border-radius:10px;padding:22px 20px;
+}
+.stat.flat{border-color:var(--flat)}
+.stat.sub{border-color:var(--sub)}
+.stat.gate{border-color:var(--gate)}
+.stat .bignum{font-size:58px}
+.stat.flat .bignum{color:var(--flat)}
+.stat.sub .bignum{color:var(--sub)}
+.stat.gate .bignum{color:var(--gate)}
+.stat h4{font-size:20px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);margin-bottom:10px}
+
+/* tables */
+table{border-collapse:collapse;width:100%;font-size:23px}
+th{
+  text-align:right;font-weight:700;font-size:19px;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--ink3);
+  padding:0 10px 8px 10px;border-bottom:2px solid var(--ink);
+}
+th:first-child,td:first-child{text-align:left}
+td{padding:9px 10px;border-bottom:1px solid var(--rule);text-align:right;font-variant-numeric:tabular-nums}
+tr.f td:first-child{color:var(--flat);font-weight:700}
+tr.s td:first-child{color:var(--sub);font-weight:700}
+tr.g td:first-child{color:var(--gate);font-weight:700}
+td.win{font-weight:700;color:var(--ink)}
+td.bad{font-weight:700;color:#b3261e}
+table.tight td,table.tight th{padding-top:6px;padding-bottom:6px;font-size:22px}
+table.tighter td,table.tighter th{padding-top:3px;padding-bottom:3px}
+
+/* callout */
+.quote{
+  border-left:7px solid var(--gate);background:var(--hi);
+  padding:22px 26px;font-size:29px;line-height:1.32;color:var(--ink);font-weight:600;
+}
+.quote.warn{border-left-color:#b3261e}
+.quote.flatc{border-left-color:var(--flat)}
+.quote.subc{border-left-color:var(--sub)}
+.caveat{
+  border:2px dashed var(--ink3);border-radius:10px;padding:18px 22px;
+  font-size:22px;color:var(--ink2);line-height:1.38;
+}
+.caveat b{color:var(--ink)}
+.src{font-size:17px;color:var(--ink3);margin-top:auto;padding-top:14px;line-height:1.35}
+.src b{color:var(--ink2)}
+
+/* predict slides */
+.predict{background:#1f2a24;color:#fff}
+.predict h1{color:#fff;font-size:52px}
+.predict .kicker{color:#7fb79b}
+.predict p,.predict li{color:#cfe0d7;font-size:27px}
+.predict .rule{background:var(--gate)}
+.predict strong,.divider strong,.title strong{color:#fff}
+.predict .box{
+  border:3px dashed #4d6b5d;border-radius:12px;padding:26px 30px;margin-top:26px;
+  font-size:30px;color:#fff;line-height:1.35;
+}
+
+/* bars */
+.bars{display:flex;flex-direction:column;gap:16px;margin-top:6px}
+.barrow{display:flex;align-items:center;gap:16px}
+.barlab{width:150px;font-size:23px;font-weight:700;text-align:right}
+.bartrack{flex:1;height:40px;background:#eae6de;border-radius:4px;overflow:hidden}
+.barfill{height:100%;border-radius:4px}
+.barval{width:170px;font-size:23px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.cflat{color:var(--flat)} .csub{color:var(--sub)} .cgate{color:var(--gate)}
+.bflat{background:var(--flat)} .bsub{background:var(--sub)} .bgate{background:var(--gate)}
+
+/* context window meter */
+.meter{width:100%;height:92px;border:3px solid var(--ink);border-radius:8px;display:flex;overflow:hidden;background:#fff}
+.meter .used{background:var(--flat);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:19px}
+.meter .free{flex:1;display:flex;align-items:center;justify-content:center;color:var(--ink3);font-size:21px}
+
+/* refs */
+.refs{display:flex;gap:34px;line-height:1.34}
+.refs>div{flex:1;min-width:0}
+.refs ul{margin-left:20px}
+.refs li{font-size:17px;line-height:1.3;margin-bottom:6px;color:var(--ink2)}
+.refs h3{font-size:19px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:7px}
+.refs>div:first-child h3{color:var(--gate)}
+code{font-family:var(--mono);font-size:.94em;background:var(--hi);padding:1px 5px;border-radius:4px}
+
+/* chrome */
+#bar{position:fixed;left:0;bottom:0;height:5px;background:var(--gate);width:0;z-index:20;transition:width .16s}
+#counter{
+  position:fixed;right:14px;bottom:14px;font-family:var(--mono);font-size:13px;
+  color:#6a6f7a;z-index:20;letter-spacing:.06em;
+}
+#help{
+  position:fixed;left:14px;bottom:14px;font-family:var(--mono);font-size:13px;
+  color:#8d929c;z-index:20;
+}
+.notes{display:none}
+body.shownotes .notes{
+  display:block;position:fixed;left:0;right:0;bottom:0;max-height:38vh;overflow:auto;
+  background:#16181d;color:#e6e8ec;padding:18px 26px 26px 26px;z-index:30;
+  font-size:15px;line-height:1.5;font-family:var(--sans);
+  border-top:4px solid var(--gate);
+}
+body.shownotes .notes b{color:#7fd3ab}
+body.shownotes .slide:not(.on) .notes{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<!-- 1 -->
+<section class="slide title">
+  <div class="body">
+    <div class="kicker">NeurIPS 2026 Education Track</div>
+    <h1>Where Did My Context Go?</h1>
+    <div class="rule"></div>
+    <p style="font-size:32px;line-height:1.3">Tool-routing topologies for MCP-based agents</p>
+    <p class="sub">Three ways to put 85 tools in front of one coding agent, measured on the same corpus, the same tasks and the same tokenizer.</p>
+    <div class="swatchrow">
+      <div style="background:#4C6EF5"></div>
+      <div style="background:#E8A33D"></div>
+      <div style="background:#2F9E6E"></div>
+    </div>
+  </div>
+  <div class="notes"><b>Open here.</b> 90 minutes, five notebooks, everything runs offline. Say up front that no API key is needed for any result in the deck, and that the one live-model cell is optional. Set the contract. By the end they will price a deployment rather than pick a side in an internet argument. Colour code is used consistently all the way through: blue is flat, amber is sub-agent, green is gateway.</div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="kicker">Where this starts</div>
+  <div class="body">
+    <h1 style="font-size:64px">"Is MCP dead?"</h1>
+    <div class="rule"></div>
+    <p class="sub">Asked from the floor at the KDD 2026 AssetOpsBench tutorial, and it is a fair question.</p>
+    <p style="margin-top:26px">Through 2025 and 2026 a run of engineering posts argued that the Model Context Protocol wastes context, that a CLI call is cheaper than a tool call, and that agents should write code instead of calling tools. Several are titled, more or less literally, "MCP is dead".</p>
+  </div>
+  <div class="src"><b>Where the question was asked:</b> Patel, D., Shyalika, C., Lin, S., Biswas, P. Building Reliable Industrial Agents with MCP: A Hands-on AssetOpsBench Tutorial for AI-Driven Operations. KDD 2026 hands-on tutorial, Jeju, Korea, 11 August 2026.</div>
+  <div class="notes"><b>Do not answer yet.</b> Ask for a show of hands: who thinks yes, who thinks no, who has not heard the argument. Write the split on the board and come back to it on the last slide. The lecture turns an opinion question into a measurement question, so do not give away the punchline in the first three minutes.</div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="kicker">The answer, in two halves</div>
+  <div class="body">
+    <div class="quote flatc" style="margin-bottom:26px">The critics measured something real. Tool-definition bloat is not imagined, and we will reproduce it in the first twenty minutes.</div>
+    <div class="quote">The conclusion they drew does not follow. MCP is not dead. <strong>Flat tool exposure</strong> is dead. Readers who hear those two claims as one claim end up arguing past each other.</div>
+  </div>
+  <div class="notes"><b>State the thesis now and spend the rest of the session earning it.</b> Learners retain an argument better when they know where it lands. The two halves matter equally: giving the critics their due is what makes the rebuttal credible. If you skip the first half you sound like a vendor.</div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="kicker">What you leave with</div>
+  <h2>Five things, in order</h2>
+  <div class="rule"></div>
+  <div class="body">
+    <ol>
+      <li><strong>A price list.</strong> A script that costs any MCP deployment in tokens, in seconds, with the tokenizer named.</li>
+      <li><strong>A baseline you measured fairly</strong> before you tried to beat it.</li>
+      <li><strong>Two standard fixes, built and broken.</strong> Sub-agent-per-server and the gateway, on identical tasks.</li>
+      <li><strong>A failure taxonomy.</strong> Sort failures by whether the agent can still reach the right tool afterwards.</li>
+      <li><strong>A decision rule</strong> keyed to properties of your deployment, and the conditions that would change it.</li>
+    </ol>
+  </div>
+  <div class="notes">Read these as promises you will be held to. Point out that item 4 is the one most likely to be new even to people who have shipped agents: almost every agent evaluation reports aggregate accuracy and says nothing about what a wrong tool call does. Prerequisites: Python and basic LLM tool calling. No reinforcement learning, no heavy maths, no prior MCP experience.</div>
+</section>
+
+<!-- 5 -->
+<section class="slide divider">
+  <div class="kicker">Part 1 of 5</div>
+  <h1>Measure it first</h1>
+  <p>Notebook 01. Before you architect anything, count.</p>
+  <div class="notes">Twenty five minutes on the clock for this part in the 90 minute version. Transmit one habit here. The first useful thing anyone did in this area was count tokens.</div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; the corpus</div>
+  <h2>What we actually connected</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <table class="tight tighter">
+          <tr><th>server</th><th>tools</th></tr>
+          <tr><td>iot</td><td>12</td></tr>
+          <tr><td>fmsr</td><td>3</td></tr>
+          <tr><td>tsfm</td><td>41</td></tr>
+          <tr><td>wo</td><td>15</td></tr>
+          <tr><td>vibration</td><td>8</td></tr>
+          <tr><td>utilities</td><td>6</td></tr>
+          <tr><td class="win">TOTAL</td><td class="win">85</td></tr>
+        </table>
+      </div>
+      <div style="display:flex;flex-direction:column;justify-content:center">
+        <div class="bignum">85</div>
+        <div class="numlabel">tools across six AssetOpsBench MCP servers</div>
+        <p style="margin-top:16px;font-size:23px">A maintenance engineer gets this by connecting the servers the KDD tutorial used. Nobody built it as a stress test, and by 2026 standards it is a <strong>modest</strong> deployment.</p>
+      </div>
+    </div>
+    <div class="caveat" style="margin-top:10px;font-size:19px;padding:9px 18px;line-height:1.32"><b>Two of the three topologies here already ship.</b> The AssetOpsBench framework runs a plan-execute runner over MCP, and ReAct orchestrators (Claude Agent, OpenAI Agent) that delegate through <b>agent-as-tool</b>. Part 3 takes apart our own production default.</div>
+  </div>
+  <div class="src"><b>Source:</b> verbatim <code>list_tools()</code> extraction from six AssetOpsBench FastMCP servers, shipped as JSON in <code>assets/tool_corpus.json</code>. <b>Corpus and framework:</b> AssetOpsBench, arXiv:2506.03828 (KDD 2026 Datasets &amp; Benchmarks Track).</div>
+  <div class="notes">Hold the number 85 in the room before the next slide. Ask how many servers people in the audience have connected right now: the median answer is usually three to six, which puts them in the same regime. Stress that nothing here is adversarial. Every one of these servers is independently sensible.</div>
+</section>
+
+<!-- 7 -->
+<section class="slide predict">
+  <div class="kicker">Pause and predict &middot; 1 of 3</div>
+  <div class="body">
+    <h1>85 tool schemas. All loaded up front, every turn.</h1>
+    <div class="rule"></div>
+    <div class="box">
+      What fraction of a <strong>200,000 token</strong> context window do they consume<br>
+      before the user has typed a single character?<br><br>
+      Write a number down. Under 1 percent? Around 5? Above 10?
+    </div>
+  </div>
+  <div class="notes"><b>Actually pause.</b> Ten seconds of silence, then take three guesses out loud and write them on the board. People systematically guess low, usually one to three percent, because they think of a tool as a name and a sentence rather than a full JSON Schema. Getting the guess wrong is what makes the next slide land. Do not let anyone who has read the notebooks answer first.</div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; the bill</div>
+  <h2>20,284 tokens, before anything happens</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="meter">
+      <div class="used" style="width:10.1%">10.1%</div>
+      <div class="free">the other 89.9 percent of a 200K window, still yours</div>
+    </div>
+    <div class="statrow" style="margin-top:26px">
+      <div class="stat flat"><h4>200K window</h4><div class="bignum">10.1%</div></div>
+      <div class="stat flat"><h4>128K window</h4><div class="bignum">15.8%</div></div>
+      <div class="stat flat"><h4>and you pay it</h4><div class="bignum sm" style="font-size:44px;padding-top:12px">every turn</div></div>
+    </div>
+    <p style="margin-top:22px">A twenty turn debugging session re-sends those tokens twenty times. Not conversation, not retrieved documents, not code: descriptions of tools, most of which the task will never touch.</p>
+  </div>
+  <div class="src"><b>Measured:</b> 20,284 tokens = 10.1% of 200K. <b>Backend:</b> heuristic at 3.6 chars per token; install <code>tiktoken</code> for exact BPE. Quoting a token figure without naming the tokenizer is the most common error in this area.</div>
+  <div class="notes">Compare against the guesses on the board. Then make the tokenizer point loudly. A reader who does not know the backend cannot reproduce the number, and that habit outlasts every architecture change. The heuristic divisor is 3.6, not the folklore 4.0, because JSON schema text is dense in punctuation and snake_case identifiers, which tokenize worse than prose. Absolute counts move a few percent between vendors and envelopes; the ratios between topologies do not.</div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; concentration</div>
+  <h2>One server carries the weight</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="bars" style="gap:10px">
+      <div class="barrow"><div class="barlab">tsfm &middot; 41 tools</div><div class="bartrack"><div class="barfill bflat" style="width:100%"></div></div><div class="barval">11,036 &nbsp;<b>54%</b></div></div>
+      <div class="barrow"><div class="barlab">iot &middot; 12</div><div class="bartrack"><div class="barfill bflat" style="width:32%;opacity:.75"></div></div><div class="barval">3,547 &nbsp;18%</div></div>
+      <div class="barrow"><div class="barlab">vibration &middot; 8</div><div class="bartrack"><div class="barfill bflat" style="width:20%;opacity:.6"></div></div><div class="barval">2,248 &nbsp;11%</div></div>
+      <div class="barrow"><div class="barlab">wo &middot; 15</div><div class="bartrack"><div class="barfill bflat" style="width:19%;opacity:.5"></div></div><div class="barval">2,131 &nbsp;11%</div></div>
+      <div class="barrow"><div class="barlab">fmsr &middot; 3</div><div class="bartrack"><div class="barfill bflat" style="width:7%;opacity:.4"></div></div><div class="barval">724 &nbsp;&nbsp;4%</div></div>
+      <div class="barrow"><div class="barlab">utilities &middot; 6</div><div class="bartrack"><div class="barfill bflat" style="width:5%;opacity:.35"></div></div><div class="barval">598 &nbsp;&nbsp;3%</div></div>
+    </div>
+    <div class="quote flatc" style="margin-top:14px;font-size:24px;padding:16px 22px">Disconnecting one server is often cheaper than re-architecting anything. Try that first.</div>
+  </div>
+  <div class="src"><b>Measured:</b> tsfm alone is 11,036 of 20,284 tokens, 54% of the standing cost, from 48% of the tools.</div>
+  <div class="notes">This is the slide that stops people over-engineering. Before anyone builds a router, they should check whether one server is carrying most of the weight and whether today's task needs it. Say plainly that if the audience takes only one action item home, disconnecting an unused server on Monday is a better use of an afternoon than a retrieval layer.</div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; calibration</div>
+  <h2>Is 20K a lot? Compared with what?</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table>
+      <tr><th>deployment</th><th>tools</th><th>tokens</th></tr>
+      <tr><td>Anthropic five server developer setup<br><span style="font-size:19px;color:#767d8c">GitHub, Slack, Sentry, Grafana, Splunk</span></td><td>58</td><td>~55,000</td></tr>
+      <tr class="f"><td>This corpus, six industrial servers</td><td>85</td><td>20,284</td></tr>
+      <tr><td>Cloudflare full API surface as tools</td><td>2,500+</td><td>1,170,000</td></tr>
+    </table>
+    <p style="margin-top:26px">Our six servers land toward the <strong>low</strong> end of what practitioners report independently, and it is still a tenth of the window. Anthropic's code-execution write-up takes one Drive to Salesforce workflow from 150,000 tokens to 2,000, a 98.7 percent cut, by not loading definitions at all.</p>
+  </div>
+  <div class="src"><b>Sources:</b> Anthropic engineering, advanced tool use and code execution with MCP; Cloudflare Code Mode.</div>
+  <div class="notes">The point of the table is calibration, not competition. Note the reversal: we have more tools than Anthropic's example but fewer tokens, because per-tool cost varies by an order of magnitude with schema complexity. That is worth saying out loud, because it means tool count alone is a bad proxy for context cost, and anyone budgeting by tool count will be surprised.</div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; the second problem</div>
+  <h2>Suppose context were free. Would flat exposure be fine?</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <p style="margin-bottom:20px">No. Six tools in this corpus mean "list the sensors":</p>
+    <div class="mono" style="background:var(--hi);padding:22px 26px;border-radius:10px;line-height:1.7">
+iot.installed_sensors<br>
+iot.measured_sensors<br>
+iot.sensor_coverage<br>
+iot.sensor_stats<br>
+vibration.list_vibration_sensors<br>
+utilities.get_sensor_catalog
+    </div>
+    <p style="margin-top:22px">Three mean "look up failures". Three mean "catalog of assets". Six more mean "list the models".</p>
+  </div>
+  <div class="src"><b>Source:</b> <code>CONFUSABLE_CLUSTERS</code> in <code>mcpctx/tasks.py</code>. Four clusters, collectively spanning all six servers; the widest single cluster spans three.</div>
+  <div class="notes">Read the six names aloud slowly. Then ask the room to say which one answers "what sensors are on Chiller 6?" You will get disagreement among experienced engineers who can see all six names and descriptions, which is exactly the point: this is not a model capability problem. Answer, for reference: <b>iot.installed_sensors</b> is the registry view, <b>iot.measured_sensors</b> is what actually appears in telemetry, and those two are genuinely different questions.</div>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <div class="kicker">Key insight 1 of 3</div>
+  <div class="body">
+    <div class="quote" style="font-size:34px;line-height:1.28">Each server names its tools clearly on its own. Connect six and the agent can no longer tell which one the user meant. Adding a well-designed server can make your agent worse.</div>
+    <p style="margin-top:30px"><code>iot.installed_sensors</code> and <code>vibration.list_vibration_sensors</code> are both perfectly clear names <em>in their own server's context</em>. Every one of these six servers is individually well designed. No author made a mistake.</p>
+    <p style="margin-top:18px">Connecting the servers creates the ambiguity. No single server holds it, so editing any one server cannot remove it. You cannot email six independent open-source maintainers and ask them to coordinate their naming.</p>
+  </div>
+  <div class="notes">This idea carries well past MCP, to any plugin ecosystem, any microservice catalogue, any monorepo of independently owned APIs. Give one non-MCP example from your own experience. Then tell them that a per-server code review will never catch this defect, because no server holds it.</div>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; the published thresholds</div>
+  <h2>We are past every line anyone has drawn</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="statrow" style="margin:0">
+      <div class="stat"><h4>Anthropic guidance</h4><div class="bignum sm">30-50</div><div class="numlabel">tools, above which model tool selection degrades. Aggregating MCP servers is named as a primary trigger.</div></div>
+      <div class="stat"><h4>GitHub Copilot, Nov 2025</h4><div class="bignum sm">2-5 pts</div><div class="numlabel">of resolution rate lost going from a curated 13 tool set to the full 40 tool set, on SWE-bench Verified and SWE-Lancer, with GPT-5 and Sonnet 4.5.</div></div>
+      <div class="stat flat"><h4>This deployment</h4><div class="bignum sm">85</div><div class="numlabel">1.7x the top of Anthropic's range, 2.1x GitHub's "full" condition.</div></div>
+    </div>
+    <div class="caveat" style="margin-top:10px;font-size:19px;padding:12px 16px"><b>One honest caveat.</b> GitHub measured built-in tools rather than MCP servers. The mechanism is the same context crowding and attention dilution, and their post names MCP as an aggravating factor. Nobody has published a controlled study that varies MCP server count and measures coding-agent accuracy. That gap is a research opportunity.</div>
+  </div>
+  <div class="src"><b>Sources:</b> Anthropic tool search documentation; GitHub Copilot engineering blog, November 2025.</div>
+  <div class="notes">Do not rush the caveat box. Name the weakest link in your own evidence in front of the room, because that habit is half the reason this is an education-track submission. If someone in the room wants a paper to write, this is it, and the capstone exercise in notebook 05 asks them to design exactly this study.</div>
+</section>
+
+<!-- 14 -->
+<section class="slide">
+  <div class="kicker">Part 1 &middot; back to the question</div>
+  <h2>So: is MCP dead?</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <h3 class="cflat">What the critics got right</h3>
+        <p style="font-size:23px">Tool-definition bloat is real, and we just reproduced it. A tenth of the window, gone, before the first user message. The posts complaining about this were measuring something true.</p>
+      </div>
+      <div>
+        <h3 class="cgate">What does not follow</h3>
+        <p style="font-size:23px">MCP was donated to the <strong>Agentic AI Foundation</strong> under the Linux Foundation on 9 December 2025, co-founded by Anthropic, Block and OpenAI. Spec revision <strong>2026-07-28</strong> shipped a stateless core. A2A, framed for a year as the rival, joined the same foundation on 17 August 2026 as a complementary layer.</p>
+      </div>
+    </div>
+    <div class="quote" style="margin-top:20px;font-size:26px;padding:18px 24px">An interoperability standard hit a scaling wall, and the ecosystem added a layer above it rather than replacing it. Tool search, Code Mode and dynamic tool selection are all built <em>on</em> MCP.</div>
+  </div>
+  <div class="src"><b>Sources:</b> Linux Foundation and Agentic AI Foundation announcements; MCP specification revision 2026-07-28.</div>
+  <div class="notes">Close the loop with the show of hands from slide 2. Give them a habit for the next "X is dead" claim. Ask what was measured, then ask what conclusion follows from it. The measurement usually holds up and the inference does not.</div>
+</section>
+
+<!-- 15 -->
+<section class="slide divider">
+  <div class="kicker">Part 2 of 5</div>
+  <h1>The baseline, measured fairly</h1>
+  <p>Notebook 02. Measure the baseline properly before you try to beat it.</p>
+  <div class="notes">Twenty minutes here. The agent-architecture literature compares clever systems against straw men constantly. Give the baseline its fairest hearing instead. Say explicitly: we are about to argue <i>for</i> flat exposure for two slides.</div>
+</section>
+
+<!-- 16 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; the task set</div>
+  <h2>40 labeled utterances, three tiers</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table>
+      <tr><th>tier</th><th>n</th><th style="text-align:left">competition</th><th style="text-align:left">what it isolates</th></tr>
+      <tr><td>easy</td><td>14</td><td style="text-align:left">none</td><td style="text-align:left">can the selector work at all?</td></tr>
+      <tr><td>medium</td><td>18</td><td style="text-align:left">within one server</td><td style="text-align:left">can it discriminate among siblings?</td></tr>
+      <tr><td>hard</td><td>8</td><td style="text-align:left"><strong>across servers</strong></td><td style="text-align:left">can it survive several servers at once?</td></tr>
+    </table>
+    <p style="margin-top:26px">We wrote these tasks for this resource in the style of AssetOpsBench scenarios and copied none from the benchmark. A learner who later runs the real benchmark is not measuring memorisation of these examples.</p>
+    <p style="margin-top:14px">The <strong>hard</strong> tier exists only because we connected several servers at once. Flat exposure scores worst there.</p>
+  </div>
+  <div class="src"><b>Source:</b> <code>mcpctx/tasks.py</code>, 40 tasks, single annotator. See threats to validity in part 5.</div>
+  <div class="notes">Flag the single-annotator limitation now rather than in the threats slide, so nobody feels it was buried. Sample utterance to read aloud, task 29: "What is technician LAB-114 currently on the hook for?" Point out that natural phrasing, not tool vocabulary, is deliberate.</div>
+</section>
+
+<!-- 17 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; the selector</div>
+  <h2>Something has to choose. Offline, that is BM25.</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <h3 class="cgate">Why the proxy is defensible</h3>
+        <p style="font-size:22px">It shares the failure mode we are teaching. When many tools use the same vocabulary, lexical overlap stops discriminating between them, which is a mechanical version of what happens to a model's attention in the same situation. And it is <em>inspectable</em>: you can see exactly why a tool was or was not retrieved.</p>
+      </div>
+      <div>
+        <h3 style="color:#b3261e">Where it breaks</h3>
+        <p style="font-size:22px">BM25 has no world knowledge. It cannot infer that "on the hook for" means assigned work. And BM25 is <strong>not</strong> hurt by irrelevant tools the way a model is: scoring 85 candidates costs it nothing in accuracy.</p>
+      </div>
+    </div>
+    <div class="quote warn" style="margin-top:26px">That second point matters everywhere after this slide. <strong>Our offline numbers understate flat exposure's disadvantage</strong>, so every result here sets a floor on the benefit of routing. The real benefit is larger.</div>
+  </div>
+  <div class="notes">Spend real time here. Learners should leave part 2 knowing which way their instrument biases the result, and saying so before anyone asks. Optional live demo: run the BM25 <code>explain()</code> call on task 29 and show that "technician" and "assigned" carry the whole score while "on the hook for" contributes nothing.</div>
+</section>
+
+<!-- 18 -->
+<section class="slide">
+  <div class="kicker">Topology 1 of 3</div>
+  <h2 class="cflat">Flat exposure</h2>
+  <div class="rule" style="background:#4C6EF5"></div>
+  <div class="top">
+    <svg viewBox="0 0 1140 285" width="100%" height="420" role="img" aria-label="Flat exposure diagram">
+      <defs>
+        <pattern id="chipF" width="26" height="26" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="18" height="18" rx="3" fill="#4C6EF5" opacity=".5"/>
+        </pattern>
+        <marker id="ar" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#454a55"/>
+        </marker>
+      </defs>
+      <rect x="6" y="88" width="196" height="104" rx="10" fill="#fff" stroke="#16181d" stroke-width="3"/>
+      <text x="104" y="128" text-anchor="middle" font-size="21" font-weight="700" fill="#16181d">generalist</text>
+      <text x="104" y="154" text-anchor="middle" font-size="21" font-weight="700" fill="#16181d">coding agent</text>
+      <line x1="210" y1="140" x2="256" y2="140" stroke="#454a55" stroke-width="3" marker-end="url(#ar)"/>
+      <rect x="268" y="16" width="866" height="252" rx="12" fill="#fff" stroke="#4C6EF5" stroke-width="3"/>
+      <text x="292" y="48" font-size="20" font-weight="700" fill="#4C6EF5">CONTEXT, RE-SENT EVERY TURN</text>
+      <g transform="translate(292,66)"><rect width="442" height="130" fill="url(#chipF)"/></g>
+      <rect x="474" y="118" width="18" height="18" rx="3" fill="#2F9E6E"/>
+      <text x="292" y="226" font-size="21" fill="#16181d" font-weight="700">85 tool schemas, 20,284 tokens</text>
+      <text x="292" y="250" font-size="19" fill="#767d8c">10.1% of a 200K window, re-sent every turn</text>
+      <line x1="760" y1="46" x2="760" y2="248" stroke="#dcd8cf" stroke-width="2"/>
+      <text x="790" y="90" font-size="21" font-weight="700" fill="#16181d">Nothing is hidden.</text>
+      <text x="790" y="120" font-size="20" fill="#454a55">Every tool is reachable. There is</text>
+      <text x="790" y="144" font-size="20" fill="#454a55">no routing layer to misroute and</text>
+      <text x="790" y="168" font-size="20" fill="#454a55">no retriever to miss.</text>
+      <text x="790" y="212" font-size="20" fill="#4C6EF5" font-weight="700">Standing cost: O(tools).</text>
+      <text x="790" y="238" font-size="20" fill="#4C6EF5" font-weight="700">One round trip.</text>
+    </svg>
+  </div>
+  <div class="src"><b>Measured:</b> 85 tools, 20,284 tokens, 10.1% of a 200K window. The single green chip is the one tool the task actually needed.</div>
+  <div class="notes">Draw attention to the single green chip. Ask how much they would pay to avoid loading the other eighty-four, because that question runs through the rest of the deck. Flat exposure is what you get by adding servers to a config file and restarting, and almost everyone in the room is running it today.</div>
+</section>
+
+<!-- 19 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; the baseline result</div>
+  <h2>Flat exposure on 40 tasks</h2>
+  <div class="rule" style="background:#4C6EF5"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <table class="tight">
+          <tr><th>tier</th><th>n</th><th>top-1</th><th>top-5</th></tr>
+          <tr><td>easy</td><td>14</td><td>71%</td><td>86%</td></tr>
+          <tr><td>medium</td><td>18</td><td>72%</td><td>94%</td></tr>
+          <tr><td>hard</td><td>8</td><td class="bad">62%</td><td>88%</td></tr>
+          <tr><td class="win">all</td><td class="win">40</td><td class="win">70%</td><td class="win">90%</td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="statrow" style="margin:0 0 16px 0">
+          <div class="stat flat"><h4>standing</h4><div class="bignum" style="font-size:46px">20,284</div><div class="numlabel">tokens, every turn</div></div>
+          <div class="stat flat"><h4>unrecoverable</h4><div class="bignum" style="font-size:46px">0</div><div class="numlabel">of 40 tasks</div></div>
+        </div>
+        <p style="font-size:22px">Accuracy drops on <strong>hard</strong>. Those are the cross-server confusable tasks, and connecting several servers is what makes them hard.</p>
+      </div>
+    </div>
+  </div>
+  <div class="src"><b>Measured:</b> flat, BM25 selector, k=5, 40 tasks. Top-1 70%, top-5 90%, 0 unrecoverable, 1 round trip, 20,284 standing tokens.</div>
+  <div class="notes">Note the shape: hard is the worst tier on top-1 but not on top-5, which tells you the confusable clusters keep the right answer <i>near</i> the top while making the ordering unreliable. That distinction matters for the gateway later, because a gateway that returns five candidates survives exactly this pattern.</div>
+</section>
+
+<!-- 20 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; reading it correctly</div>
+  <h2>What flat exposure buys, and what it costs</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <h3 class="cgate">Flat exposure hides nothing</h3>
+        <p style="font-size:23px">Top-5 accuracy is high because the right answer is <em>always</em> in the candidate pool. It can never be excluded by an upstream decision. That is a genuine architectural virtue, and any fix we build has to work to preserve it.</p>
+      </div>
+      <div>
+        <h3 style="color:#b3261e">It pays for that forever</h3>
+        <p style="font-size:23px">The standing cost is constant, unavoidable, and linear in every server you add. Flat exposure crosses a 200K window at about <strong>59 servers</strong> of this size, and there is no tuning knob that changes that.</p>
+      </div>
+    </div>
+    <div class="quote flatc" style="margin-top:28px">Many people hear "expensive" as "broken". Flat exposure works correctly. It costs too much and it stops scaling, and that calls for a different fix.</div>
+  </div>
+  <div class="src"><b>Derived:</b> 20,284 tokens / 6 servers = 3,381 tokens per server; 200,000 / 3,381 = 59 servers.</div>
+  <div class="notes">If your audience is mostly practitioners, this is where they relax, because you have just told them their current setup is defensible. That makes them receptive to the cost argument instead of defensive about it. The 59 server figure is an extrapolation from this corpus's average server size, so label it as derived rather than measured.</div>
+</section>
+
+<!-- 21 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; failure modes, not failure rates</div>
+  <h2>Same words. Opposite consequences.</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div style="background:var(--hi);border-radius:10px;padding:18px 22px">
+        <div style="font-size:19px;letter-spacing:.1em;color:#767d8c;font-weight:700">TASK 29</div>
+        <p style="font-size:24px;color:#16181d;margin:10px 0">"What is technician LAB-114 currently on the hook for?"</p>
+        <div class="mono" style="font-size:20px">wants wo.get_my_assigned_workorders</div>
+        <div style="font-size:22px;font-weight:700;color:#2F9E6E;margin-top:8px">a READ</div>
+      </div>
+      <div style="background:var(--hi);border-radius:10px;padding:18px 22px">
+        <div style="font-size:19px;letter-spacing:.1em;color:#767d8c;font-weight:700">TASK 31</div>
+        <p style="font-size:24px;color:#16181d;margin:10px 0">"Put technician LAB-114 on work order 41207."</p>
+        <div class="mono" style="font-size:20px">wants wo.assign_technician</div>
+        <div style="font-size:22px;font-weight:700;color:#b3261e;margin-top:8px">a WRITE</div>
+      </div>
+    </div>
+    <p style="margin-top:18px;font-size:23px">The baseline confuses them in both directions. A selector that confuses these two <strong>dispatches a technician who was never scheduled</strong>.</p>
+    <div class="quote warn" style="margin-top:14px;font-size:24px;padding:16px 22px">Ask what each wrong choice does before you compare error rates. A 2% error rate on state-changing tools is worse than a 20% error rate on read-only ones.</div>
+  </div>
+  <div class="src"><b>Measured:</b> 2 cases in 40 where a read-only request selected a state-changing tool: task 16 wanted <code>tsfm.search_models</code> and got <code>tsfm.update_model</code>; task 29 wanted <code>wo.get_my_assigned_workorders</code> and got <code>wo.assign_technician</code>.</div>
+  <div class="notes">This is key insight two in embryo, and it is the part of the lecture that industrial practitioners react to most strongly. MCP gives you a hook for it: tool annotations carry <code>readOnlyHint</code> and <code>destructiveHint</code>, and the AssetOpsBench work-order server sets them plus an <code>AOB_READONLY=1</code> flag that stops write tools being registered at all. Exercise 4 in notebook 02 makes learners use it and measure the token saving as a side effect.</div>
+</section>
+
+<!-- 22 -->
+<section class="slide">
+  <div class="kicker">Part 2 &middot; set the bar before you build</div>
+  <h2>What a replacement must achieve</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <ol>
+      <li><strong>Cut standing tokens substantially.</strong> Otherwise why bother.</li>
+      <li><strong>Do not lose top-5 accuracy.</strong> The pool must still contain the answer.</li>
+      <li><strong>Add zero unrecoverable failures.</strong> Flat exposure has none, and that is its strongest property.</li>
+      <li><strong>Do not increase state-changing confusions.</strong></li>
+    </ol>
+    <div class="quote" style="margin-top:16px;font-size:24px;padding:14px 22px">Write this down <em>now</em>, before you have a favourite. Papers that skip this step report improvements that later evaporate.</div>
+    <div class="caveat" style="margin-top:14px;font-size:18px;padding:11px 16px;line-height:1.32"><b>Why the routing layer is worth measuring.</b> PHMForge runs LLM agents over 39 MCP-native prognostics tools, 99 expert-authored scenarios and 8 asset categories. Its best configuration reaches 80.8% pass@1, and the failures sit in <b>orchestration and tool sequencing rather than domain reasoning</b>. The agents know the physics. They lose on which tool to call, in which order.</div>
+  </div>
+  <div class="src" style="padding-top:8px"><b>Source:</b> PHMForge: Evaluating LLM Agents on Industrial Prognostics through MCP-Native, Algorithm-Grounded Tools. arXiv:2604.01532, 2026.</div>
+  <div class="notes">Requirement 3 is the one that separates the two candidate fixes, and the next section is built around catching an architecture violating it. Ask the room to predict, on paper, what sub-agent routing will do to each of the four. They will check the prediction in twenty minutes, and being wrong is the point. Keep one more PHMForge data point for the gateway section. Replacing direct tool execution with text-RAG over the same material collapsed remaining-useful-life performance from 100 percent to 20 percent on battery diagnostics. Retrieval finds a tool and does not replace calling one, and the gateway works because it keeps those two steps separate.</div>
+</section>
+
+<!-- 23 -->
+<section class="slide divider">
+  <div class="kicker">Part 3 of 5</div>
+  <h1>One sub-agent per server</h1>
+  <p>Notebook 03. The first fix most teams reach for. It breaks in a way instinct misses.</p>
+  <p style="font-size:23px;margin-top:16px">The AssetOpsBench framework's own ReAct orchestrators (Claude Agent, OpenAI Agent) already run this <strong>agent-as-tool</strong> delegation in production, alongside a plan-execute runner over MCP. We are about to break our own default.</p>
+  <div class="src" style="color:#8b93a5;margin-top:26px;padding-top:0"><strong style="color:#c8ccd6">Framework:</strong> AssetOpsBench, arXiv:2506.03828, KDD 2026 Datasets &amp; Benchmarks Track.</div>
+  <div class="notes">Fifteen minutes. Be generous to this design before you break it: context isolation is real, the token saving is large, and it maps cleanly onto how the servers are already organised. Say plainly that this topology is one the authors ship, so the criticism that follows is self-directed rather than aimed at a competitor. Anthropic's multi-agent research system, the sub-agent features in Claude Code, and the specialist-agent pattern in most orchestration frameworks all rest on the same observation.</div>
+</section>
+
+<!-- 24 -->
+<section class="slide">
+  <div class="kicker">Topology 2 of 3</div>
+  <h2 class="csub">Sub-agent per server</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <svg viewBox="0 0 1140 290" width="100%" height="420" role="img" aria-label="Sub-agent per server diagram">
+      <defs>
+        <marker id="ar2" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#454a55"/>
+        </marker>
+        <pattern id="chipS" width="26" height="26" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="18" height="18" rx="3" fill="#E8A33D" opacity=".55"/>
+        </pattern>
+      </defs>
+      <rect x="6" y="82" width="188" height="116" rx="10" fill="#fff" stroke="#16181d" stroke-width="3"/>
+      <text x="100" y="122" text-anchor="middle" font-size="21" font-weight="700" fill="#16181d">orchestrator</text>
+      <text x="100" y="150" text-anchor="middle" font-size="19" fill="#767d8c">6 cards, 627 tok</text>
+      <line x1="202" y1="140" x2="246" y2="140" stroke="#454a55" stroke-width="3" marker-end="url(#ar2)"/>
+      <rect x="258" y="18" width="212" height="254" rx="10" fill="#fff" stroke="#E8A33D" stroke-width="3"/>
+      <text x="276" y="46" font-size="19" font-weight="700" fill="#E8A33D">SERVER CARDS</text>
+      <rect x="276" y="60" width="176" height="30" rx="5" fill="#faf3e6" stroke="#E8A33D" stroke-width="2"/><text x="288" y="81" font-size="18" fill="#16181d">iot</text>
+      <rect x="276" y="96" width="176" height="30" rx="5" fill="#faf3e6" stroke="#E8A33D" stroke-width="2"/><text x="288" y="117" font-size="18" fill="#16181d">fmsr</text>
+      <rect x="276" y="132" width="176" height="30" rx="5" fill="#E8A33D"/><text x="288" y="153" font-size="18" font-weight="700" fill="#fff">wo &nbsp; &lt;- chosen</text>
+      <rect x="276" y="168" width="176" height="30" rx="5" fill="#faf3e6" stroke="#E8A33D" stroke-width="2" stroke-dasharray="5 4"/><text x="288" y="189" font-size="18" fill="#b3261e">vibration</text>
+      <rect x="276" y="204" width="176" height="30" rx="5" fill="#faf3e6" stroke="#E8A33D" stroke-width="2"/><text x="288" y="225" font-size="18" fill="#16181d">tsfm</text>
+      <rect x="276" y="240" width="176" height="24" rx="5" fill="#faf3e6" stroke="#E8A33D" stroke-width="2"/><text x="288" y="257" font-size="16" fill="#16181d">utilities</text>
+      <line x1="478" y1="147" x2="530" y2="147" stroke="#454a55" stroke-width="3" marker-end="url(#ar2)"/>
+      <rect x="542" y="60" width="256" height="170" rx="10" fill="#fff" stroke="#E8A33D" stroke-width="3"/>
+      <text x="562" y="92" font-size="20" font-weight="700" fill="#E8A33D">wo SUB-AGENT</text>
+      <g transform="translate(562,106)"><rect width="130" height="78" fill="url(#chipS)"/></g>
+      <text x="562" y="212" font-size="19" fill="#454a55">15 schemas expanded</text>
+      <rect x="822" y="46" width="312" height="198" rx="10" fill="#fdf1f0" stroke="#b3261e" stroke-width="3" stroke-dasharray="8 5"/>
+      <text x="842" y="78" font-size="20" font-weight="700" fill="#b3261e">NOT VISIBLE, EVER</text>
+      <text x="842" y="110" font-size="19" fill="#454a55">The other 70 tools, including</text>
+      <text x="842" y="134" font-size="19" fill="#454a55">the one that answers the task.</text>
+      <text x="842" y="170" font-size="19" fill="#16181d" font-weight="700">The sub-agent does not know</text>
+      <text x="842" y="194" font-size="19" fill="#16181d" font-weight="700">it is missing anything, so it</text>
+      <text x="842" y="218" font-size="19" fill="#16181d" font-weight="700">answers with full confidence.</text>
+      <text x="562" y="272" font-size="19" fill="#E8A33D" font-weight="700">Standing cost: O(servers). 2 round trips.</text>
+    </svg>
+  </div>
+  <div class="notes">Walk left to right, then stop on the red box. Emphasise the ordering: the orchestrator commits to a server <i>before any tool schema has been read</i>, on card text alone. Everything on the next four slides follows from that ordering.</div>
+</section>
+
+<!-- 25 -->
+<section class="slide">
+  <div class="kicker">Part 3 &middot; the saving is real</div>
+  <h2>627 tokens instead of 20,284</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <div class="bars">
+      <div class="barrow"><div class="barlab cflat">flat</div><div class="bartrack"><div class="barfill bflat" style="width:100%"></div></div><div class="barval">20,284</div></div>
+      <div class="barrow"><div class="barlab csub">subagent</div><div class="bartrack"><div class="barfill bsub" style="width:3.1%"></div></div><div class="barval">627</div></div>
+    </div>
+    <div class="bignum" style="margin-top:34px;color:#E8A33D">97%</div>
+    <div class="numlabel" style="font-size:24px">reduction in what the top-level agent carries all session</div>
+    <p style="margin-top:22px">A cut this large is why the pattern spread fast, and the instinct behind it is sound. The next four slides show what the instinct misses.</p>
+  </div>
+  <div class="src"><b>Measured:</b> orchestrator standing cost 627 tokens (six server cards) versus 20,284 flat: 32.4x cheaper, a 96.9% reduction. Per task, including the one expanded server: 5,614 tokens average, 72.3% below flat.</div>
+  <div class="notes">Be sincere here. If you sneer at sub-agent routing the audience will discount the criticism that follows as motivated. The honest position is that this is a good design whose failure mode is subtle and whose applicability is narrower than it looks.</div>
+</section>
+
+<!-- 26 -->
+<section class="slide predict">
+  <div class="kicker">Pause and predict &middot; 2 of 3</div>
+  <div class="body">
+    <h1>Sub-agent routing, same 40 tasks.</h1>
+    <div class="rule"></div>
+    <div class="box">
+      Flat exposure had <strong>zero</strong> unrecoverable failures: cases where the correct tool was never visible to the agent that answered.<br><br>
+      How many does sub-agent routing have, out of 40?<br><br>
+      And what is the hardest tier you would expect them in?
+    </div>
+  </div>
+  <div class="notes"><b>Take answers on both parts.</b> The count usually comes back at one or two. The tier answer is almost always "hard", and that is the guess worth being wrong about, because the most damaging failure is on an <i>easy</i> task. Do not correct the tier guess yet. Let slide 28 do it.</div>
+</section>
+
+<!-- 27 -->
+<section class="slide">
+  <div class="kicker">Part 3 &middot; the trade shows up immediately</div>
+  <h2>Cheaper. Slightly less accurate. And a new column.</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <table>
+      <tr><th>topology</th><th>standing</th><th>avg / task</th><th>top-1</th><th>top-5</th><th>unrecov.</th><th>trips</th></tr>
+      <tr class="f"><td>flat</td><td>20,284</td><td>20,284</td><td>70%</td><td>90%</td><td class="win">0</td><td>1</td></tr>
+      <tr class="s"><td>subagent</td><td class="win">627</td><td class="win">5,614</td><td>62%</td><td>85%</td><td class="bad">5</td><td>2</td></tr>
+    </table>
+    <p style="margin-top:26px">Tokens per task fall by roughly <strong>72 percent</strong>. Accuracy falls a little, well within noise. And a column that was zero is no longer zero.</p>
+    <div class="quote subc" style="margin-top:22px">The rest of this section is about that last column.</div>
+  </div>
+  <div class="src"><b>Measured:</b> subagent standing 627, avg/task 5,614, top-1 62%, top-5 85.0%, 5 unrecoverable of 40, 2 round trips.</div>
+  <div class="notes">Cover the unrecoverable column with your hand for the first ten seconds and ask whether this is a good trade. Most rooms say yes. Then uncover it. The reveal is more effective than an argument, and it makes the metric-design point without you having to assert it.</div>
+</section>
+
+<!-- 28 -->
+<section class="slide">
+  <div class="kicker">Part 3 &middot; the five</div>
+  <h2>Routed to a server that does not contain the answer</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th>task</th><th style="text-align:left">utterance</th><th>tier</th><th>correct server</th><th>chose</th></tr>
+      <tr><td>#2</td><td style="text-align:left;font-size:20px">"List every asset registered at site MAIN."</td><td class="bad">easy</td><td>iot</td><td class="bad">utilities</td></tr>
+      <tr><td>#3</td><td style="text-align:left;font-size:20px">"What is the newest reading from Chiller 6?"</td><td class="bad">easy</td><td>iot</td><td class="bad">utilities</td></tr>
+      <tr><td>#8</td><td style="text-align:left;font-size:20px">"Work out BPFO, BPFI, BSF and FTF for a 6205 bearing at 1780 rpm."</td><td class="bad">easy</td><td>vibration</td><td class="bad">wo</td></tr>
+      <tr><td>#24</td><td style="text-align:left;font-size:20px">"How bad is the missing-data problem in this dataset?"</td><td>medium</td><td>tsfm</td><td class="bad">vibration</td></tr>
+      <tr><td>#27</td><td style="text-align:left;font-size:20px">"What is the current backlog and overdue count for site MAIN?"</td><td>medium</td><td>wo</td><td class="bad">utilities</td></tr>
+    </table>
+    <p style="margin-top:16px;font-size:21px">On <strong>four of the five</strong>, both other topologies answer correctly at rank 1. On task 8 none of the three gets rank 1, but flat and the gateway both surface the gold tool in their top 5, so both can recover. The sub-agent cannot.</p>
+    <div class="quote subc" style="margin-top:12px;font-size:23px;padding:14px 22px">Sub-agent routing loses a little accuracy and every chance to correct it.</div>
+  </div>
+  <div class="src"><b>Measured:</b> 5 of 40 tasks routed to a server not containing the gold tool. Three are <code>easy</code>, two <code>medium</code>, and <strong>none is <code>hard</code></strong>.</div>
+  <div class="notes">Point at the tier column and go back to the prediction from slide 26. Not one of the five is a hard task, and three are easy, which inverts what the room guessed. Card text causes these failures and tool ambiguity does not, so the difficulty tiers, which grade tool ambiguity, carry no signal about them. Name that hazard: a stratification can miss the real cause of failure.</div>
+</section>
+
+<!-- 29 -->
+<section class="slide">
+  <div class="kicker">Key insight 2 of 3</div>
+  <h2>Look at task 2 closely</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div style="background:var(--hi);border-radius:10px;padding:18px 26px">
+      <p style="font-size:27px;color:#16181d">"List every asset registered at site MAIN."</p>
+    </div>
+    <p style="margin-top:16px;font-size:23px">An <strong>easy</strong> task. Flat answers it correctly at rank 1. The gateway answers it correctly at rank 1. The orchestrator routes it to <code>utilities</code> because that server's card honestly mentions "asset classes" and the request says "asset". The sub-agent it spawns has never heard of <code>iot.asset_ids</code>.</p>
+    <p style="margin-top:14px;font-size:23px">Nobody wrote a bad description. The utilities card is accurate, the iot card is accurate, the request is clear. <strong>The routing layer manufactured a failure out of three correct things.</strong></p>
+    <div class="quote warn" style="margin-top:20px;font-size:26px">The orchestrator picks a server before it reads a single tool schema. Nothing downstream can notice the mistake, so a <em>recoverable</em> error becomes a <em>silent, permanent</em> one.</div>
+  </div>
+  <div class="notes">Say "silent" twice. There is no error, no exception, no empty result set. A utilities sub-agent asked to list assets at a site will return something plausible-looking from its own catalog tools. <b>Resist the temptation to blame the card text.</b> All three inputs are correct here, and the topology alone produces the failure, so no reviewer can catch it. Contrast with a 500 error, which is loud, attributable and fixable.</div>
+</section>
+
+<!-- 30 -->
+<section class="slide">
+  <div class="kicker">Part 3 &middot; why</div>
+  <h2>The card cannot carry what the decision needs</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <table class="tight">
+          <tr><th>server</th><th>card</th><th>full</th><th>ratio</th></tr>
+          <tr><td>tsfm</td><td>218</td><td>11,036</td><td class="bad">51x</td></tr>
+          <tr><td>iot</td><td>75</td><td>3,547</td><td>47x</td></tr>
+          <tr><td>vibration</td><td>92</td><td>2,248</td><td>24x</td></tr>
+          <tr><td>wo</td><td>119</td><td>2,131</td><td>18x</td></tr>
+          <tr><td>fmsr</td><td>47</td><td>724</td><td>15x</td></tr>
+          <tr><td>utilities</td><td>73</td><td>598</td><td>8x</td></tr>
+        </table>
+      </div>
+      <div>
+        <p style="font-size:23px">The <code>tsfm</code> card compresses 41 tools into a sentence and a name list. Every argument, every constraint, every distinguishing detail is gone.</p>
+        <p style="font-size:23px;margin-top:16px">The orchestrator picks a server from a summary that cannot hold the details the choice depends on, and it cannot go back. Better prose does not fix this.</p>
+        <div class="caveat" style="margin-top:16px;font-size:19px;padding:14px 18px"><b>Independently confirmed.</b> Tool-to-Agent Retrieval (arXiv:2511.01854) finds that routing on coarse agent-level descriptions hides fine-grained tool capability, and that embedding tools and agents in one shared space recovers <b>+19.4% Recall@5</b> over agent-level routing.</div>
+      </div>
+    </div>
+  </div>
+  <div class="src"><b>Measured:</b> card tokens versus expanded server tokens, this corpus. <b>External:</b> arXiv:2511.01854.</div>
+  <div class="notes">The compression ratio is the mechanism. <b>Expect this challenge, and welcome it:</b> "your worst ratio is tsfm, but three of the five failures routed to utilities, which has the best ratio at 8x." Correct, and it sharpens the claim rather than weakening it. The defect is not that a card is too short to describe its own server. A card is a summary, so it can match a request its server cannot serve, and the orchestrator cannot tell the difference before it chooses. Even <code>utilities</code>, whose card compresses least, failed three times. Exercise 1 in notebook 03 has learners enrich the cards until the unrecoverable failures disappear, and then notice they have rebuilt flat exposure with extra steps. Learners feel the trade-off there instead of taking our word for it.</div>
+</section>
+
+<!-- 31 -->
+<section class="slide">
+  <div class="kicker">Part 3 &middot; verdict</div>
+  <h2>What we did not model, and which way it cuts</h2>
+  <div class="rule" style="background:#E8A33D"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th style="text-align:left">unmodelled effect</th><th style="text-align:left">direction of the bias</th></tr>
+      <tr><td style="text-align:left">task description drift at hand-off</td><td style="text-align:left">too generous to subagent</td></tr>
+      <tr><td style="text-align:left">sub-agent lacking conversation history</td><td style="text-align:left">too generous to subagent</td></tr>
+      <tr><td style="text-align:left">orchestrator re-planning after a bad result</td><td style="text-align:left">too harsh on subagent</td></tr>
+      <tr><td style="text-align:left">latency of the extra round trip</td><td style="text-align:left">too generous to subagent</td></tr>
+      <tr><td style="text-align:left">attention dilution across 85 schemas</td><td style="text-align:left">too generous to <span class="cflat" style="font-weight:700">flat</span></td></tr>
+    </table>
+    <div class="quote subc" style="margin-top:24px;font-size:25px">Sub-agent-per-server passes on cost and fails on safety. Use it where the routing decision is easy to check. Avoid it as a <em>general</em> mechanism, because the orchestrator chooses a server with less information than the choice needs and cannot revisit it.</div>
+  </div>
+  <div class="src"><b>External:</b> Why Do Multi-Agent LLM Systems Fail? (arXiv:2503.13657) hand-analyses 150 traces into 14 failure modes across 3 categories, one of which is inter-agent misalignment: information lost at hand-off. We do not model it at all.</div>
+  <div class="notes">Give the direction of every effect you did not model. "Our simulation is imperfect" gives a reader nothing to check, and a named direction gives them something to argue with. Say that habit out loud, because it will serve the audience longer than this slide's result.</div>
+</section>
+
+<!-- 32 -->
+<section class="slide divider">
+  <div class="kicker">Part 4 of 5</div>
+  <h1>The MCP gateway</h1>
+  <p>Notebook 04. The agent loads a tool schema at the moment it needs it.</p>
+  <div class="notes">Twenty minutes, the longest single part. Frame the dilemma. Flat exposure keeps every tool reachable and pays for all of them every turn. Sub-agent routing is cheap and commits on compressed card text with no way back. The gateway keeps the whole catalog reachable and pays for three schemas.</div>
+</section>
+
+<!-- 33 -->
+<section class="slide">
+  <div class="kicker">Topology 3 of 3</div>
+  <h2 class="cgate">Gateway with dynamic tool routing</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <svg viewBox="0 0 1140 336" width="100%" height="420" role="img" aria-label="Gateway topology diagram">
+      <defs>
+        <marker id="ar3" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#454a55"/>
+        </marker>
+        <marker id="ar3g" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#2F9E6E"/>
+        </marker>
+        <pattern id="chipG" width="12" height="12" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="8" height="8" rx="2" fill="#2F9E6E" opacity=".38"/>
+        </pattern>
+        <pattern id="chipG2" width="26" height="26" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="18" height="18" rx="3" fill="#2F9E6E"/>
+        </pattern>
+      </defs>
+
+      <rect x="0" y="40" width="214" height="182" rx="10" fill="#fff" stroke="#16181d" stroke-width="3"/>
+      <text x="18" y="72" font-size="19" font-weight="700" fill="#16181d">agent standing context:</text>
+      <rect x="18" y="86" width="178" height="30" rx="5" fill="#eaf5f0" stroke="#2F9E6E" stroke-width="2"/><text x="28" y="107" font-size="16" font-family="monospace" fill="#16181d">search_tools</text>
+      <rect x="18" y="122" width="178" height="30" rx="5" fill="#eaf5f0" stroke="#2F9E6E" stroke-width="2"/><text x="28" y="143" font-size="16" font-family="monospace" fill="#16181d">describe_tool</text>
+      <rect x="18" y="158" width="178" height="30" rx="5" fill="#eaf5f0" stroke="#2F9E6E" stroke-width="2"/><text x="28" y="179" font-size="16" font-family="monospace" fill="#16181d">call_tool</text>
+      <text x="18" y="210" font-size="19" font-weight="700" fill="#2F9E6E">307 tokens. Total.</text>
+
+      <text x="274" y="118" font-size="16" fill="#454a55" text-anchor="middle">1. search</text>
+      <line x1="222" y1="132" x2="326" y2="132" stroke="#454a55" stroke-width="3" marker-end="url(#ar3)"/>
+
+      <rect x="338" y="20" width="250" height="252" rx="10" fill="#fff" stroke="#2F9E6E" stroke-width="3"/>
+      <text x="356" y="52" font-size="19" font-weight="700" fill="#2F9E6E">TOOL INDEX</text>
+      <text x="356" y="76" font-size="17" fill="#454a55">all 85 tools, every server</text>
+      <g transform="translate(356,92)"><rect width="204" height="60" fill="url(#chipG)"/></g>
+      <rect x="452" y="116" width="8" height="8" rx="2" fill="#2F9E6E"/>
+      <circle cx="456" cy="120" r="10" fill="none" stroke="#2F9E6E" stroke-width="2"/>
+      <text x="356" y="196" font-size="17" fill="#454a55">never enters the agent's</text>
+      <text x="356" y="220" font-size="17" fill="#454a55">context window, and</text>
+      <text x="356" y="244" font-size="17" font-weight="700" fill="#16181d">nothing is ever discarded</text>
+
+      <text x="644" y="118" font-size="16" fill="#454a55" text-anchor="middle">2. top 5</text>
+      <line x1="596" y1="132" x2="692" y2="132" stroke="#454a55" stroke-width="3" marker-end="url(#ar3)"/>
+
+      <rect x="700" y="60" width="190" height="172" rx="10" fill="#fff" stroke="#2F9E6E" stroke-width="3"/>
+      <text x="718" y="92" font-size="19" font-weight="700" fill="#2F9E6E">EXPANDED</text>
+      <g transform="translate(718,104)"><rect width="130" height="26" fill="url(#chipG2)"/></g>
+      <text x="718" y="164" font-size="17" fill="#454a55">3. describe, then call</text>
+      <text x="718" y="196" font-size="19" font-weight="700" fill="#16181d">1,767 tok / task</text>
+
+      <polyline points="795,236 795,292 470,292 470,278" fill="none" stroke="#2F9E6E" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#ar3g)"/>
+      <text x="488" y="322" font-size="18" font-weight="700" fill="#2F9E6E">after a miss the agent can simply search again</text>
+
+      <rect x="906" y="60" width="234" height="172" rx="10" fill="#eaf5f0" stroke="#2F9E6E" stroke-width="2"/>
+      <text x="924" y="94" font-size="19" font-weight="700" fill="#16181d">Standing cost is</text>
+      <text x="924" y="120" font-size="19" font-weight="700" fill="#16181d">O(1) in servers.</text>
+      <text x="924" y="154" font-size="17" fill="#454a55">Three schemas whether</text>
+      <text x="924" y="178" font-size="17" fill="#454a55">you connect six servers</text>
+      <text x="924" y="202" font-size="17" fill="#454a55">or six hundred.</text>
+    </svg>
+  </div>
+  <div class="notes">The agent fetches each schema at the moment it needs it, which is how Anthropic's tool search, Cloudflare's Code Mode and MCP-Zero's active tool discovery all work. Point at the dashed return arrow. It is the one structural difference from sub-agent routing, and the agent's ability to recover depends on it.</div>
+</section>
+
+<!-- 34 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; the scaling argument</div>
+  <h2>The number that decides the architecture</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th>servers connected</th><th class="cflat">flat</th><th class="csub">subagent</th><th class="cgate">gateway</th></tr>
+      <tr><td style="text-align:left">6 (this deployment)</td><td>20,284</td><td>627</td><td class="win">307</td></tr>
+      <tr><td style="text-align:left">12</td><td>40,568</td><td>1,254</td><td class="win">307</td></tr>
+      <tr><td style="text-align:left">25</td><td>84,516</td><td>2,612</td><td class="win">307</td></tr>
+      <tr><td style="text-align:left">50</td><td class="bad">169,033</td><td>5,225</td><td class="win">307</td></tr>
+      <tr><td style="text-align:left">100</td><td class="bad">338,066</td><td>10,450</td><td class="win">307</td></tr>
+      <tr><td style="text-align:left">500</td><td class="bad">1,690,333</td><td>52,250</td><td class="win">307</td></tr>
+    </table>
+    <p style="margin-top:22px">Flat exposure exceeds a 200K window at about <strong>59 servers</strong>. Sub-agent routing pushes the ceiling out roughly 32x and still grows without bound. The <strong>gateway column never moves</strong> as you add servers, and every major vendor converged on this shape within about a year.</p>
+  </div>
+  <div class="src"><b>Measured:</b> the 6-server row. <b>Derived:</b> rows 12 to 500 extrapolate the average server size of this corpus (3,381 tokens, 105 tokens per card). Real servers vary by an order of magnitude, so read the shape of the columns, not the digits.</div>
+  <div class="notes">Insist on the distinction between the measured row and the extrapolated ones. A learner who quotes the 500-server number as a measurement has missed the methodological point of the whole session. The gateway column holds by construction rather than by estimation. Whatever the token backend charges for three meta-tool schemas, it charges once, and adding servers never changes it. Changing the tokenizer does not touch that claim.</div>
+</section>
+
+<!-- 35 -->
+<section class="slide predict">
+  <div class="kicker">Pause and predict &middot; 3 of 3</div>
+  <div class="body">
+    <h1>The gateway sees 5 candidates. Flat sees all 85.</h1>
+    <div class="rule"></div>
+    <div class="box">
+      Flat exposure scored <strong>70%</strong> top-1 and <strong>90%</strong> top-5.<br><br>
+      What does the gateway score, on the same 40 tasks with the same selector?<br><br>
+      Higher, lower, or the same? Commit before the next slide.
+    </div>
+  </div>
+  <div class="notes"><b>Most rooms say lower</b>, on the reasonable intuition that showing the model less can only hurt. The answer is exactly the same, and the harness causes that rather than the design. This slide sets up slide 37, where the methodology work happens.</div>
+</section>
+
+<!-- 36 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; all three, same tasks, same selector</div>
+  <h2>Equal accuracy at one eleventh the cost</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <table>
+      <tr><th>topology</th><th>standing</th><th>ctx %</th><th>avg / task</th><th>top-1</th><th>top-5</th><th>unrecov.</th><th>trips</th></tr>
+      <tr class="f"><td>flat</td><td>20,284</td><td>10.1%</td><td>20,284</td><td>70%</td><td>90%</td><td class="win">0</td><td class="win">1</td></tr>
+      <tr class="s"><td>subagent</td><td>627</td><td>0.3%</td><td>5,614</td><td>62%</td><td>85%</td><td class="bad">5</td><td>2</td></tr>
+      <tr class="g"><td>gateway</td><td class="win">307</td><td class="win">0.2%</td><td class="win">1,767</td><td class="win">70%</td><td class="win">90%</td><td class="win">0</td><td>3</td></tr>
+    </table>
+    <div class="statrow" style="margin-top:24px">
+      <div class="stat gate"><h4>gateway vs flat, standing</h4><div class="bignum" style="font-size:56px">66x</div><div class="numlabel">cheaper</div></div>
+      <div class="stat gate"><h4>gateway vs flat, per task</h4><div class="bignum" style="font-size:56px">11.5x</div><div class="numlabel">cheaper</div></div>
+      <div class="stat gate"><h4>unrecoverable failures</h4><div class="bignum" style="font-size:56px">0</div><div class="numlabel">of 40, same as the baseline</div></div>
+    </div>
+  </div>
+  <div class="src"><b>Measured:</b> all figures from the same harness, BM25 selector, k=5, 40 tasks. Token counts are a deterministic function of the schemas under the stated backend: the 3.6-chars-per-token estimator by default, exact BPE if <code>tiktoken</code> is installed.</div>
+  <div class="notes">Do not celebrate. Go straight to the next slide, which explains why the accuracy tie is not evidence of anything. A room that applauds this table has learned to over-read its own results.</div>
+</section>
+
+<!-- 37 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; an artifact you must not gloss over</div>
+  <h2>Why the accuracy tie is not a result</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <p style="font-size:23px">Both topologies rank over the <em>same</em> full tool index with the <em>same</em> BM25 scorer. The gateway's retrieval step and flat exposure's selection step are literally the same computation. Of course they agree. Reporting the tie as a finding would mislead the reader.</p>
+    <p style="margin-top:16px;font-size:23px">What the harness cannot model is the thing that would separate them: a real model reading 85 schemas suffers attention dilution that BM25 does not. That is the effect GitHub measured at <strong>2 to 5 points</strong> of resolution rate. Anthropic put it much larger: with tool search on, <strong>Opus 4 went from 49% to 74%</strong> on their MCP evaluations, and definition tokens fell by over 85 percent.</p>
+    <div class="quote" style="margin-top:18px;font-size:26px;padding:18px 24px">Equal accuracy at one eleventh the token cost sets a <em>floor</em> on the gateway's benefit. Published evaluations with real models report the accuracy rising as well.</div>
+  </div>
+  <div class="src"><b>External:</b> Anthropic tool search documentation (49% to 74% for Opus 4, 85%+ reduction in definition tokens); GitHub Copilot engineering, November 2025.</div>
+  <div class="notes">Say the notebook's closing line out loud. Tell them to name which part of a result comes from their instrument, every time. That habit will outlast every number in this deck.</div>
+</section>
+
+<!-- 38 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; the risk moved, it did not vanish</div>
+  <h2>The retriever is now your critical path</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <table class="tight">
+          <tr><th>k</th><th>hit@k</th><th>avg tokens</th></tr>
+          <tr><td>1</td><td>70%</td><td>593</td></tr>
+          <tr><td>3</td><td>88%</td><td>1,228</td></tr>
+          <tr><td class="win">5</td><td class="win">90%</td><td class="win">1,767</td></tr>
+          <tr><td>10</td><td>98%</td><td>3,293</td></tr>
+          <tr><td>20</td><td>100%</td><td>6,479</td></tr>
+          <tr><td>85</td><td>100%</td><td class="bad">24,340</td></tr>
+        </table>
+      </div>
+      <div>
+        <p style="font-size:23px">Larger k buys recall and costs tokens. At <strong>k = 85 you have reinvented flat exposure</strong>, with a search round trip on top. The two designs sit at opposite ends of one dial rather than being rival philosophies.</p>
+        <div class="caveat" style="margin-top:18px;font-size:20px"><b>The trap.</b> It is tempting to report hit@k at whatever k flatters your system. Larger shortlists look better simply because they contain more things. "How Many Tools Should an LLM Agent See? A Chance-Corrected Answer" (arXiv:2605.24660) addresses this with a Bits-over-Random metric: does success at this depth beat random selection at the same depth?</div>
+      </div>
+    </div>
+  </div>
+  <div class="src"><b>Measured:</b> gateway k sweep on 40 tasks. <b>Note:</b> the k=85 row exceeds flat's 20,284 because the gateway also pays for search summaries.</div>
+  <div class="notes">If time is short this is a cuttable slide, but the chance-correction point is the single most useful methodological import from the retrieval literature, so try to keep at least the caveat box. Exercise 3 in notebook 04 has learners implement Bits-over-Random and find where the retriever stops adding information over random selection.</div>
+</section>
+
+<!-- 39 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; where retrieval misses</div>
+  <h2>Every miss is a vocabulary mismatch</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th>task</th><th style="text-align:left">the user said</th><th style="text-align:left">the schema said</th></tr>
+      <tr><td>#36</td><td style="text-align:left">"vibration channels I can analyze"</td><td style="text-align:left">sensor fields</td></tr>
+      <tr><td>#4</td><td style="text-align:left">"how far back does the telemetry go"</td><td style="text-align:left">timestamp span</td></tr>
+      <tr><td>#16</td><td style="text-align:left">"name mentions 'patch'"</td><td style="text-align:left">substring search over the catalog</td></tr>
+      <tr><td>#1</td><td style="text-align:left">"which sites do we have data for"</td><td style="text-align:left">site identifiers</td></tr>
+    </table>
+    <p style="margin-top:22px">Nothing is wrong with either side. This is the classic lexical-gap problem, and it is why production gateways use embeddings rather than BM25. We use BM25 here because you can <em>see</em> why it failed. A better number you cannot inspect teaches less.</p>
+  </div>
+  <div class="src"><b>Measured:</b> 4 of 40 tasks where the gold tool never entered the gateway's top-5.</div>
+  <div class="notes">Pre-empt the question that always comes: why not embeddings? Answer honestly. In production, use them. In a teaching harness, an inspectable retriever whose every decision can be attributed to a term is worth several points of recall. Exercise 1 in notebook 04 has learners close the gap with query-side synonym expansion, then state the maintenance cost of the synonym list.</div>
+</section>
+
+<!-- 40 -->
+<section class="slide">
+  <div class="kicker">Key insight 3 of 3</div>
+  <h2>The property we were protecting</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th style="text-align:left"></th><th class="cflat">flat</th><th class="csub">subagent</th><th class="cgate">gateway</th></tr>
+      <tr><td style="text-align:left">standing cost</td><td>O(tools)</td><td>O(servers)</td><td class="win">O(1)</td></tr>
+      <tr><td style="text-align:left">catalog reachable after a bad guess</td><td>yes</td><td class="bad">no</td><td class="win">yes</td></tr>
+      <tr><td style="text-align:left">failure mode</td><td>expensive but safe</td><td class="bad">silent, permanent</td><td class="win">bad search, retryable</td></tr>
+    </table>
+    <p style="margin-top:20px">Rephrasing recovers <strong>3 of the gateway's 4 misses</strong> (tasks 4, 16 and 36). Under sub-agent routing there is no second search at all: the sub-agent cannot see the tool it was never given.</p>
+    <div class="quote" style="margin-top:20px;font-size:27px">The gateway reads the candidate tool schemas and then picks a tool. The sub-agent router picks a server first and reads schemas afterwards.</div>
+  </div>
+  <div class="src"><b>Measured:</b> four rephrasings tried; three turned a miss into a top-5 hit. The fourth (task 35) rephrased a query that had already hit and turned it into a miss, which is worth showing rather than hiding.</div>
+  <div class="notes">Carry away one pattern. Read the information first, then decide. Engineers already know it as late binding, as lazy loading and as JIT compilation. Mention that one rephrasing made things worse. The agent can retry and may still fail, and sub-agent routing cannot retry at all.</div>
+</section>
+
+<!-- 41 -->
+<section class="slide">
+  <div class="kicker">Part 4 &middot; the costs nobody puts in the diagram</div>
+  <h2>Three, and they are real</h2>
+  <div class="rule" style="background:#2F9E6E"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <h3>Latency</h3>
+        <p style="font-size:21px">Search, describe, call. Three round trips where flat needs one. For a short task the routing overhead can exceed the work.</p>
+      </div>
+      <div>
+        <h3>A component to maintain</h3>
+        <p style="font-size:21px">The index must stay synchronized with the servers. A tool added and not reindexed does not exist as far as the agent is concerned. ScaleMCP (arXiv:2505.06416) addresses exactly this, by keeping the index in sync automatically.</p>
+      </div>
+      <div>
+        <h3>A trust chokepoint</h3>
+        <p style="font-size:21px">Every call now flows through one component that indexes attacker-controlled text. Tool poisoning, malicious instructions hidden in tool metadata, is a live finding against most major clients (arXiv:2503.23278).</p>
+      </div>
+    </div>
+    <div class="quote" style="margin-top:26px;font-size:25px">The gateway's advantage grows with conversation length, because standing cost is what gets re-sent every turn. Its disadvantage is worst on one-shot tasks, where you pay three round trips to save 18,000 tokens you would only have paid once.</div>
+  </div>
+  <div class="notes">Give the honest deployment advice: if your agent answers single questions and exits, the gateway may be the wrong choice on latency alone. If it holds twenty-turn debugging sessions, the standing cost dominates and the gateway wins by a wide margin. Notebook 04 has the round-trip overhead table by task length.</div>
+</section>
+
+<!-- 42 -->
+<section class="slide divider">
+  <div class="kicker">Part 5 of 5</div>
+  <h1>Choose, and defend the choice</h1>
+  <p>Notebook 05. Turning three measurements into a decision, and stating what would change it.</p>
+  <div class="notes">Fifteen minutes. Architecture talks usually skip this part, and it is why this is an education submission rather than a product pitch.</div>
+</section>
+
+<!-- 43 -->
+<section class="slide">
+  <div class="kicker">Part 5 &middot; the argument in three panels</div>
+  <h2>Cost, quality, safety</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <div class="cols">
+      <div>
+        <h3 style="font-size:21px">STANDING TOKENS (log)</h3>
+        <div class="bars" style="margin-top:14px">
+          <div class="barrow"><div class="barlab cflat" style="width:96px;font-size:19px">flat</div><div class="bartrack" style="height:32px"><div class="barfill bflat" style="width:100%"></div></div><div class="barval" style="width:82px;font-size:19px">20,284</div></div>
+          <div class="barrow"><div class="barlab csub" style="width:96px;font-size:19px">subagent</div><div class="bartrack" style="height:32px"><div class="barfill bsub" style="width:65%"></div></div><div class="barval" style="width:82px;font-size:19px">627</div></div>
+          <div class="barrow"><div class="barlab cgate" style="width:96px;font-size:19px">gateway</div><div class="bartrack" style="height:32px"><div class="barfill bgate" style="width:58%"></div></div><div class="barval" style="width:82px;font-size:19px">307</div></div>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:21px">GOLD TOOL IN TOP-5</h3>
+        <div class="bars" style="margin-top:14px">
+          <div class="barrow"><div class="barlab cflat" style="width:96px;font-size:19px">flat</div><div class="bartrack" style="height:32px"><div class="barfill bflat" style="width:90%"></div></div><div class="barval" style="width:62px;font-size:19px">90%</div></div>
+          <div class="barrow"><div class="barlab csub" style="width:96px;font-size:19px">subagent</div><div class="bartrack" style="height:32px"><div class="barfill bsub" style="width:85%"></div></div><div class="barval" style="width:62px;font-size:19px">85%</div></div>
+          <div class="barrow"><div class="barlab cgate" style="width:96px;font-size:19px">gateway</div><div class="bartrack" style="height:32px"><div class="barfill bgate" style="width:90%"></div></div><div class="barval" style="width:62px;font-size:19px">90%</div></div>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:21px">UNRECOVERABLE, OF 40</h3>
+        <div class="bars" style="margin-top:14px">
+          <div class="barrow"><div class="barlab cflat" style="width:96px;font-size:19px">flat</div><div class="bartrack" style="height:32px"><div class="barfill bflat" style="width:0%"></div></div><div class="barval" style="width:52px;font-size:19px">0</div></div>
+          <div class="barrow"><div class="barlab csub" style="width:96px;font-size:19px">subagent</div><div class="bartrack" style="height:32px"><div class="barfill bsub" style="width:100%"></div></div><div class="barval" style="width:52px;font-size:19px">5</div></div>
+          <div class="barrow"><div class="barlab cgate" style="width:96px;font-size:19px">gateway</div><div class="bartrack" style="height:32px"><div class="barfill bgate" style="width:0%"></div></div><div class="barval" style="width:52px;font-size:19px">0</div></div>
+        </div>
+      </div>
+    </div>
+    <p style="margin-top:30px">Read left to right. The gateway holds <strong>66x</strong> less standing context, matches retrieval quality and adds no unrecoverable failures. <strong>A bar chart only states the claim.</strong> The next two slides test how much weight it bears.</p>
+  </div>
+  <div class="src"><b>Measured:</b> panel 1 on a log scale, matching <code>figures/topology_comparison.png</code> from notebook 05.</div>
+  <div class="notes">Warn about the log scale explicitly: on a linear axis the subagent and gateway bars would both be invisible next to flat. Someone in the room will screenshot this panel, so it needs to be readable out of context, which is why the numbers are printed beside the bars.</div>
+</section>
+
+<!-- 44 -->
+<section class="slide">
+  <div class="kicker">Part 5 &middot; uncertainty</div>
+  <h2>Forty tasks cannot separate these on accuracy</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th>topology</th><th>top-1</th><th style="text-align:left">95% bootstrap CI</th></tr>
+      <tr class="f"><td>flat</td><td>70%</td><td style="text-align:left">[55%, 85%]</td></tr>
+      <tr class="s"><td>subagent</td><td>62%</td><td style="text-align:left">[48%, 78%]</td></tr>
+      <tr class="g"><td>gateway</td><td>70%</td><td style="text-align:left">[55%, 85%]</td></tr>
+    </table>
+    <p style="margin-top:18px;font-size:23px">The intervals overlap heavily. Anyone who reports a bare percentage difference here, without an interval, is overclaiming. Reporting the overlap costs us nothing, because the argument never rested on these numbers.</p>
+    <div class="quote" style="margin-top:16px;font-size:23px;padding:16px 22px">The gateway's case rests on two quantities we <strong>computed rather than sampled</strong>. Standing cost runs 66x lower and follows from the schemas under a stated token backend. Unrecoverable failures run zero against five, by construction.</div>
+  </div>
+  <div class="src"><b>Measured:</b> 4,000 bootstrap resamples, seed 0, over the same 40 tasks.</div>
+  <div class="notes">This slide is where a sceptical NeurIPS audience decides whether to trust the rest. Volunteer that the headline accuracy comparison is not significant, then explain why the argument holds anyway. That persuades a sceptic more than a significant result would. State the general rule out loud. Say which of your numbers you estimated and which you computed.</div>
+</section>
+
+<!-- 45 -->
+<section class="slide">
+  <div class="kicker">Part 5 &middot; the decision rule</div>
+  <h2>Keyed to your deployment, not to fashion</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th style="text-align:left">scenario</th><th>tools</th><th>servers</th><th>turns</th><th style="text-align:left">choose</th></tr>
+      <tr><td style="text-align:left">Single-purpose vibration assistant</td><td>8</td><td>1</td><td>3</td><td style="text-align:left" class="cflat"><b>flat</b>, do nothing</td></tr>
+      <tr><td style="text-align:left">This AssetOpsBench deployment</td><td>85</td><td>6</td><td>12</td><td style="text-align:left" class="cgate"><b>gateway</b></td></tr>
+      <tr><td style="text-align:left">Enterprise agent, no ML platform team</td><td>120</td><td>9</td><td>8</td><td style="text-align:left" class="csub"><b>subagent</b>, gate the writes</td></tr>
+      <tr><td style="text-align:left">Terminal coding agent, many servers</td><td>400</td><td>25</td><td>20</td><td style="text-align:left" class="cgate"><b>gateway</b></td></tr>
+    </table>
+    <div class="quote flatc" style="margin-top:24px;font-size:25px">Note row one. Below about 15 tools, build nothing. Teams go wrong more often by building one of these three than by picking the wrong one.</div>
+  </div>
+  <div class="src"><b>Source:</b> <code>recommend()</code> in notebook 05, keyed to tool count, index capacity, average turns and presence of write tools.</div>
+  <div class="notes">Row three is the interesting one. If you have no capacity to build and synchronize a retrieval index, the gateway is not available to you, and sub-agent routing becomes the right choice despite its failure mode, provided you gate state-changing tools behind explicit confirmation. A team with no capacity to run an index cannot follow advice that assumes one.</div>
+</section>
+
+<!-- 46 -->
+<section class="slide">
+  <div class="kicker">Part 5 &middot; threats to validity</div>
+  <h2>State these before anyone asks</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <table class="tight">
+      <tr><th style="text-align:left">threat</th><th style="text-align:left">effect on the result</th></tr>
+      <tr><td style="text-align:left">BM25 substitutes for a language model</td><td style="text-align:left"><b>flat is flattered</b>; a real model suffers attention dilution BM25 does not</td></tr>
+      <tr><td style="text-align:left">40 tasks, single annotator</td><td style="text-align:left">wide intervals; per-tier numbers rest on 8 to 18 items</td></tr>
+      <tr><td style="text-align:left">One corpus, one domain</td><td style="text-align:left">industrial asset ops may not generalize to web automation</td></tr>
+      <tr><td style="text-align:left">Token estimator, not exact BPE</td><td style="text-align:left">absolute counts shift a few percent; ratios are stable</td></tr>
+      <tr><td style="text-align:left">Hand-off drift is not modelled</td><td style="text-align:left"><b>subagent is flattered</b>; real hand-offs lose information</td></tr>
+      <tr><td style="text-align:left">Tasks and corpus curated by the same author</td><td style="text-align:left">possible unconscious alignment between utterance and schema wording</td></tr>
+    </table>
+    <p style="margin-top:22px">Threat one matters most, and it cuts <em>in our favour</em>, so we state it loudly. We would owe a threat that cut the other way exactly the same prominence.</p>
+  </div>
+  <div class="notes">Each threat in the notebook ships with a remedy: bootstrap the CIs, install tiktoken, recruit a second annotator, re-extract against your own servers, instrument a real multi-agent run. Capstone exercise 2 asks learners to kill one threat and report whether any conclusion moved. Usually none does, which is itself worth knowing.</div>
+</section>
+
+<!-- 47 -->
+<section class="slide">
+  <div class="kicker">Takeaways</div>
+  <h2>Five, in order of how long they will stay true</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <ol>
+      <li><strong>Measure before you architect.</strong> Counting the tokens told us more than choosing a design would have.</li>
+      <li><strong>Connecting servers creates problems no server has.</strong> Six well-designed servers produced six ways to say "list the sensors". No author made a mistake.</li>
+      <li><strong>Ask whether the agent can recover from a failure.</strong> Sub-agent routing looked competitive on accuracy while it failed silently and permanently on easy tasks that both other topologies answered correctly at rank one.</li>
+      <li><strong>Read the information before you decide.</strong> The gateway looks at the candidate tool schemas first and picks a tool second.</li>
+      <li><strong>"Is MCP dead?" was the wrong question.</strong> Flat tool exposure is what stopped scaling. Ask what was measured, and what conclusion actually follows.</li>
+    </ol>
+  </div>
+  <div class="notes">Land on item 4 and item 5. If a learner can explain to a colleague, in five minutes and without slides, why connecting a well-designed MCP server can make their agent worse, they have the lecture. Notebook 05 makes that a graded exercise, with the constraint that they may not use the word "context".</div>
+</section>
+
+<!-- 48 -->
+<section class="slide">
+  <div class="kicker">Where this goes next</div>
+  <h2>A fourth direction, past routing altogether</h2>
+  <div class="rule"></div>
+  <div class="top">
+    <p style="font-size:23px">All three topologies answer the same question: <em>which tool should the agent see next?</em> Flat shows everything, the sub-agent router chooses before it reads any schema, the gateway chooses after. None of them asks what the chosen action would actually <strong>do</strong>.</p>
+    <div class="quote" style="margin-top:16px;font-size:25px;padding:16px 22px">MCP-Cosmos gives an MCP agent a generative <strong>world model</strong>. The agent simulates candidate action sequences first and runs one of them afterwards.</div>
+    <div class="cols" style="margin-top:18px">
+      <div>
+        <h3 style="font-size:20px">Bring Your Own World Model</h3>
+        <p style="font-size:19px">The simulator is pluggable rather than fixed, so a deployment supplies a model of its own environment.</p>
+      </div>
+      <div>
+        <h3 style="font-size:20px">Execution Quality</h3>
+        <p style="font-size:19px">A metric over what the agent did, not only whether the final answer matched. The same shift in emphasis as our unrecoverable-failure column.</p>
+      </div>
+      <div>
+        <h3 style="font-size:20px">Not a solved thing</h3>
+        <p style="font-size:19px">An open direction, not a fourth row in the table. We did not measure it on this corpus and we do not claim it beats the gateway.</p>
+      </div>
+    </div>
+  </div>
+  <div class="src" style="padding-top:10px"><b>Source:</b> Ganapavarapu, G., Patel, D. MCP-Cosmos: World Model-Augmented Agents for Complex Task Execution in MCP Environments. arXiv:2605.09131, 2026.</div>
+  <div class="notes">Keep this short and keep it honest. Make the structural point. Every topology in this lecture <i>chooses</i> a tool, and choosing has a ceiling, because the right tool can still perform the wrong action. Simulating before executing is a different axis, and the authors' own work is heading there. Do not let it become a product pitch. Say that we did not measure it on this corpus, that a world model can itself be wrong, and that a simulator which errs in the same direction as the agent helps nobody. If the room is short on time this is the first slide to cut.</div>
+</section>
+
+<!-- 49 -->
+<section class="slide" style="padding:44px 46px 44px 46px">
+  <div class="kicker" style="margin-bottom:10px">References</div>
+  <h2 style="font-size:38px">Sources for every number in this deck</h2>
+  <div class="rule" style="margin:12px 0 16px 0"></div>
+  <div class="top refs" style="gap:24px;padding-top:0">
+    <div>
+      <h3>Our own work</h3>
+      <ul>
+        <li>Patel, D. et al. AssetOpsBench: Benchmarking AI Agents for Industrial Asset Operations. KDD 2026 (Datasets &amp; Benchmarks Track); arXiv:2506.03828.</li>
+        <li>Patel, D., Shyalika, C., Lin, S., Biswas, P. Building Reliable Industrial Agents with MCP: A Hands-on AssetOpsBench Tutorial for AI-Driven Operations. KDD 2026 hands-on tutorial, Jeju, Korea, 11 August 2026.</li>
+        <li>Li, Y., Feng, T., Chen, Y., Tsai, C-Y., Sun, Y., Das, A., El Maghraoui, K., Lin, S., Patel, D. PHMForge: Evaluating LLM Agents on Industrial Prognostics through MCP-Native, Algorithm-Grounded Tools. arXiv:2604.01532, 2026.</li>
+        <li>Ganapavarapu, G., Patel, D. MCP-Cosmos: World Model-Augmented Agents for Complex Task Execution in MCP Environments. arXiv:2605.09131, 2026.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Papers</h3>
+      <ul>
+        <li>RAG-MCP, arXiv:2505.03275</li>
+        <li>MCP-Zero, arXiv:2506.01056</li>
+        <li>ScaleMCP, arXiv:2505.06416</li>
+        <li>LiveMCPBench, arXiv:2508.01780 (70 servers, 527 tools)</li>
+        <li>MCP-Universe, arXiv:2508.14704</li>
+        <li>MCP-Bench, arXiv:2508.20453</li>
+        <li>MCP security landscape, arXiv:2503.23278</li>
+        <li>Tool-to-Agent Retrieval, arXiv:2511.01854</li>
+        <li>Why Do Multi-Agent LLM Systems Fail?, arXiv:2503.13657</li>
+        <li>Chance-corrected tool count, arXiv:2605.24660</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Vendor and standards</h3>
+      <ul>
+        <li>Anthropic tool search: degrades above 30 to 50 tools; definition tokens cut 85%+; Opus 4 from 49% to 74% on MCP evaluations</li>
+        <li>Anthropic five-server developer setup: 58 tools, ~55K tokens</li>
+        <li>Anthropic code execution with MCP: 150,000 to 2,000 tokens on one workflow, 98.7%</li>
+        <li>Cloudflare Code Mode: 2,500+ endpoints as tools, 1.17M tokens, collapsed to ~1,000</li>
+        <li>GitHub Copilot, Nov 2025: 40 tools versus a curated 13 costs 2 to 5 points on SWE-bench Verified and SWE-Lancer</li>
+        <li>MCP donated to the Agentic AI Foundation, Linux Foundation, 9 Dec 2025; spec revision 2026-07-28; A2A joined 17 Aug 2026</li>
+      </ul>
+    </div>
+  </div>
+  <div class="src"><b>Corpus:</b> AssetOpsBench, github.com/IBM/AssetOpsBench, six MCP servers, 85 tools. Measured figures come from <code>mcpctx</code>, 40 tasks, BM25, k=5. Token counts are a deterministic function of the schemas under the stated backend: the 3.6-chars-per-token estimator, or exact BPE with <code>tiktoken</code>.</div>
+  <div class="notes">The first column is ours, and it is listed first so nobody has to discover that later. Say out loud what each one supplies: AssetOpsBench is the corpus and the framework that already ships two of the three topologies, the KDD tutorial is where "is MCP dead?" was asked, PHMForge is independent-of-this-deck evidence that failures concentrate in orchestration rather than domain reasoning, and MCP-Cosmos is the forward direction on the previous slide. Then point learners at LiveMCPBench, MCP-Universe and MCP-Bench as the places to take this next. All three date from 2025 to 2026 and all three measure tool selection at scale. The methods thread is RAG-MCP, MCP-Zero, ScaleMCP and Tool-to-Agent Retrieval.</div>
+</section>
+
+<!-- 50 -->
+<section class="slide title">
+  <div class="body">
+    <div class="kicker">Run it yourself</div>
+    <h1 style="font-size:52px">Five notebooks. No API key.<br>No network. No running servers.</h1>
+    <div class="rule"></div>
+    <p style="font-size:26px;line-height:1.5">01 measure the tool tax &middot; 02 the baseline, measured fairly &middot; 03 one sub-agent per server &middot; 04 the MCP gateway &middot; 05 choosing a topology</p>
+    <p class="sub" style="font-size:24px">Point <code style="background:#2a2f38;color:#cfd4de">scripts/extract_corpus.py</code> at the servers you actually use, rerun 01 and 04, and find out where your own deployment sits on the scaling curve.</p>
+  </div>
+  <div class="notes">Close by asking the room the capstone question: what would you change on Monday? Take three answers. The most common are "disconnect tsfm", "turn on read-only mode", and "count our tokens before arguing about architecture", and all three are correct.</div>
+</section>
+
+
+</div>
+
+<div id="bar"></div>
+<div id="counter"></div>
+<div id="help">arrows / space &middot; p = notes</div>
+
+<script>
+(function(){
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var i = 0, n = slides.length;
+  var bar = document.getElementById('bar');
+  var counter = document.getElementById('counter');
+  var stage = document.getElementById('stage');
+
+  function show(k){
+    i = Math.max(0, Math.min(n - 1, k));
+    slides.forEach(function(s, j){ s.classList.toggle('on', j === i); });
+    bar.style.width = (n > 1 ? (i / (n - 1)) * 100 : 100) + '%';
+    counter.textContent = (i + 1) + ' / ' + n;
+    try { location.hash = '#' + (i + 1); } catch (e) {}
+  }
+  function fit(){
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    stage.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit);
+
+  document.addEventListener('keydown', function(e){
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === ' ' || k === 'PageDown'){ e.preventDefault(); show(i + 1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp'){ e.preventDefault(); show(i - 1); }
+    else if (k === 'Home'){ e.preventDefault(); show(0); }
+    else if (k === 'End'){ e.preventDefault(); show(n - 1); }
+    else if (k === 'p' || k === 'P'){ document.body.classList.toggle('shownotes'); }
+    else if (k === 'f' || k === 'F'){
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+      else if (document.exitFullscreen) document.exitFullscreen();
+    }
+  });
+  document.addEventListener('click', function(e){
+    if (e.clientX < window.innerWidth * 0.25) show(i - 1); else show(i + 1);
+  });
+
+  var start = parseInt((location.hash || '#1').slice(1), 10);
+  fit();
+  show(isNaN(start) ? 0 : start - 1);
+})();
+</script>
+</body>
+</html>
