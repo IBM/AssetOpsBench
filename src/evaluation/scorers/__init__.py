@@ -15,7 +15,7 @@ or more ``Scorer`` s; scorers fall into three families:
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from ..models import Scenario, ScorerResult
 
@@ -30,9 +30,7 @@ def register(name: str, scorer: Scorer) -> None:
 
 def get(name: str) -> Scorer:
     if name not in _REGISTRY:
-        raise KeyError(
-            f"unknown scorer {name!r}; registered: {sorted(_REGISTRY)}"
-        )
+        raise KeyError(f"unknown scorer {name!r}; registered: {sorted(_REGISTRY)}")
     return _REGISTRY[name]
 
 
@@ -44,10 +42,14 @@ def names() -> list[str]:
 # modules are importable but register no scorers until an
 # implementation is filled in.  LLM-As-Judge is registered explicitly
 # via :func:`evaluation.scorers.llm_judge.install`.
-from . import code_based  # noqa: E402,F401
-from . import semantic  # noqa: E402,F401
-from .static_json import install as _install_static_json  # noqa: E402
-from .fmea import install as _install_fmea  # noqa: E402
+from . import (
+    code_based,  # noqa: F401
+    semantic,  # noqa: F401
+)
+from .fmea import install as _install_fmea
+from .history_evidence import install as _install_history_evidence
+from .static_json import install as _install_static_json
 
 _install_static_json()
 _install_fmea()
+_install_history_evidence()
