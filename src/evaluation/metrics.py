@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from typing import Any
 
 from .models import AggregateOps, OpsMetrics, PersistedTrajectory, ScenarioResult
+
+# OpenAI-style snapshot suffix, e.g. ``gpt-4o-2024-08-06``.
+_DASHED_DATE_SUFFIX = re.compile(r"-\d{4}-\d{2}-\d{2}$")
 
 # USD per 1M tokens, rough public list-prices.  None when unknown.  Used
 # only for the optional ``est_cost_usd`` rollup; consumers should treat
@@ -174,8 +178,9 @@ def _estimate_cost_components(
 
 def _normalize_model(model: str) -> str:
     # Strip provider prefixes like ``litellm_proxy/anthropic/`` and
-    # version suffixes like ``-20250101``.
+    # version suffixes like ``-20250101`` or ``-2025-01-01``.
     tail = model.rsplit("/", 1)[-1].lower()
+    tail = _DASHED_DATE_SUFFIX.sub("", tail)
     parts = tail.split("-")
     if parts and parts[-1].isdigit() and len(parts[-1]) >= 6:
         parts = parts[:-1]
