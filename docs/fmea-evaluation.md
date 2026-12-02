@@ -27,7 +27,7 @@ Run the MiniMax FMEA evaluation with:
 
 ```bash
 uv run evaluate \
-  --trajectories "../stirrup_agent/tokenrouter-MiniMax-M3 \
+  --trajectories "../stirrup_agent/tokenrouter-MiniMax-M3" \
   --scenarios "../scenarios_data" \
   --scenario-ids fmea_all \
   --scorer-default fmea \

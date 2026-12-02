@@ -378,7 +378,7 @@ See [docs/observability.md](docs/observability.md) for span attribute reference,
 Offline scoring of saved trajectories against ground-truth scenarios. Three-stage flow:
 
 ```
-agent run  →  trajectory (run_id)  →  uv run evaluate  →  reports/<run_id>.json
+agent run  →  trajectory (run_id)  →  uv run evaluate  →  reports/_aggregate.json
 ```
 
 End-to-end against a ground-truth file:
@@ -396,7 +396,7 @@ uv run evaluate \
   --judge-model litellm_proxy/azure/gpt-5.4
 ```
 
-Output lands under `reports/` — one `<run_id>.json` per trajectory plus `_aggregate.json` for the rollup.
+Output is a single `reports/_aggregate.json` (change the directory with `--reports-dir`). It holds the totals and ops rollup, plus one entry per scored trajectory under `results`.
 
 > [!NOTE]
 > If `llm_judge` is used, `--judge-model` must not match the trajectory's `model`
