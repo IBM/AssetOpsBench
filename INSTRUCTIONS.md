@@ -144,7 +144,7 @@ See [MCP Servers](#mcp-servers) for available tools and [docs/mcp-servers.md](do
 
 ## MCP Servers
 
-Six FastMCP servers cover IoT data, TSFM model/feature catalogs and recipes, work orders, vibration diagnostics, failure-mode reasoning, and utility tools. They speak MCP over stdio and are spawned on-demand by the agent runners — no manual startup needed.
+Seven FastMCP servers cover IoT data, TSFM model/feature catalogs and recipes, work orders, vibration diagnostics, failure-mode reasoning, utility tools, and deterministic motor-interlock replay. They speak MCP over stdio and are spawned on-demand by the agent runners — no manual startup needed.
 
 | Server      | Tools | Categories               | Backing service                        |
 | ----------- | ----- | ------------------------ | -------------------------------------- |

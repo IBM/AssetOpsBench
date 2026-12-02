@@ -1,0 +1,1 @@
+A simulated pump skid has a local interlock that latches on fault and requires an explicit reset. Use the interlock replay tool with these scans, in order: start; fault injected; start. Report the final state, whether the motor is running, and whether the alarm is active. Return only the JSON object the tool returns, without the scans and tickMs fields.

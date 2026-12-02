@@ -10,6 +10,7 @@ Six FastMCP servers — five domain servers (`iot`, `fmsr`, `wo`, `tsfm`, `vibra
 - [wo — Work Order](#wo--work-order)
 - [tsfm — Time Series Model and Feature Catalogs](#tsfm--time-series-model-and-feature-catalogs)
 - [vibration — Vibration Diagnostics](#vibration--vibration-diagnostics)
+- [interlock — Motor Interlock Replay](#interlock--motor-interlock-replay)
 
 ## iot — IoT Asset Registry and Telemetry Records
 
@@ -345,3 +346,16 @@ uv run vibration-mcp-server
 ```
 
 They speak MCP over stdio, so they're idle until a client connects on stdin.
+
+## interlock — Motor Interlock Replay
+
+Deterministic replay of a simulated pump-skid interlock. A fault latches until an
+explicit reset, and a start issued while latched is dropped, so a command log entry
+is not evidence that the motor is running.
+
+| Tool | Reads/writes | Parameters | Returns |
+| --- | --- | --- | --- |
+| `replay` | read, cpu-centric | `steps`: list of `{command?: start / stop / reset, fault?: bool}` | `state`, `motorRunning`, `alarm`, `scans`, `tickMs` |
+
+Each step is one 50 ms scan. Within a scan the command is applied first and the
+fault latches afterwards. No database, network or device access is required.
