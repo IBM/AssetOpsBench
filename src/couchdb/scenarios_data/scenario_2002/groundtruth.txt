@@ -1,0 +1,1 @@
+{"state": "running", "motorRunning": true, "alarm": false}
