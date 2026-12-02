@@ -1,9 +1,12 @@
+import pytest
+
 from evaluation.scorers.static_json import (
     evaluate_static_json,
     evaluate_static_json_batch,
     flatten_answer,
     parse_structured_answer,
 )
+
 
 def test_parse_json_object_from_noisy_markdown_answer():
     raw = 'Answer:\n```json\n{"energy": 3, "material": 12}\n```'
@@ -378,6 +381,28 @@ def test_mode_response_checks_asset_id_and_domain_terms():
     assert "pump" in score.mode_required_terms
     assert "unreliable" in score.mode_required_terms
     assert score.mode_term_coverage == 1.0
+
+
+@pytest.mark.parametrize(
+    "model_value",
+    [
+        {"verdict": "No. PMP42144 is not a pump; the tag is Unreliable."},
+        ["No. PMP42144 is not a pump; the tag is Unreliable."],
+    ],
+    ids=["dict", "list"],
+)
+def test_mode_terms_match_case_insensitively_in_structured_values(model_value):
+    """Uppercase letters in a nested model value must not be dropped."""
+    score = evaluate_static_json(
+        {"response": "No - tag PMP42144 is unreliable, so it is not a pump."},
+        {"response": model_value},
+    )
+
+    assert "pmp42144" in score.mode_required_terms
+    assert "no" in score.mode_required_terms
+    assert score.mode_matched_terms == score.mode_required_terms
+    assert score.mode_term_coverage == 1.0
+    assert score.strict_exact_match_accuracy == 1.0
 
 
 def test_mode_requires_exactly_one_top_level_key():

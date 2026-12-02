@@ -477,7 +477,7 @@ def _normalize_text_for_terms(value: Any) -> str:
     if value is None:
         text = ""
     elif isinstance(value, (dict, list, tuple)):
-        text = json.dumps(value, sort_keys=True)
+        text = json.dumps(value, sort_keys=True).lower()
     else:
         text = str(value).strip().lower()
     text = re.sub(r"[^a-z0-9]+", " ", text)
