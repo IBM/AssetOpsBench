@@ -32,10 +32,16 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+
+if __package__:
+    from . import task_manifest
+else:  # Support direct script invocation.
+    import task_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -400,6 +406,7 @@ def run_evaluation(
     scenario_root: Path,
     report_dir: Path,
     dry_run: bool,
+    scorer_default: str = task_manifest.SCORER_DEFAULT,
 ) -> None:
     """Run the existing AssetOpsBench evaluator for one method."""
     cmd = [
@@ -411,7 +418,7 @@ def run_evaluation(
         "--scenarios",
         str(scenario_root),
         "--scorer-default",
-        "static_json",
+        scorer_default,
         "--reports-dir",
         str(report_dir),
     ]
@@ -763,6 +770,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="OpenClaw thinking level for openclaw_cli_agent (default: off).",
     )
     parser.add_argument(
+        "--scorer-default",
+        default=task_manifest.SCORER_DEFAULT,
+        help=(
+            "Default scorer passed to the evaluator "
+            f"(default: {task_manifest.SCORER_DEFAULT})."
+        ),
+    )
+    parser.add_argument(
+        "--task-manifest",
+        action="store_true",
+        help="Record SHA-256 task manifests and verify cached traces with --skip-existing.",
+    )
+    parser.add_argument(
         "--skip-existing",
         action="store_true",
         help="Skip a scenario if its expected trajectory file already exists.",
@@ -872,16 +892,44 @@ def main() -> None:
             trajectory_dir.mkdir(parents=True, exist_ok=True)
             report_dir.mkdir(parents=True, exist_ok=True)
 
+        manifest = (
+            task_manifest.TaskManifest(trajectory_dir) if args.task_manifest else None
+        )
+        verified_traces: set[Path] = set()
+        rubric_updates: dict[str, str | None] = {}
         for scenario_id in scenario_ids:
-            expected_trajectory = trajectory_dir / f"{method.agent_name}_{scenario_id}.json"
+            expected_trajectory = (
+                trajectory_dir / f"{method.agent_name}_{scenario_id}.json"
+            )
 
-            if args.skip_existing and expected_trajectory.exists():
+            if manifest is None and args.skip_existing and expected_trajectory.exists():
                 print(
                     f"Skipping scenario {scenario_id}; trajectory exists: {expected_trajectory}"
                 )
                 continue
 
             try:
+                if manifest is not None:
+                    scenario = scenario_dir_for_id(args.scenario_root, scenario_id)
+                    input_hash, rubric = task_manifest.fingerprints(
+                        scenario,
+                        method_for_run,
+                        scorer_default=args.scorer_default,
+                    )
+                    if args.skip_existing and expected_trajectory.exists():
+                        reason = manifest.cache_miss(
+                            scenario_id, expected_trajectory, input_hash
+                        )
+                        if reason is None:
+                            message = "inputs and trajectory match"
+                            if manifest.entries[scenario_id]["rubric_sha256"] != rubric:
+                                message += "; rubric/scorer changed, keeping trace for re-scoring"
+                                rubric_updates[scenario_id] = rubric
+                            print(f"Skipping scenario {scenario_id}; {message}")
+                            verified_traces.add(expected_trajectory)
+                            continue
+                        print(f"Re-running scenario {scenario_id}; {reason}")
+
                 validate_groundtruth_exists(args.scenario_root, scenario_id)
                 question = read_question(args.scenario_root, scenario_id)
 
@@ -892,14 +940,25 @@ def main() -> None:
                     dry_run=args.dry_run,
                 )
 
-                run_agent_for_scenario(
-                    method=method_for_run,
-                    scenario_id=scenario_id,
-                    question=question,
-                    trajectory_dir=trajectory_dir,
-                    scenario_root=args.scenario_root,
-                    dry_run=args.dry_run,
+                output = (
+                    task_manifest.fresh_trajectory(expected_trajectory)
+                    if manifest is not None and not args.dry_run
+                    else nullcontext(trajectory_dir)
                 )
+                with output as output_dir:
+                    run_agent_for_scenario(
+                        method=method_for_run,
+                        scenario_id=scenario_id,
+                        question=question,
+                        trajectory_dir=output_dir,
+                        scenario_root=args.scenario_root,
+                        dry_run=args.dry_run,
+                    )
+                if manifest is not None and not args.dry_run:
+                    manifest.record(
+                        scenario_id, expected_trajectory, input_hash, rubric
+                    )
+                    verified_traces.add(expected_trajectory)
             except Exception as exc:
                 print(
                     f"error: scenario {scenario_id} failed for method {method.agent_name}: {exc}",
@@ -909,12 +968,23 @@ def main() -> None:
                     raise
 
         if not args.no_evaluate:
-            run_evaluation(
-                trajectory_dir=trajectory_dir,
-                scenario_root=args.scenario_root,
-                report_dir=report_dir,
-                dry_run=args.dry_run,
+            evaluation_input = (
+                task_manifest.evaluation_traces(verified_traces, trajectory_dir)
+                if manifest is not None and not args.dry_run
+                else nullcontext(trajectory_dir)
             )
+            with evaluation_input as evaluation_dir:
+                run_evaluation(
+                    trajectory_dir=evaluation_dir,
+                    scenario_root=args.scenario_root,
+                    report_dir=report_dir,
+                    dry_run=args.dry_run,
+                    scorer_default=args.scorer_default,
+                )
+            if manifest is not None and rubric_updates and not args.dry_run:
+                for scenario_id, rubric in rubric_updates.items():
+                    manifest.entries[scenario_id]["rubric_sha256"] = rubric
+                manifest.save()
 
 
 if __name__ == "__main__":
