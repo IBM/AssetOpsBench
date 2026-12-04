@@ -38,12 +38,13 @@ def sent(port, servers, agent, tmp_path):
 @pytest.mark.parametrize("agent", aat.TWINS)
 @pytest.mark.parametrize("port", ("agent_as_tool", "plan_execute"))
 def test_every_call_carries_the_papers_max_tokens_and_the_twin_rows_send_the_same_fields(tmp_path, port, agent):
-    """On both rows every request of every kind carries the paper's max_tokens, and the two rows send the same fields in the same
-    order, the kinds of a ReAct step and of its review among them."""
+    """On both rows every request of every kind carries the paper's max_tokens, but the planner and the reviewer of Plan-Execute,
+    which carry PLAN_MAX_TOKENS, and the two rows send the same fields in the same order, the kinds of a ReAct step and of its
+    review among them."""
     rows = (aat.twin_rows(agent)["with the MCP"], aat.twin_rows(agent)["control: without it"])
     calls = [sent(port, servers, agent, tmp_path / str(index)) for index, servers in enumerate(rows)]
     for servers, row in zip(rows, calls):
-        assert row and {request["max_tokens"] for _, request in row} == {PAPER_DECODING["max_tokens"]}, servers
+        assert row and {request["max_tokens"] for _, request in row} == _sent_max_tokens(port), servers
     assert calls[0] == calls[1]
     assert {"thought", "action", "review"} <= {kind for kind, _ in calls[0]}
 
@@ -55,7 +56,13 @@ def test_every_call_of_an_agent_only_the_row_with_the_mcp_registers_carries_the_
     paper's max_tokens, as every call of its twin rows does."""
     calls = sent(port, ROWS["with the MCP"], agent, tmp_path)
     assert "action" in {kind for kind, _ in calls}
-    assert {request["max_tokens"] for _, request in calls} == {PAPER_DECODING["max_tokens"]}
+    assert {request["max_tokens"] for _, request in calls} == _sent_max_tokens(port)
+
+
+def _sent_max_tokens(port):
+    """The max_tokens that the calls of a port send: the paper's, and on Plan-Execute PLAN_MAX_TOKENS of its planner and reviewer."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
+    return {PAPER_DECODING["max_tokens"], *([workflow.PLAN_MAX_TOKENS] if port == "plan_execute" else [])}
 
 
 def test_the_settings_of_the_twin_rows_record_the_same_decoding():

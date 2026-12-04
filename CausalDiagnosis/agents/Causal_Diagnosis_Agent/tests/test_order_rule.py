@@ -1084,3 +1084,34 @@ def test_on_an_episode_whose_repair_is_refuted_with_no_other_plan_left_the_rule_
     assert again and set(again) <= closed, (again, closed, [p["plan"]["why"] for p in after])
     placed = [o["component"] for o in records["board"]["orders"].values() if o["created_t"] >= refuted_at]
     assert set(again) <= set(placed), (again, placed)
+
+
+def test_without_the_server_a_diagnosis_by_rank_names_a_candidate_listed_after_the_latest_reading():
+    """Without the server, a diagnosis by rank on the board\x27s kept candidates gets the reason once a reading is newer than their list, and
+    none while the list is as new as the latest reading (the control). A plan that lists its candidates again is accepted, and one whose
+    read step precedes the diagnosis is left to the controller at the step. With the server, the ranking\x27s candidates never get it."""
+    from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_schema import internal_candidates
+    board = _synthetic_board_without_server()
+    cooler = {"cooler": 20, "cites": ["fmea/src/cooler_reduced_efficiency"]}
+    diagnose = Step("submit_diagnosis", {}, {}, candidate=1)
+    read = Step("read_sensors", {"sensor_group": "tier1", "cycles": 1})
+
+    def reasons(*steps, candidates=(), on=board):
+        return [r for r in check_plan(Plan(follow=1, why="", steps=list(steps), candidates=list(candidates)), on)
+                if plan_check.DIAGNOSIS_LISTED_BEFORE in r]
+    board.set_candidates(internal_candidates([cooler]))
+    assert board.candidates_seen == board.observations and reasons(diagnose) == []
+    board.add_reading({"sensor_group": "tier1", "served": [{"n": 2, "t": 1, "values": {"CE_CoolingEfficiency_percent_1Hz_mean": 31.0, "CE_CoolingEfficiency_percent_1Hz_std": 0.1}}]})
+    assert board.candidates_seen < board.observations and len(reasons(diagnose)) == 1
+    assert reasons(diagnose, candidates=[cooler]) == []
+    assert reasons(read, diagnose) == []
+    assert reasons(diagnose, on=_synthetic_board()) == []
+    assert plan_check.DIAGNOSIS_LISTED_BEFORE.startswith("list your candidates again")
+
+
+def test_the_controller_asks_the_same_listing_rule_of_a_diagnosis_without_the_server():
+    """The controller refuses a diagnosis by rank whose own candidate was listed before the latest reading with the reason of the plan
+    check, only without the server, and after the reading rule."""
+    source = inspect.getsource(controller.CausalLoopRunner._diagnose)
+    assert "DIAGNOSIS_LISTED_BEFORE" in source and "not self.server" in source and "candidates_seen < board.observations" in source
+    assert source.index("READING_FIRST") < source.index("DIAGNOSIS_LISTED_BEFORE")

@@ -249,11 +249,13 @@ def test_a_comma_text_that_a_model_writes_in_an_action_input_reaches_the_server_
 @pytest.mark.usefixtures("engine_prompt")
 @pytest.mark.parametrize("action_input, sent", [
     ('{"site_name": "MAIN", "sensors": ["a", "b"]}', [{"site_name": "MAIN", "sensors": ["a", "b"]}]),
-    ("site_name=MAIN, sensors=[a, b]", []),
-], ids=["JSON object with a list", "bracket form"])
-def test_a_list_in_a_json_object_goes_as_before_and_the_bracket_form_still_breaks_in_ibms_reader(action_input, sent):
-    """IBM's reader builds a list from key=[...] and then strips it (agents/react/agents.py, the call of a tool), which raises
-    before any call, so no call reaches the port."""
+    ("site_name=MAIN, sensors=[a, b]", [{"site_name": "MAIN", "sensors": ["a", "b"]}]),
+    ("sensors=[a, b], site_name=MAIN", [{"site_name": "MAIN", "sensors": ["a", "b"]}]),
+], ids=["JSON object with a list", "bracket form", "bracket form first"])
+def test_a_list_in_a_json_object_goes_as_before_and_the_bracket_form_reaches_the_server_as_its_items(action_input, sent):
+    """IBM's reader builds a list from key=[...] and then stripped it (agents/react/agents.py, the call of a tool), which raised
+    before any call; the list now goes as it is, so the bracket form reaches the port as the JSON object with a list does (the
+    control, unchanged)."""
     assert engine_sends(action_input) == sent
 
 

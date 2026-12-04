@@ -243,3 +243,23 @@ def test_a_nested_sensor_group_names_the_group_inside_it_and_lists_no_field_twic
         assert fields[group] == set(groups[group]), group
     listed = [f for line in lines.values() for f in line.split("returns ", 1)[1].removeprefix("the fields of ").split(", ")]
     assert sorted(f.split(" and ")[-1] for f in listed if f not in groups) == sorted({f for g in groups.values() for f in g})
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_the_question_states_the_span_of_the_rows_recorded_before_the_episode(world, row):
+    """Every row states, at every level, the first and the last timestamp of the rows recorded before the episode, and they are the
+    timestamps of the first and the last recorded cycle before cycle 0 on the timeline of the episode, so that a history window
+    between them holds rows, and cycle 0 lies outside it (the control)."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.server import episode_timeline
+    cycles, blocks = world
+    for level in (1, 2, 3):
+        config = dataclasses.replace(preset_config(row), guidance_level=level)
+        env = RecordedRigEnv(cycles, blocks, config)
+        env.reset(7)
+        before = [c for c in env.recorded_cycles() if c < 0]
+        timeline = episode_timeline(config)
+        text = briefing(env.public_profile(), config, env.readings_loop())
+        sentence = (f"holds the {len(before)} rows recorded before it, from {timeline.timestamp(before[0])} to "
+                    f"{timeline.timestamp(before[-1])}, one row per cycle.")
+        assert before == list(range(-len(before), 0)) and sentence in text, (row, level)
+        assert timeline.timestamp(0) not in sentence  # the control: cycle 0, the first cycle of the episode, lies outside the span

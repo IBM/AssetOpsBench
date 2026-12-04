@@ -246,8 +246,10 @@ def test_no_fixed_text_of_an_agent_design_names_a_start_of_the_test_set(assets):
         test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
         assert test and not named & test, (asset["asset_id"], sorted(named & test))
         start, *ranked = _shown(record, asset)
-        assert start in _named_in(by_row[False], asset), asset["asset_id"]  # the search is not blind
-        assert {start, *ranked} <= _named_in(by_row[True], asset), (asset["asset_id"], start, ranked, sorted(named))
+        # the examples show the made-up chiller's diagnosis and ranking: neither the example start nor a start ranked after it
+        assert not {start, *ranked} & _named_in([*by_row[False], *by_row[True]], asset), (asset["asset_id"], sorted(named))
+        # the search is not blind: it finds the example start in the form in which an example named it
+        assert start in _named_in([", ".join(f"{c} {record['levels'][c]}" for c in asset["components"])], asset), asset["asset_id"]
 
 
 def _start_and_healthy_candidates(row):
@@ -259,8 +261,9 @@ def _start_and_healthy_candidates(row):
 
 
 def test_control_candidates_of_the_start_and_the_healthy_levels_alone_are_found_among_the_starts_of_the_test_set(assets, monkeypatch):
-    """The search of the test above on a ranking whose candidates are those of _start_and_healthy_candidates: every start of the test
-    set among them is found, and on at least one asset there is one."""
+    """The search of the test above on the ranking example written for the asset (ranking_example), whose candidates are those of
+    _start_and_healthy_candidates: every start of the test set among them is found, and on at least one asset there is one. No
+    run shows that example, which stays the made-up chiller's, so the search reads it as written."""
     from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples as examples
 
     monkeypatch.setattr(examples, "_candidates", _start_and_healthy_candidates)
@@ -272,7 +275,9 @@ def test_control_candidates_of_the_start_and_the_healthy_levels_alone_are_found_
         candidates = {tuple(c[k] for k in asset["components"]) for c in _start_and_healthy_candidates(row)}
         test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
         caught[asset["asset_id"]] = candidates & test
-        assert candidates & test <= _named_in(texts, asset), asset["asset_id"]
+        written = SimpleNamespace(**vars(row), sensor_groups=(("group", ("field",)),), statistics=("mean",), field="field", second_field="field")
+        assert candidates & test <= _named_in([examples.ranking_example(written)], asset), asset["asset_id"]
+        assert not candidates & test & _named_in(texts, asset), asset["asset_id"]
     assert any(caught.values()), caught
 
 
@@ -362,7 +367,7 @@ def test_no_prompt_of_a_scripted_episode_of_a_port_with_the_mcp_names_a_start_of
     test = set(starts_of_test_set(get_profile(asset["asset_id"]), set(blocks)))
     assert rows[0]["error"] == "" and rows[0]["end_reason"] == "finish" and len(ep.completions()) == len(script), rows[0]
     assert not named & test, sorted(named & test)
-    assert set(_shown(record, asset)) <= named, (_shown(record, asset), sorted(named))
+    assert not set(_shown(record, asset)) & named, (_shown(record, asset), sorted(named))
 
 
 def test_no_scenario_text_of_assetopsbench_names_a_start_of_the_test_set(world):

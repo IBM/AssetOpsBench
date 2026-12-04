@@ -1404,8 +1404,11 @@ class ReactAgent:
                                                 value = match[3].strip()
 
                                             key = key.strip()
+                                            # a key=[...] value is a list already, which has no strip
                                             value = (
-                                                value.strip()
+                                                value
+                                                if isinstance(value, list)
+                                                else value.strip()
                                                 if value != "None"
                                                 else None
                                             )

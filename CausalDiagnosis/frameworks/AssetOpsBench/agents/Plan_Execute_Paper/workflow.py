@@ -23,6 +23,9 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.ReActXen.utils.model_infere
 PLANS = 5  # PlanningReviewWorkflow.max_retries
 REVIEW_ATTEMPTS = 3  # PlanReviewerAgent(max_retries=3)
 SUMMARY_ATTEMPTS = 3  # SummarizationAgent(max_retries=3)
+# the new tokens of a call of the planner and of the reviewer, where IBM passes none and the paper decoding gives 500 (watsonx_llm),
+# at which every review and most plans were cut before their end; the step agents and the summarizer keep the 500
+PLAN_MAX_TOKENS = 1500
 END_OF_RESPONSE = ["\n(END OF RESPONSE)"]
 NO_ANSWER = "not enough information available"
 PLANNER, REVIEWER, SUMMARIZER = "planner", "reviewer", "summarizer"  # the names the route records these calls under
@@ -104,7 +107,7 @@ def review(question, descriptions, plan, model):
     """PlanReviewerAgent.execute_task: up to three calls, each read as JSON and then by hand."""
     prompt = prompts.REVIEWER.format(question=question, agent_expertise=descriptions, plan=plan)
     for _ in range(REVIEW_ATTEMPTS):
-        text = watsonx_llm(prompt, model_id=model, stop=END_OF_RESPONSE)["generated_text"]
+        text = watsonx_llm(prompt, model_id=model, max_tokens=PLAN_MAX_TOKENS, stop=END_OF_RESPONSE)["generated_text"]
         parsed = parse_review(text)
         if parsed.get("status") != "Error":
             return parsed
@@ -116,9 +119,11 @@ def review(question, descriptions, plan, model):
 
 
 def plan_steps(plan, agents):
-    """The steps of a plan as generate_steps reads them, an unknown agent name falling back to the first agent."""
+    """The steps of a plan as generate_steps reads them, an unknown agent name falling back to the first agent. An agent line
+    without its step number (#Agent: name) is read as the agent of its step, where IBM's reader skipped it and so ended the plan
+    at the first such line."""
     tasks = re.findall(r"#Task\d+: (.+)", plan)
-    names = re.findall(r"#Agent\d+: (.+)", plan)
+    names = re.findall(r"#Agent\d*: (.+)", plan)
     dependencies = re.findall(r"#Dependency\d+: (.+)", plan)
     outputs = re.findall(r"#ExpectedOutput\d+: (.+)", plan)
     steps = []
@@ -141,6 +146,11 @@ def summarize(user_input, model):
         if NO_ANSWER not in result.lower():
             return result.strip()
     return ""
+
+
+def call_max_tokens(agent, paper_max_tokens):
+    """The max_tokens of a call of agent: PLAN_MAX_TOKENS for the planner and the reviewer, the paper's for every other agent."""
+    return PLAN_MAX_TOKENS if agent in (PLANNER, REVIEWER) else paper_max_tokens
 
 
 class Workflow:
@@ -167,7 +177,8 @@ class Workflow:
         for _ in range(PLANS):
             try:
                 with self.route.agent(PLANNER):
-                    plan = watsonx_llm(planner_prompt(self.question, descriptions, prev_plan, prev_review), model_id=self.model)["generated_text"]
+                    plan = watsonx_llm(planner_prompt(self.question, descriptions, prev_plan, prev_review), model_id=self.model,
+                                       max_tokens=PLAN_MAX_TOKENS)["generated_text"]
                 with self.route.agent(REVIEWER):
                     verdict = review(self.question, descriptions, plan, self.model)
                 prev_review, prev_plan = verdict, plan

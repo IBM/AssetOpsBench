@@ -108,6 +108,12 @@ class MeterConfig:
             return None
         return f"unknown site {site_id}: the site of the asset is {self.site}"
 
+    def asset_refusal(self, asset_num):
+        """The refusal of an order at the episode's site on an asset_num that is no child asset of the asset: the engine's unknown
+        component with the child assets that an order can name, so that the next order can name one of them."""
+        children = ", ".join(self.child_asset(c) for c in self.components)
+        return f"{UNKNOWN_COMPONENT} {asset_num}: the asset_num of an order on {self.asset_alias or self.asset_id} is one of {children}"
+
     def profile_view(self, profile):
         """The asset profile as an agent on the AssetOpsBench rows reads it: the child asset of every component beside the
         asset, the normal range of the plain statistic of a channel under the record field that carries it, and no fault
@@ -179,11 +185,14 @@ class Meter:
         return TOOLS.get(server, ())
 
     async def listed_tools(self, server):
-        """The tool definitions of a server, names, descriptions and schemas unchanged, hidden ones out: AssetOpsBench's
-        own, and for the task server those of the rig's action server, whose task tools it serves with their signatures."""
+        """The tool definitions of a server, names and schemas unchanged, hidden ones out: AssetOpsBench's own, and for the task
+        server those of the rig's action server, whose task tools it serves with their signatures. Every description is unchanged but
+        the history tool's, which states where the rows recorded before the episode end (record_span_note), and those of the iot tools
+        that take a site, which state the site and the asset of the episode (site_note)."""
         app = (build_rig_server(DEFINITIONS_ONLY, self.config.asset_id, record=False, config=self.config.episode) if server == TASK_SERVER
                else SERVERS[server].mcp)
-        return [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t for t in await app.list_tools() if t.name in self.tools_of(server)]
+        listed = [_with_levels(t) if server == TASK_SERVER and t.name == PROFILE_TOOL else t for t in await app.list_tools() if t.name in self.tools_of(server)]
+        return [_with_site(_with_record_span(t, self.config), self.config) for t in listed] if server == "iot" else listed
 
     async def call(self, server, tool, arguments=None):
         """One call through the engine. The entry of the service is read after the lock is held, in the thread that serves
@@ -324,7 +333,7 @@ class Meter:
             await self._producer.sync(session.engine)
             if refusal == UNKNOWN_COMPONENT and component is None:
                 # the engine refuses the order at another site as an unknown component, and the agent reads its cause, the site
-                refusal = self.config.site_refusal(parsed["site_id"]) or refusal
+                refusal = self.config.site_refusal(parsed["site_id"]) or self.config.asset_refusal(parsed["asset_num"])
             return self._close(session, "wo", "generate_work_order", arguments, before, envelope, None, 0, {}, refusal)
         order = envelope["result"]["work_order"]
         with self._cycle_clock(order["created_t"]):
@@ -443,6 +452,40 @@ class Meter:
         sent = Reply(f"{reply.text}\n{line}" if self.config.row.receipt else reply.text, reply.is_error, reply.body)
         session.answered(server, tool, arguments, sent)  # the text the agent reads, for the transcript of the episode
         return sent
+
+
+def record_span_note(config):
+    """The sentence that the history tool of an episode adds to its description: where the rows recorded before the episode end, one
+    row per cycle, so that a step that sees the tool and not the question can still choose a window that holds rows."""
+    seconds = config.timeline.seconds_per_cycle
+    every = f"{int(seconds)}" if float(seconds).is_integer() else f"{seconds}"
+    asset = config.asset_alias or config.asset_id
+    return (f"In this episode the rows of {asset} recorded before the episode end at {config.timeline.timestamp(-1)}, one row every "
+            f"{every} seconds, and a window outside the recorded rows returns no rows; stream_extent gives the first and the last "
+            "timestamp of the rows.")
+
+
+def _with_record_span(tool, config):
+    """The history tool with the record span of the episode appended to its description (record_span_note), every other tool as it is."""
+    if tool.name != "history":
+        return tool
+    return tool.model_copy(update={"description": f"{(tool.description or '').rstrip()}\n\n    {record_span_note(config)}"})
+
+
+def site_note(config, asset_argument):
+    """The sentence that an iot tool taking a site adds to its description: the site of the episode and, where the tool takes an asset,
+    the asset, since the examples of the descriptions name other sites and assets."""
+    asset = config.asset_alias or config.asset_id
+    return (f"In this episode site_name is {config.site}" + (f" and asset_id is {asset}." if asset_argument else "."))
+
+
+def _with_site(tool, config):
+    """An iot tool that takes site_name with the site of the episode appended to its description (site_note), every other tool as it is."""
+    properties = (tool.inputSchema or {}).get("properties") or {}
+    if "site_name" not in properties:
+        return tool
+    note = site_note(config, "asset_id" in properties)
+    return tool.model_copy(update={"description": f"{(tool.description or '').rstrip()}\n\n    {note}"})
 
 
 def _with_levels(tool):

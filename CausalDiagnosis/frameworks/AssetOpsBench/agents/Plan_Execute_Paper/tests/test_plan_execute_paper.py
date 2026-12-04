@@ -536,4 +536,16 @@ def test_on_a_run_with_the_mcp_a_step_agent_keeps_its_step_limit_and_the_no_call
     assert built == [runner_module.STEP_AGENT_STEPS]
     bodies, actions = ep.completions(), [c["kind"] == "action" for c in runner.calls]
     assert len(bodies) == len(actions) and any(actions) and not all(actions)
-    assert all(b["max_tokens"] == 500 for b in bodies)
+    assert [b["max_tokens"] for b in bodies] == [workflow.call_max_tokens(c["agent"], 500) for c in runner.calls]
+
+
+
+def test_an_agent_line_without_its_step_number_keeps_its_step_and_a_numbered_plan_reads_as_before():
+    """A plan whose agent lines lose their numbers from step 2 on keeps every step with its agent; the control, the same plan with
+    every number, reads the same steps."""
+    agents = [workflow.PlanAgent(name, name, [], lambda user_input: "") for name in ("IoTAgent", "TaskAgent", "WOAgent")]
+    numbered = plan(("Read the history.", "IoTAgent", "None"), ("Diagnose.", "TaskAgent", "#S1"), ("Order.", "WOAgent", "#S2"))
+    unnumbered = re.sub(r"#Agent([23]):", "#Agent:", numbered)
+    assert "#Agent:" in unnumbered and "#Agent2:" not in unnumbered
+    read = [[(s.description, s.agent.name) for s in workflow.plan_steps(text, agents)] for text in (numbered, unnumbered)]
+    assert read[0] == read[1] == [("Read the history.", "IoTAgent"), ("Diagnose.", "TaskAgent"), ("Order.", "WOAgent")]

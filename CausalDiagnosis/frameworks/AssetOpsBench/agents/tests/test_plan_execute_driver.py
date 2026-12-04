@@ -32,7 +32,8 @@ from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.tests.te
 from CausalDiagnosis.evaluation.result_tables import tables_from_runs as aggregate
 from CausalDiagnosis.training import gepa_prompt_optimization as gepa_online
 from CausalDiagnosis.training import rejection_sampling_examples as rft_data
-from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import react_tool_adapter, sub_agent_registry
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper import workflow
+from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import in_context_examples, react_tool_adapter, sub_agent_registry
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Plan_Execute_Paper.runner import STEP_AGENT_STEPS, plan_agent
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper.text_completion_route import KINDS
 from CausalDiagnosis.experiments.episode_runners.tests.pinned_clock import pinned_preset
@@ -77,13 +78,15 @@ def test_the_port_plays_the_base_row_and_records_what_the_tables_the_training_an
     # every request, an action of a step agent as every other, carries the paper's 500
     actions = [KINDS.get(tuple(b["stop"])) == "action" for b in ep.completions()]
     assert any(actions) and not all(actions)
-    assert all(b["max_tokens"] == 500 for b in ep.completions())
+    assert {b["max_tokens"] for b in ep.completions()} == {500, workflow.PLAN_MAX_TOKENS}  # the planner and the reviewer PLAN_MAX_TOKENS
     assert block["agents"] == ["IoT Data Download", "TaskAgent", "Failure Mode and Sensor Relevancy Expert for Industrial Asset",
                                "Work Order Management", "CausalDiagnosisAgent"]
-    # the example start of the run, and the planner lists the question of the diagnosis example written for it
+    # the example start of the run is recorded, and the planner lists the question of the diagnosis example, the made-up chiller's
     example = block["diagnosis_example"]
     named = ", ".join(f"{c} {v}" for c, v in example["levels"].items())
-    assert example["seed"] == 0 and f"submit the diagnosis {named} with the evidence" in ep.completions()[0]["prompt"]
+    made_up = ", ".join(f"{c} {v}" for c, v in in_context_examples.MADE_UP_ROW.levels)
+    assert example["seed"] == 0 and f"submit the diagnosis {made_up} with the evidence" in ep.completions()[0]["prompt"]
+    assert f"submit the diagnosis {named} with the evidence" not in ep.completions()[0]["prompt"]
     assert len(rows) == 1 and rows[0]["error"] == "", rows[0]
     row = rows[0]
     assert row["agent"] == f"plan_execute_{MODEL}" and row["end_reason"] == "finish" and row["plan_steps"] == "2"
@@ -132,7 +135,7 @@ def test_without_the_diagnostics_server_the_planner_has_no_causal_diagnosis_agen
     assert "CausalDiagnosisAgent" not in meta["plan_execute"]["agents"]
     block = meta["plan_execute"]
     assert (block["form"], block["step_agent_max_steps"], block["decoding"]["max_tokens"]) == ("paper_era", 6, 500) and "no_call_steps" not in block
-    assert all(b["max_tokens"] == 500 for b in ep.completions())
+    assert {b["max_tokens"] for b in ep.completions()} == {500, workflow.PLAN_MAX_TOKENS}  # the planner and the reviewer PLAN_MAX_TOKENS
     assert "CausalDiagnosisAgent" not in ep.completions()[0]["prompt"] and rows[0]["end_reason"] == "finish" and rows[0]["plan_steps"] == "1"
 
 

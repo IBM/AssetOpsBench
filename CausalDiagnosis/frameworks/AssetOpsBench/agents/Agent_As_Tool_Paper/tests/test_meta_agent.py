@@ -664,13 +664,15 @@ def test_a_run_stops_before_its_first_model_call_when_the_example_start_does_not
             with pytest.raises(ValueError, match=message):
                 asyncio.run(runner.run("What IoT sites are available?"))
             assert ep.completions() == [] and runner.route._client.is_closed  # no model call, and the client of the route closed
-    # with a fitting start the TaskAgent's prompt holds the written diagnosis example
+    # with a fitting start the TaskAgent's prompt holds the diagnosis example of the made-up chiller, and not the start
     script = [*step("I need to record the diagnosis.", "TaskAgent", "request=submit the diagnosis alpha 4, beta 7"),
               *step("I need to submit the diagnosis.", "submit_diagnosis", "alpha=4, beta=7, evidence_ids=None"),
               *finish("The diagnosis is submitted"), REVIEW_OK, *finish("The diagnosis is submitted"), REVIEW_OK]
     runner, result, ep = run(launchers, script, tmp_path)
     assert result.error is None and result.end == "finish"
-    assert "Action Input 1: alpha=4, beta=7, evidence_ids=obs/2025-04-02T00:15:00/Supply Temperature" in ep.completions()[2]["prompt"]
+    prompt = ep.completions()[2]["prompt"]
+    assert "Action Input 1: compressor=2, condenser=1, evaporator=1, fan=3, evidence_ids=obs/2025-04-02T00:15:00/Supply Temperature" in prompt
+    assert "alpha=4" not in prompt
     # the diagnosis without evidence went out with the empty text, and the stand-in recorded it
     assert {"server": "task", "tool": "submit_diagnosis", "arguments": {"alpha": 4, "beta": 7, "evidence_ids": ""}} in stub_servers.calls(tmp_path / "servers")
 

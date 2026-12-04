@@ -11,6 +11,10 @@ from .order_rule import order_answer
 
 # the reason for a diagnose step with no reading before it on the board or in the plan, at the plan check and at the controller
 READING_FIRST = "read a sensor group before this step, since a diagnosis needs a reading before it and none exists yet"
+# the reason for a diagnose step by rank, without the server, whose candidate of the model's own was listed before the latest reading,
+# at the plan check and at the controller, so that the candidate a diagnosis names comes from the readings and not before them
+DIAGNOSIS_LISTED_BEFORE = ("list your candidates again after the latest reading and name one of them, since the candidate this diagnosis "
+                           "names was listed before that reading")
 # the reasons for a step that the row or the run does not offer, each naming the change first; a reply that a schema bound holds no
 # such step, since the schema of a row leaves it out
 UNSERVED_STEP = "leave this step out, since this row serves no {step_name} step"
@@ -222,6 +226,8 @@ def step_problems(plan, board):
             if len(problems) > given or standing(step, board, walked=walked) is None:
                 if not read_before:
                     problems.append(f"{name}: {READING_FIRST}")
+                elif not server and listed_before_reading(board, planned_candidate(step, candidates), bool(own_candidates), read_ahead):
+                    problems.append(f"{name}: {DIAGNOSIS_LISTED_BEFORE}")
                 _commit(step, board, walked, committed, planned_candidate(step, candidates), problems, name)
                 committed = True
                 calls += 1
@@ -315,6 +321,15 @@ def step_problems(plan, board):
     own(len(plan.steps))
     totals.append((money, time, calls))
     return list(zip(owners, problems)) + [(None, reason) for reason in _limit_problems(plan, board, totals)]
+
+
+def listed_before_reading(board, candidate, listed_now, read_ahead):
+    """Whether a candidate of the model's own that a diagnosis names was listed before the latest reading. The plan check asks with
+    listed_now, whether the plan lists candidates of its own, and read_ahead, whether a read step of the plan precedes the diagnosis, and
+    leaves a diagnosis behind such a read to the controller, which asks on the board at the step. The ranking's candidates never are."""
+    if candidate is None or not candidate.get("own") or read_ahead:
+        return False
+    return not listed_now and board.candidates_seen < board.observations
 
 
 def _run_through(joined):

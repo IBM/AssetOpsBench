@@ -60,7 +60,7 @@ def test_every_call_the_driver_records_has_a_named_kind_and_the_callers_max_toke
     assert calls and [call["prompt"] for call in calls] == [body["prompt"] for body in bodies] and not ep.script
     kinds = [call["kind"] for call in calls]
     assert OTHER not in kinds and kinds == [expected_kind(call) for call in calls] and "action" in kinds
-    assert [call["max_tokens"] for call in calls] == [body["max_tokens"] for body in bodies] == [PAPER_DECODING["max_tokens"]] * len(calls)
+    assert [call["max_tokens"] for call in calls] == [body["max_tokens"] for body in bodies] == [workflow.call_max_tokens(call["agent"], PAPER_DECODING["max_tokens"]) for call in calls]
     if play is _plan_execute:
         roles = [(call["agent"], call["kind"]) for call in calls]
         assert {(workflow.PLANNER, "planner"), (workflow.REVIEWER, "review"), (workflow.SUMMARIZER, "summary")} <= set(roles)

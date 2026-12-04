@@ -1,6 +1,6 @@
 """The max_tokens of Plan-Execute by the kind of call: the planner, the reviewer of a plan, the thoughts, the actions and the review
-of a step agent and the summarizer carry the paper's max_tokens with the CausalDiagnosis MCP as without it, and the prompt of no
-request is counted."""
+of a step agent and the summarizer carry the paper's max_tokens, and the planner and the reviewer PLAN_MAX_TOKENS, with the
+CausalDiagnosis MCP as without it, and the prompt of no request is counted."""
 import pytest
 
 from CausalDiagnosis.frameworks.AssetOpsBench.agents.Agent_As_Tool_Paper import sub_agent_registry
@@ -20,6 +20,8 @@ def test_on_a_run_of_plan_execute_every_call_carries_the_papers_max_tokens(tmp_p
     roles = [(call["agent"], call["kind"]) for call in calls]
     assert {(workflow.PLANNER, "planner"), (workflow.REVIEWER, "review"), (workflow.SUMMARIZER, "summary")} <= set(roles)
     assert "action" in {kind for _, kind in roles}
-    assert [body["max_tokens"] for body in bodies] == [PAPER_DECODING["max_tokens"]] * len(bodies) == [call["max_tokens"] for call in calls]
+    expected = [workflow.call_max_tokens(call["agent"], PAPER_DECODING["max_tokens"]) for call in calls]
+    assert [body["max_tokens"] for body in bodies] == expected == [call["max_tokens"] for call in calls]
+    assert set(expected) == {PAPER_DECODING["max_tokens"], workflow.PLAN_MAX_TOKENS}
     tokenized = {body["prompt"] for path, body in ep.requests if path.endswith("/v1/tokenize")}
     assert not tokenized & {body["prompt"] for body in bodies}

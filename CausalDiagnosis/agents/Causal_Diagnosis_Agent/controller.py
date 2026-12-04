@@ -13,7 +13,7 @@ from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.readers import expectati
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.reply_parser import ALARM
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.situation_board import branch_prediction_id, troubleshooting_plan_fields
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent import tool_table
-from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_check import NOT_COLLAPSED, READING_FIRST, second_commitment
+from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.plan_check import DIAGNOSIS_LISTED_BEFORE, NOT_COLLAPSED, READING_FIRST, second_commitment
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan import order_rule
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.order_rule import order_answer
 from CausalDiagnosis.agents.Causal_Diagnosis_Agent.plan.standing import standing_commitment
@@ -681,6 +681,9 @@ class CausalLoopRunner:
             return held
         if not board.has_reading():  # the read the walk counted was refused, failed or served nothing
             return self._fail(step, READING_FIRST, observed)
+        if not self.server and want.get("own") and board.candidates_seen < board.observations:
+            # the candidate was listed before the latest reading, a read of the same plan included (plan_check.listed_before_reading)
+            return self._fail(step, DIAGNOSIS_LISTED_BEFORE, observed)
         # the diagnosis states the condition now, scored at the cycle of the write (version 7), so it submits the current combination
         env = await self._act("diagnose", levels=submitted_levels(board, want), evidence=self._evidence(step.evidence, extra))
         if "refused" in env:

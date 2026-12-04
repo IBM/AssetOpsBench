@@ -597,23 +597,25 @@ Action Input 2: The diagnosis <named> is submitted with the evidence obs/2025-04
 
 
 def diagnosis_example(parameters, start):
-    """The example of DIAGNOSIS_TOOL for one asset. parameters are the names of the tool's parameters in the order of its
-    listed schema, and start is the registered example start of the run, {component: level}, a development start. The
-    components shown are the parameters that the start names, in the order of the schema, and evidence_ids takes the two
-    identifiers of the template. Every key of the start must be a parameter, and every parameter outside the start must be
-    evidence_ids."""
+    """The example of DIAGNOSIS_TOOL: the diagnosis of the made-up chiller at the levels of TASK_SUPERVISOR's diagnosis (MADE_UP_ROW),
+    with the two identifiers of the template. An example that named the asset's components at the levels of a start was copied as
+    the answer, so the example names components that no asset of the run has, and a call copied from it names parameters that the
+    tool refuses. parameters are the names of the tool's parameters in the order of its listed schema, and start is the registered
+    example start of the run, {component: level}, a development start, which the example does not show: every key of the start must
+    still be a parameter, and every parameter outside the start must be evidence_ids, so that a run whose start does not fit the
+    tool stops before its first call as before."""
     if start is None:
         raise ValueError("the diagnosis example needs the registered example start of the run, which the driver computes")
-    shown = [p for p in parameters if p in start]
     extra = sorted(set(start) - set(parameters))
     missing = [p for p in parameters if p not in start and p != "evidence_ids"]
     if extra or missing:
         raise ValueError(f"the example start does not fit the parameters of {DIAGNOSIS_TOOL}: it names {extra}, which the tool "
                          f"does not have, and leaves out {missing}")
-    named = ", ".join(f"{c} {start[c]}" for c in shown)
-    arguments = ", ".join(f"{c}={start[c]}" for c in shown)
+    levels = dict(MADE_UP_ROW.levels)
+    named = ", ".join(f"{c} {v}" for c, v in levels.items())
+    arguments = ", ".join(f"{c}={v}" for c, v in levels.items())
     return (DIAGNOSIS_TEMPLATE.replace("<named>", named).replace("<arguments>", arguments)
-            .replace("<diagnosis>", json.dumps({c: start[c] for c in shown})))
+            .replace("<diagnosis>", json.dumps(levels)))
 
 
 TASK_TOOLS = {
@@ -1058,15 +1060,18 @@ Action Input 2: The failure modes of the {row.asset_class} class of {row.asset} 
 
 # every example written for this port that on_mcp_row writes whole for the asset of a run with the CausalDiagnosis MCP, with the
 # function that writes it, applied first in on_mcp_row
+# The examples that name a combination of levels, or numbers derived from one, are not among them and stay the made-up chiller's
+# on every run: the ranking example, the estimate and the verification that follow it and the supervisor's examples that quote them
+# (ranking_example, estimate_example, verify_example, causal_supervisor), since the asset's own combination in an example was copied
+# as the answer.
 ROW_EXAMPLES = ((TASK_TOOLS["lookup_fix"], lookup_fix_example), (TASK_TOOLS["get_current_time"], clock_example),
                 (TASK_TOOLS["declare_insufficient_evidence"], declare_example),
-                (CAUSAL_TOOLS["get_episode_evidence"], evidence_example),
-                (CAUSAL_TOOLS["rank_root_causes"], ranking_example), (CAUSAL_TOOLS["estimate_intervention_effect"], estimate_example),
-                (CAUSAL_TOOLS["verify_outcome"], verify_example), (CAUSAL_SUPERVISOR, causal_supervisor), (FMSR_RIG[0], fmsr_example))
+                (CAUSAL_TOOLS["get_episode_evidence"], evidence_example), (FMSR_RIG[0], fmsr_example))
 
 
 # every text written from a McpRow that an example written for this port holds, in the order on_mcp_row replaces them
-ROW_TEXTS = (profile_answer, profile_finish, profile_summary, diagnosis_named, lambda row: f"the task on asset {row.asset}?",
+# the diagnosis of TASK_SUPERVISOR (diagnosis_named) is not among them and stays the made-up chiller's, as the diagnosis example
+ROW_TEXTS = (profile_answer, profile_finish, profile_summary, lambda row: f"the task on asset {row.asset}?",
              lambda row: f"read the asset profile of {row.asset}")
 
 

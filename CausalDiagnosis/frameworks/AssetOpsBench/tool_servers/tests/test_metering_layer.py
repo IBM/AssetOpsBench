@@ -254,18 +254,20 @@ def test_the_meter_takes_the_site_the_class_keys_and_the_statistics_from_the_ass
 
 @pytest.mark.parametrize("row", ["base", "priced"])
 @pytest.mark.parametrize("site, asset, refused", [("SiteX", "hyd_1_pump", "unknown site SiteX: the site of the asset is MAIN"),
-                                                  ("MAIN", "hyd_1_turbine", "unknown component")],
+                                                  ("MAIN", "hyd_1_turbine", "unknown component hyd_1_turbine")],
                          ids=["another site", "control: the episode's site and an asset it does not have"])
 async def test_an_order_at_another_site_is_refused_with_the_site_and_counts_its_step(row, site, asset, refused):
     """An order at another site than the episode's reaches the engine as an action on no component, which the engine refuses
     as an unknown component; the agent reads the site as the cause, on every row, and the refused call takes its step as before.
-    The control: an order at the episode's site on an asset it does not have keeps the engine's refusal."""
+    The control: an order at the episode's site on an asset it does not have keeps the engine's refusal, with the child assets."""
     meter, engine, store, sessions = make(row)
     with bound(store, NAMES):
         engine.step({"type": "submit_diagnosis", "diagnosis": {}})
         steps = len(sessions.actions)
         reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": asset, "site_id": site})
-        assert harness.answer(reply, row) == {"error": refused} and refused.endswith(meter.config.site) == (site != "MAIN")
+        expected = refused if site != "MAIN" else meter.config.asset_refusal(asset)
+        assert harness.answer(reply, row) == {"error": expected} and expected.startswith(refused)
+        assert expected.endswith(meter.config.site) == (site != "MAIN")
         assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
         assert store.all_docs(NAMES.workorder) == []
 
@@ -292,3 +294,56 @@ async def test_an_order_at_another_site_is_refused_with_the_site_on_the_engine_o
     assert harness.answer(reply, row) == {"error": meter.config.site_refusal("SiteX")}
     assert sessions.actions[-1][0]["type"] == "create_work_order" and len(sessions.actions) == steps + 1
     assert store.all_docs(harness.NAMES.workorder) == []
+
+
+
+async def test_the_history_tool_states_where_the_recorded_rows_end_and_no_other_tool_changes(base):
+    """The history tool of the episode adds one sentence with the timestamp of the last row recorded before the episode, the timestamp
+    that latest_reading returns at cycle 0; every other tool of the iot server keeps AssetOpsBench's description (the control)."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import record_span_note
+    meter = base[0]
+    own = {t.name: t.description for t in await iot_server.mcp.list_tools()}
+    listed = {t.name: t.description for t in await meter.listed_tools("iot")}
+    note = record_span_note(meter.config)
+    assert listed["history"].startswith(own["history"].rstrip() + "\n\n    " + note)
+    assert f"end at {fixture.timestamp(-1)}, one row every 60 seconds" in note
+    assert all(listed[n].startswith(own[n].rstrip()) and note not in listed[n] for n in listed if n != "history")
+    latest = json.loads((await meter.call("iot", "latest_reading", {**ASSET, "sensor": CE})).text)
+    assert latest["timestamp"] == fixture.timestamp(-1)
+
+
+
+async def test_every_iot_tool_that_takes_a_site_states_the_site_and_the_asset_of_the_episode(base):
+    """Each iot tool with a site_name argument ends its description with the site of the episode, and with the asset where it takes
+    asset_id, the values that the tool accepts; a tool without a site_name argument keeps AssetOpsBench's description (the control),
+    and a call with the site of the note is answered while a site from outside it is refused."""
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.metering_layer import site_note
+    meter = base[0]
+    own = {t.name: t for t in await iot_server.mcp.list_tools()}
+    listed = {t.name: t.description for t in await meter.listed_tools("iot")}
+    takes_site = [n for n in listed if "site_name" in (own[n].inputSchema.get("properties") or {})]
+    assert "history" in takes_site and "sites" not in takes_site
+    for name in takes_site:
+        with_asset = "asset_id" in own[name].inputSchema["properties"]
+        assert listed[name].endswith(site_note(meter.config, with_asset)), name
+    assert site_note(meter.config, True) == "In this episode site_name is MAIN and asset_id is hyd_1."
+    assert listed["sites"] == own["sites"].description
+    assert not (await meter.call("iot", "asset_ids", {"site_name": "MAIN"})).is_error
+    assert "unknown site" in (await meter.call("iot", "asset_ids", {"site_name": "HYD"})).text
+
+
+
+async def test_an_order_on_an_asset_the_episode_does_not_have_names_every_child_asset_and_a_named_one_is_accepted(base):
+    """An order at the episode's site on an asset_num that is no child asset is refused with the child assets an order can name, and
+    an order on one of them after a diagnosis creates the order (the control); a refusal of another cause keeps the engine's reason."""
+    meter, engine, store, sessions = base
+    refusal = meter.config.asset_refusal("hyd_1")
+    assert refusal.startswith("unknown component hyd_1: ")
+    assert all(meter.config.child_asset(c) in refusal for c in meter.config.components)
+    with bound(store, NAMES):
+        engine.step({"type": "submit_diagnosis", "diagnosis": {}})
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": "hyd_1", "site_id": "MAIN"})
+        assert json.loads(reply.text) == {"error": refusal}
+        named = meter.config.child_asset(meter.config.components[0])
+        reply = await meter.call("wo", "generate_work_order", {"description": "repair", "asset_num": named, "site_id": "MAIN"})
+        assert "error" not in json.loads(reply.text) and len(store.all_docs(NAMES.workorder)) == 1

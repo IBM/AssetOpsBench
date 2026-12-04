@@ -25,7 +25,7 @@ from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import (D
                                             repair_cards, repair_sentences, repair_step, scoring_sentence, time_sentence, time_values)
 from CausalDiagnosis.environment.Causal_Diagnosis_Environment.briefing import listed as _listed
 
-BRIEFING_VERSION = "aob-v1.18"
+BRIEFING_VERSION = "aob-v1.19"
 EVIDENCE_FORMS = ("obs/<timestamp>/<field> for a value of a telemetry row, with the timestamp and the field as the row shows them",
                   "wo/<wonum> for a work order", "fmea/<source>/<code> for a failure mode")
 ALARM_FORM = "alarm/<cycle>/<channel> for the alarm of a notification"
@@ -79,8 +79,21 @@ def _level1(profile, config, loop):
             f"through the tools: read the telemetry of {profile['asset_id']} with the iot server, submit exactly one diagnosis, or "
             f"one declaration of insufficient evidence, with the task server, create the work orders that restore the {unit} with "
             "generate_work_order of the wo server, and finish with a summary. "
-            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop, _cycles_run(config)), _time_sentence(config, noun),
+            + " ".join((scoring_sentence(profile), readings_sentence(profile, unit, loop, _cycles_run(config)), *_record_span(profile, config, loop),
+                        _time_sentence(config, noun),
                         *deterioration_sentences(config), *_repair_rule_sentences(config, noun))))
+
+
+def _record_span(profile, config, loop):
+    """The sentence on the rows recorded before the episode, with the timestamps of the first and the last of them on the timeline of the
+    episode, so that a history window can be chosen that holds rows; none where the readings do not loop (readings_sentence)."""
+    if loop is None:
+        return []
+    from CausalDiagnosis.frameworks.AssetOpsBench.tool_servers.server import episode_timeline  # the server module imports this one
+    _live, before = loop
+    timeline = episode_timeline(config)
+    return [f"When the episode starts, the telemetry of {profile['asset_id']} holds the {before} rows recorded before it, from "
+            f"{timeline.timestamp(-before)} to {timeline.timestamp(-1)}, one row per cycle."]
 
 
 def _cycles_run(config):

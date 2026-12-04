@@ -99,7 +99,8 @@ def _agent_as_tool_episode(servers, tmp_path):
 @pytest.mark.parametrize("servers", ROWS.values(), ids=ROWS.keys())
 def test_no_call_of_a_scripted_episode_of_either_port_is_of_a_kind_the_route_cannot_name(tmp_path, servers, episode):
     """Every pair of agent and stop list that a scripted episode of a port sends is named, the planner as planner and the
-    summarizer as summary, with the CausalDiagnosis MCP as without it, and every call carries the paper's max_tokens."""
+    summarizer as summary, with the CausalDiagnosis MCP as without it, and every call carries the paper's max_tokens but those of the
+    planner and the reviewer of Plan-Execute, which carry PLAN_MAX_TOKENS."""
     runner, result = episode(servers, tmp_path)
     assert result.end == "finish" and runner.calls
     pairs = [(call["agent"], call["stop"]) for call in runner.calls]
@@ -108,4 +109,7 @@ def test_no_call_of_a_scripted_episode_of_either_port_is_of_a_kind_the_route_can
     if episode is _plan_execute_episode:
         roles = {(agent, kind) for (agent, _), kind in zip(pairs, kinds)}
         assert {(workflow.PLANNER, "planner"), (workflow.REVIEWER, "review"), (workflow.SUMMARIZER, "summary")} <= roles
-    assert all(call["max_tokens"] == PAPER_DECODING["max_tokens"] for call in runner.calls)
+    assert [call["max_tokens"] for call in runner.calls] == [workflow.call_max_tokens(call["agent"], PAPER_DECODING["max_tokens"]) for call in runner.calls]
+    planned = {call["max_tokens"] for call in runner.calls if call["agent"] in (workflow.PLANNER, workflow.REVIEWER)}
+    assert planned == ({workflow.PLAN_MAX_TOKENS} if episode is _plan_execute_episode else set())
+    assert PAPER_DECODING["max_tokens"] in {call["max_tokens"] for call in runner.calls}  # the step agents keep the paper's
