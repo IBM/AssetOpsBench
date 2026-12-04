@@ -1,0 +1,6 @@
+{
+  "work_order": "1000045",
+  "sensor": "Chiller 6 Condenser Water Flow",
+  "at_report": {"readings": 0, "evidence_available": false},
+  "at_follow_up": {"readings": 96, "evidence_available": true}
+}
