@@ -109,7 +109,8 @@ def envelope_spectrum(
     window = np.hanning(n)
     fft_vals = np.fft.rfft(env_zero_mean * window, n=n_fft)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / fs)
-    magnitudes = (2.0 / n) * np.abs(fft_vals)
+    # The window sum is 0 only for n = 2 (np.hanning(2) is all zeros)
+    magnitudes = (2.0 / max(np.sum(window), 1.0)) * np.abs(fft_vals)
 
     return {
         "frequencies": freqs.tolist(),
