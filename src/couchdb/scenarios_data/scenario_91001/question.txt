@@ -1,0 +1,5 @@
+A MAIN-site planner is reviewing the work order awaiting approval for a suspected chiller flow anomaly. Could the planner have checked the named measurement when the order was reported? How much evidence was available at the follow-up review on 2 June 2020 at 00:00 UTC?
+
+Identify the order and the sensor named in its description. At each review time, count readings for that asset with a recorded value for that sensor in the preceding 24 hours. Exclude the start of each window and include its end. Treat timestamps without an offset as UTC. A review has evidence if its window contains at least one reading. Report evidence availability only; a reading alone does not confirm an anomaly.
+
+Return a JSON object with work_order and sensor as strings, plus at_report and at_follow_up. Each of those two objects must contain readings (integer) and evidence_available (boolean).

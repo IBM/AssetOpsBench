@@ -1,0 +1,5 @@
+{
+    "workorder": "shared/work_order/workorders.csv",
+    "asset": "shared/iot/asset_profile_sample.json",
+    "iot": "shared/iot/chiller_6.json"
+}
