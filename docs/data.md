@@ -307,3 +307,23 @@ folder's parent); data unique to a private scenario goes in that scenario's fold
 - **`--reuse` keeps history; default reload wipes it.** Anything written at runtime
   (e.g. work orders created by agent tools) is deleted on the next default load —
   that's the deterministic-benchmark behavior.
+
+---
+
+## Known label-quality issues in the Hugging Face task data
+
+The task files (`data/task/*.jsonl` in `ibm-research/AssetOpsBench`) are published on
+Hugging Face and are not stored in this repo, so these defects must be fixed upstream.
+`scripts/audit_task_data.py` detects them so they can be reported or excluded:
+
+```bash
+python scripts/audit_task_data.py rule_monitoring_scenarios.jsonl phm_utterance.jsonl
+```
+
+| Code | Issue | Affected records |
+| --- | --- | --- |
+| `reference_equals_query_window` | #678 — the reference anomaly interval equals the query window, so it is answerable without sensor data | all 120 `rule_monitoring` records |
+| `spec_names_other_dataset` | #663 — `characteristic_form` specifies a C-MAPSS dataset for a different dataset's prompt | `pdm_rul_008`, `011`, `012`, `013`, `014` |
+| `rul_without_run_to_failure` | #663 — RUL requested from CWRU / Paderborn / MFPT, which have no run-to-failure data | `pdm_rul_002`, `007`, `008`, `013`, `014`, `pdm_cost_benefit_002`, `pdm_safety_007` |
+
+Treat scores on the flagged records with caution until the data is corrected.
