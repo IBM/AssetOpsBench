@@ -120,3 +120,6 @@ class EvalReport(BaseModel):
     ops: AggregateOps = Field(default_factory=AggregateOps)
     results: list[ScenarioResult] = Field(default_factory=list)
     score_summary: dict[str, Any] | None = None
+    # Scenario/trajectory coverage; additive, empty when not computed.
+    # ``totals`` stays a run-level view (one entry per scored trajectory).
+    coverage: dict[str, Any] = Field(default_factory=dict)

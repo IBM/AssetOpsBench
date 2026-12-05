@@ -22,7 +22,7 @@ from .models import (
     Scenario,
     ScenarioResult,
 )
-from .report import build_report
+from .report import build_coverage, build_report
 from .scorers import Scorer
 
 _log = logging.getLogger(__name__)
@@ -46,7 +46,8 @@ class Evaluator:
         scenarios_paths: list[Path],
         scenario_ids: Collection[str] | None = None,
     ) -> EvalReport:
-        scenarios = load_scenarios(scenarios_paths)
+        all_scenarios = load_scenarios(scenarios_paths)
+        scenarios = all_scenarios
         if scenario_ids is not None:
             selected_ids = {str(scenario_id) for scenario_id in scenario_ids}
             scenarios = [scenario for scenario in scenarios if scenario.id in selected_ids]
@@ -56,7 +57,11 @@ class Evaluator:
         for scenario, traj in join_records(scenarios, trajectories):
             results.append(self._score_one(scenario, traj))
 
-        return build_report(results)
+        report = build_report(results)
+        report.coverage = build_coverage(
+            all_scenarios, scenarios, trajectories, results
+        )
+        return report
 
     def _score_one(
         self, scenario: Scenario, traj: PersistedTrajectory
