@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from .metrics import aggregate_ops
-from .models import EvalReport, ScenarioResult, TypeBreakdown
+from .models import (
+    EvalReport,
+    PersistedTrajectory,
+    Scenario,
+    ScenarioResult,
+    TypeBreakdown,
+)
 
 _AGGREGATE_FILENAME = "_aggregate.json"
 
@@ -172,6 +178,50 @@ def _score_summaries_by_runner_model(
     }
 
 
+def build_coverage(
+    all_scenarios: list[Scenario],
+    selected_scenarios: list[Scenario],
+    trajectories: list[PersistedTrajectory],
+    results: list[ScenarioResult],
+) -> dict[str, Any]:
+    """Summarize how much of the selected scenario set was actually evaluated.
+
+    Complements the run-level ``totals``: repeated trajectories for one
+    scenario inflate ``totals.scenarios`` but not ``matched_scenarios``, and
+    scenarios with no trajectory show up in ``missing_scenario_ids``.
+
+    Trajectories split into ``matched`` (scenario selected), ``filtered``
+    (scenario exists but was excluded by the selector) and ``unknown`` (no
+    scenario id, or an id absent from the loaded scenarios).
+    """
+    selected_ids = {s.id for s in selected_scenarios}
+    all_ids = {s.id for s in all_scenarios}
+    matched_ids = {r.scenario_id for r in results}
+    missing = sorted(selected_ids - matched_ids)
+
+    filtered = unknown = 0
+    for traj in trajectories:
+        if traj.scenario_id in selected_ids:
+            continue
+        if traj.scenario_id in all_ids:
+            filtered += 1
+        else:
+            unknown += 1
+
+    return {
+        "selected_scenarios": len(selected_ids),
+        "matched_scenarios": len(matched_ids),
+        "missing_scenario_ids": missing,
+        "scenario_coverage_rate": (
+            round(len(matched_ids) / len(selected_ids), 4) if selected_ids else 0.0
+        ),
+        "trajectories_loaded": len(trajectories),
+        "trajectories_matched": len(results),
+        "trajectories_filtered": filtered,
+        "trajectories_unknown": unknown,
+    }
+
+
 def build_report(results: list[ScenarioResult]) -> EvalReport:
     total = len(results)
     passed = sum(1 for r in results if r.score.passed)
@@ -233,6 +283,18 @@ def render_summary(report: EvalReport) -> str:
         f"Passed: {t.get('passed', 0)}  "
         f"Pass rate: {t.get('pass_rate', 0):.1%}"
     )
+
+    c = report.coverage
+    if c:
+        lines.append(
+            f"Coverage: {c['matched_scenarios']}/{c['selected_scenarios']} "
+            f"scenarios ({c['scenario_coverage_rate']:.1%})  "
+            f"Trajectories: {c['trajectories_matched']}/{c['trajectories_loaded']} "
+            f"matched, {c['trajectories_filtered']} filtered, "
+            f"{c['trajectories_unknown']} unknown"
+        )
+        if c["missing_scenario_ids"]:
+            lines.append(f"Missing scenarios: {', '.join(c['missing_scenario_ids'])}")
 
     if report.score_summary:
         lines.append("")
