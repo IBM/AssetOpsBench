@@ -397,6 +397,17 @@ class TestInstalledSensors:
 
 class TestFindAssetsBySensors:
     @pytest.mark.anyio
+    @pytest.mark.parametrize("args", [{}, {"sensors": []}])
+    async def test_missing_or_empty_sensors_returns_specific_error(
+        self, mock_asset_db, args
+    ):
+        mock_asset_db.find.return_value = {"docs": [{"siteid": "MAIN"}]}
+        data = await call_tool(
+            mcp, "find_assets_by_sensors", {"site_name": "MAIN", **args}
+        )
+        assert data["error"] == "provide at least one sensor name"
+
+    @pytest.mark.anyio
     async def test_invalid_site(self, mock_asset_db):
         data = await call_tool(
             mcp,

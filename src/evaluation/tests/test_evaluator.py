@@ -10,6 +10,7 @@ import pytest
 from evaluation import scorers as registry
 from evaluation.evaluator import Evaluator
 from evaluation.models import Scenario, ScorerResult
+from evaluation.report import render_summary
 
 
 def _stub_scorer(scenario: Scenario, answer: str, trajectory_text: str) -> ScorerResult:
@@ -242,3 +243,39 @@ def test_evaluator_allows_non_llm_judge_even_with_matching_model(
     )
 
     assert report.totals["passed"] == 1
+
+
+def test_evaluator_reports_scenario_coverage(tmp_path: Path, make_persisted_record):
+    # Two runs of scenario 1, one of unselected 2, one of unknown 99; 3 is missing.
+    for run_id, scenario_id in (("a", 1), ("b", 1), ("c", 2), ("d", 99)):
+        rec = make_persisted_record(run_id=run_id, scenario_id=scenario_id)
+        (tmp_path / f"{run_id}.json").write_text(json.dumps(rec), encoding="utf-8")
+
+    scenarios_path = tmp_path / "scenarios.json"
+    scenarios_path.write_text(
+        json.dumps([{"id": i, "text": f"Q{i}", "type": "iot"} for i in (1, 2, 3)]),
+        encoding="utf-8",
+    )
+
+    registry.register("stub-evaluator", _stub_scorer)
+    report = Evaluator(default_scorer="stub-evaluator").evaluate(
+        trajectories_path=tmp_path,
+        scenarios_paths=[scenarios_path],
+        scenario_ids={"1", "3"},
+    )
+
+    assert report.totals["scenarios"] == 2  # run-level semantics unchanged
+    assert report.totals["pass_rate"] == 1.0
+    assert report.coverage == {
+        "selected_scenarios": 2,
+        "matched_scenarios": 1,
+        "missing_scenario_ids": ["3"],
+        "scenario_coverage_rate": 0.5,
+        "trajectories_loaded": 4,
+        "trajectories_matched": 2,
+        "trajectories_filtered": 1,
+        "trajectories_unknown": 1,
+    }
+    summary = render_summary(report)
+    assert "Coverage: 1/2 scenarios (50.0%)" in summary
+    assert "Missing scenarios: 3" in summary

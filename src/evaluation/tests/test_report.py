@@ -202,3 +202,8 @@ def test_build_report_groups_score_summary_by_runner_and_model():
         ]
         == 0.25
     )
+
+
+def test_build_report_coverage_defaults_empty():
+    assert build_report([_result("iot", True)]).coverage == {}
+    assert "Coverage:" not in render_summary(build_report([_result("iot", True)]))
