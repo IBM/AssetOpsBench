@@ -22,6 +22,7 @@ Before using any external dataset:
 | [NASA C-MAPSS](https://data.nasa.gov/dataset/C-MAPSS-Aircraft-Engine-Simulator-Data/xaut-bemq) | Turbofan degradation / RUL | `tsfm`, prognostics scenarios | Good candidate for PHM and RUL-style benchmark tasks. |
 | [Case Western Reserve Bearing Data Center](https://engineering.case.edu/bearingdatacenter/welcome) | Bearing vibration fault data | `vibration` | Strong fit for spectral diagnosis and fault-classification tasks. |
 | [Paderborn University Bearing Dataset](https://groups.uni-paderborn.de/kat/BearingDataCenter/) | Rolling-bearing fault experiments | `vibration`, `tsfm` | Useful to cross-check bearing-fault robustness across machines/loads. |
+| [LBNL Fault Detection and Diagnostics Datasets](https://data.openei.org/submissions/5763) | Building HVAC faults: labelled faulted and fault-free runs for AHU, RTU, fan coil, VAV, chiller plant and boiler plant | `iot`, `tsfm`, `fmsr`, fault-classification scenarios | CC BY 4.0, so derived fixtures may be redistributed with attribution. Cite Granderson et al., *Scientific Data* 10, 342 (2023). |
 
 ## Mapping checklist to AssetOpsBench schema
 
@@ -88,9 +89,44 @@ Candidate SWaT prompts for a future executable scenario PR:
 - Recommend operator checks after an anomaly is detected in a treatment stage,
   citing the sensor evidence used.
 
+### Building HVAC fault detection (LBNL FDD)
+
+Most existing AssetOpsBench scenarios concern chillers, and the LBNL Fault
+Detection and Diagnostics Datasets offer public chiller plant and air handler
+data with labels. Each file is one condition: a fault-free baseline, or a named
+fault at a stated severity, so fault classification gets ground truth without
+hand labelling. The bundled Brick models (TTL) give point names and equipment
+relationships, which help with the sensor naming map in the checklist above.
+
+| Source | Asset class | Candidate AssetOpsBench domain | Candidate scenario shape | Notes |
+| --- | --- | --- | --- | --- |
+| [LBNL FDD, single-duct AHU](https://data.openei.org/submissions/5763) | Air handling unit with VAV boxes | `iot`, `fmsr`, `tsfm` | Classify a fault from trend data; separate a sensor bias from an equipment fault with the same symptom | Read the data notes below before using pressure or airflow points. |
+| [LBNL FDD, chiller plant](https://data.openei.org/submissions/5763) | Chillers, cooling towers, pumps | `iot`, `tsfm`, `fmsr`, multi-step | Efficiency-loss diagnosis (fouling versus bypass leakage); remaining-life questions on the fault-free run | Whole-plant simulation: a machine beside the faulted one cannot be assumed fault-free. |
+
+Data notes from the single-duct AHU files:
+
+- Supply duct static pressure is in pascals in `AHU_annual.csv` (about 402 to
+  411) and in inches of water in all twenty fault files (about -1.6 to 7.1).
+  Normalise per file before comparing runs.
+- Supply air flow is documented as CFM, but its magnitudes fit cubic feet per
+  hour. Check before using it in an energy balance.
+- The four `coi_leakage` files are byte-identical, so the release holds one
+  leakage severity, not four.
+
+Candidate LBNL prompts for a future executable scenario PR:
+
+- Supply air temperature reads above setpoint on an air handler. From the trend
+  data, decide whether the cause is a sensor, equipment or control fault.
+- On the fault-free chiller plant run, asked for a chiller's remaining useful
+  life, state that no fault is present instead of producing a date.
+- Rank the chiller plant fault runs by efficiency impact, citing the kW per ton
+  evidence used.
+- Given an air handler symptom, check the upstream chilled water plant before
+  attributing the fault to the air handler.
+
 ## From mapping to executable scenarios
 
-Before turning either mapping into benchmark scenarios, a follow-up PR should
+Before turning any mapping into benchmark scenarios, a follow-up PR should
 make the source-to-scenario contract explicit:
 
 1. Confirm license, citation, and redistribution constraints.
