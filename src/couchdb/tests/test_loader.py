@@ -55,3 +55,28 @@ def test_failure_mode_collection_parses_shared_json() -> None:
     assert len(docs) == 1
     assert docs[0]["asset_class"] == "pump"
     assert docs[0]["failure_modes"] == ["seal leakage", "impeller wear"]
+
+
+def test_scenario_3_groundtruth_matches_non_null_sensor_series() -> None:
+    scenario_dir = Path(loader.__file__).parent / "scenarios_data" / "scenario_3"
+    groundtruth = json.loads(
+        (scenario_dir / "groundtruth.txt").read_text(encoding="utf-8")
+    )
+
+    iot_docs = loader._collect_docs(
+        "iot",
+        "shared/iot/chiller_6.json",
+        loader.collection_config("iot"),
+        base_dir=str(scenario_dir),
+    )
+
+    sensor = groundtruth["sensor"]
+    series_timestamps = sorted(
+        doc["timestamp"]
+        for doc in iot_docs
+        if doc.get("asset_id") == groundtruth["asset"] and doc.get(sensor) is not None
+    )
+
+    assert len(series_timestamps) == groundtruth["observations"]
+    assert series_timestamps[0] == groundtruth["start"]
+    assert series_timestamps[-1] == groundtruth["end"]
