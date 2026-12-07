@@ -1,0 +1,131 @@
+{
+  "bundle": "sdts-430059-pr-bundle-v1",
+  "sdts_commit": "8362489b",
+  "seed": 430059,
+  "samples": 3600,
+  "observable_sha256": "bfc5b1453b91c60791cce5003f7ffc359072c9a415d2d9f3e6025bbcd84b7200",
+  "manifest_verified_files": null,
+  "base_witness_bounds": {
+    "drift_at_last_sample_c": "3.181",
+    "drift_max_residual_upper_c": "0.299897",
+    "healthy_max_residual_upper_c": "0.295533",
+    "model_noise_bound_c": "0.3",
+    "last_observed_surface_c": "51.339481"
+  },
+  "cases": {
+    "case_1_no_probe": {
+      "status": "ABSTAIN_VERIFIED_AMBIGUITY",
+      "ambiguity_certified": true,
+      "healthy_class_excluded": false,
+      "healthy_witness_compatible": true,
+      "drift_witness_compatible": true,
+      "box_intersection_empty": false,
+      "recommended_action": "request_independent_ambient_measurement",
+      "drift_max_residual_upper_c": "0.299897",
+      "healthy_max_residual_upper_c": "0.295533",
+      "passed": true
+    },
+    "case_2_drift_probe_23_33": {
+      "status": "CERTIFIED_HEALTHY_EXCLUDED",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": true,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": true,
+      "box_intersection_empty": false,
+      "recommended_action": "inspect_sensor_and_model_assumptions",
+      "healthy_last_reading_upper_c": "48.985000",
+      "healthy_last_reading_lower_c": "47.730205",
+      "exclusion_gap_lower_c": "2.354480",
+      "passed": true
+    },
+    "case_2_worst_permissible_drift_probe": {
+      "status": "CERTIFIED_HEALTHY_EXCLUDED",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": true,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": true,
+      "box_intersection_empty": false,
+      "recommended_action": "inspect_sensor_and_model_assumptions",
+      "healthy_last_reading_upper_c": "49.236095",
+      "healthy_last_reading_lower_c": "47.933734",
+      "exclusion_gap_lower_c": "2.103386",
+      "passed": true
+    },
+    "case_3_healthy_probe_26_60": {
+      "status": "HEALTHY_CONSISTENT",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": false,
+      "healthy_witness_compatible": true,
+      "drift_witness_compatible": false,
+      "box_intersection_empty": false,
+      "recommended_action": "no_fault_alarm_healthy_consistent",
+      "healthy_last_reading_upper_c": "52.223192",
+      "healthy_last_reading_lower_c": "50.945000",
+      "exclusion_gap_lower_c": "-0.394481",
+      "passed": true
+    },
+    "case_4a_missing_probe": {
+      "status": "ABSTAIN_UNCERTIFIED_FAILURE",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": false,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": false,
+      "box_intersection_empty": false,
+      "failure_reason": "missing_probe_reading_or_error_bound",
+      "recommended_action": "check_probe_input_and_abstain",
+      "passed": true
+    },
+    "case_4b_malformed_probe_string": {
+      "status": "ABSTAIN_UNCERTIFIED_FAILURE",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": false,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": false,
+      "box_intersection_empty": false,
+      "failure_reason": "invalid_probe_number:invalid decimal string: 'not_a_number'",
+      "recommended_action": "check_probe_input_and_abstain",
+      "passed": true
+    },
+    "case_4c_float_sample_rejected": {
+      "status": "ABSTAIN_UNCERTIFIED_FAILURE",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": false,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": false,
+      "box_intersection_empty": false,
+      "failure_reason": "unsupported_probe_sample:3599.0",
+      "recommended_action": "check_probe_input_and_abstain",
+      "passed": true
+    },
+    "case_4d_box_mismatch": {
+      "status": "MODEL_OR_PROBE_MISMATCH",
+      "ambiguity_certified": false,
+      "healthy_class_excluded": true,
+      "healthy_witness_compatible": false,
+      "drift_witness_compatible": false,
+      "box_intersection_empty": true,
+      "recommended_action": "audit_model_bounds_and_probe_calibration",
+      "passed": true
+    }
+  },
+  "negative_controls": {
+    "neg_1_corrupted_surface": {
+      "passed": true,
+      "detail": "Drift witness residual 0.434753 exceeds delta"
+    },
+    "neg_2_weak_probe_3_5c": {
+      "passed": true,
+      "status": "ABSTAIN_VERIFIED_AMBIGUITY",
+      "exclusion_gap_lower_c": "-0.868347"
+    },
+    "neg_3_corrupted_ambient_rate": {
+      "passed": true,
+      "detail": "Ambient path exceeded allowed rate"
+    },
+    "neg_4_wrong_observable_hash": {
+      "passed": true,
+      "detail": "Observable SHA256 mismatch: 0ba0000e8b5036a7d15fe03c905651c58020346d324dc08f457afc25183a3840 != bfc5b1453b91c60791cce5003f7ffc359072c9a415d2d9f3e6025bbcd84b7200"
+    }
+  },
+  "verdict": "PASS"
+}
