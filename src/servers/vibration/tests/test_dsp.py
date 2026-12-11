@@ -60,6 +60,15 @@ class TestComputeFFT:
             result = compute_fft(SINE_50, SR, window=win)
             assert len(result["frequencies"]) == len(result["magnitude"])
 
+    @pytest.mark.parametrize("win", ["hann", "hamming", "blackman", "rectangular"])
+    def test_amplitude_does_not_depend_on_window(self, win):
+        signal = 0.25 + COMPOSITE  # DC 0.25, 50 Hz at 1.0, 120 Hz at 0.5
+        result = compute_fft(signal, SR, window=win)
+        freqs, mags = result["frequencies"], result["magnitude"]
+        for freq_hz, amplitude in ((0, 0.25), (50, 1.0), (120, 0.5)):
+            idx = np.argmin(np.abs(freqs - freq_hz))
+            assert mags[idx] == pytest.approx(amplitude, rel=1e-3)
+
     def test_frequency_resolution(self):
         result = compute_fft(SINE_50, SR)
         freqs = np.array(result["frequencies"])
@@ -117,6 +126,15 @@ class TestEnvelopeSpectrum:
         assert "frequencies" in result
         assert "envelope_spectrum" in result
         assert "filter_band" in result
+
+    def test_modulation_amplitude(self):
+        # 1 kHz carrier whose envelope is 1 + 0.5 cos(2 pi 64 t)
+        signal = (1 + 0.5 * np.cos(2 * np.pi * 64 * T)) * np.sin(2 * np.pi * 1000 * T)
+        result = envelope_spectrum(signal, SR)
+        mags = np.array(result["envelope_spectrum"])
+        idx = np.argmax(mags)
+        assert result["frequencies"][idx] == pytest.approx(64.0)
+        assert mags[idx] == pytest.approx(0.5, rel=0.01)
 
     def test_custom_band(self):
         result = envelope_spectrum(SINE_120, SR, band_low=50.0, band_high=200.0)

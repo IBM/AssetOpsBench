@@ -52,8 +52,9 @@ def compute_fft(
     fft_vals = np.fft.rfft(windowed, n=n_fft)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / fs)
 
-    # Magnitude (single-sided, compensated for window energy loss)
-    magnitude = (2.0 / n) * np.abs(fft_vals)
+    # Magnitude (single-sided). Dividing by the window sum, not by n, keeps the
+    # peak of a sine equal to its amplitude for every window.
+    magnitude = (2.0 / np.sum(w)) * np.abs(fft_vals)
     magnitude[0] /= 2.0  # DC component not doubled
 
     # Convert to dB (reference: 1.0)
