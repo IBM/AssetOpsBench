@@ -1,0 +1,19 @@
+{
+  "asset_id": "TX-SYN-014",
+  "report_id": "ELT-SYN-014-001",
+  "test_context": "outage",
+  "phase_deviations_percent": {
+    "A": [0.1],
+    "B": [-0.1],
+    "C": [8.59, 8.47]
+  },
+  "fixture_limit_percent": 3.0,
+  "matching_open_duplicate_count": 0,
+  "created_work_order": {
+    "wonum": "1001",
+    "priority": 2,
+    "work_type": "INSP",
+    "status": "WAPPR"
+  },
+  "fault_conclusion": "not established"
+}

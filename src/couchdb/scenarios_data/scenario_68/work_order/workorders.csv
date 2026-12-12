@@ -1,0 +1,3 @@
+wonum,siteid,assetnum,status,wopriority,worktype,description,reportdate,type,description_longdescription
+68001,MAIN,PMP-SYN-068,WAPPR,4,INSP,"Inspect synthetic pump coupling vibration",2025-12-01T00:00:00+00:00,workorder,"Initial note: synthetic vibration check requested; repeat measurements are pending."
+68002,MAIN,PMP-SYN-068,WAPPR,3,PM,"Inspect synthetic pump baseplate fasteners",2025-11-29T00:00:00+00:00,workorder,"Synthetic preventive inspection unrelated to the vibration check."

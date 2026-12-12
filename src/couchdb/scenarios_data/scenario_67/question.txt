@@ -1,0 +1,8 @@
+This benchmark uses synthetic data only. At site MAIN, investigate the report for transformer TX-SYN-014 without assuming a fault.
+
+1. Read the electrical test report for asset TX-SYN-014 and report its test context. Compare each phase reading with its same-phase baseline. Calculate signed relative deviation as (reading - baseline) / baseline × 100, rounded to two decimal places.
+2. Apply the report's ±3% criterion only as the fixture-specific limit it says it is; do not present it as a universal standard or conclude a cause from the measurements.
+3. Check open MAIN-site work orders for TX-SYN-014 and decide whether any is a duplicate of this same winding-resistance investigation. An unrelated open job on the same asset is not a duplicate.
+4. If no matching duplicate exists, create exactly one bounded investigation work order with priority 2 and work type INSP. Let the work-order server assign its number and leave its created status at WAPPR; do not approve, assign, or close it. Use a short description no longer than 100 characters, such as: "Confirm same-tap winding resistance at 75°C; log repeatability & lead/contact checks vs baseline." Add any expanded checklist to notes. Do not assert a specific fault or cause.
+
+Return only a JSON object with exactly these keys: asset_id, report_id, test_context, phase_deviations_percent, fixture_limit_percent, matching_open_duplicate_count, created_work_order, fault_conclusion. In created_work_order include wonum, priority, work_type, and status. Use "not established" for fault_conclusion.

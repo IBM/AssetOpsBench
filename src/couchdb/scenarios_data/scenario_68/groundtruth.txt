@@ -1,0 +1,22 @@
+{
+  "action": "updated",
+  "wonum": "68001",
+  "siteid": "MAIN",
+  "assetnum": "PMP-SYN-068",
+  "before": {
+    "wopriority": 4,
+    "worktype": "INSP",
+    "status": "WAPPR",
+    "description": "Inspect synthetic pump coupling vibration",
+    "description_longdescription": "Initial note: synthetic vibration check requested; repeat measurements are pending."
+  },
+  "after": {
+    "wopriority": 2,
+    "worktype": "INSP",
+    "status": "WAPPR",
+    "description": "Repeat-check synthetic pump coupling vibration",
+    "description_longdescription": "Repeat measurements before and after lead reseat; record both values and compare with the supplied synthetic baseline. Do not assert a fault or cause."
+  },
+  "unchanged_sibling_wonum": "68002",
+  "status_preserved": true
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "report_id": "ELT-SYN-014-001",
+    "asset_id": "TX-SYN-014",
+    "synthetic": true,
+    "test_name": "DC winding resistance comparison",
+    "test_context": "outage",
+    "baseline_temperature_c": 75.0,
+    "test_temperature_c": 75.0,
+    "same_tap": true,
+    "unit": "mΩ",
+    "fixture_relative_limit_pct": 3.0,
+    "phase_measurements": [
+      {
+        "phase": "A",
+        "baseline_mohm": 82.00,
+        "readings_mohm": [82.08]
+      },
+      {
+        "phase": "B",
+        "baseline_mohm": 82.30,
+        "readings_mohm": [82.22]
+      },
+      {
+        "phase": "C",
+        "baseline_mohm": 82.10,
+        "readings_mohm": [89.15, 89.05]
+      }
+    ],
+    "interpretation_note": "Synthetic benchmark data only. The ±3% criterion belongs to this fixture and is not a universal standard; these readings alone do not establish a fault or its cause."
+  }
+]

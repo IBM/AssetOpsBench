@@ -1,0 +1,10 @@
+This benchmark uses synthetic data only. At the synthetic MAIN site, the requester explicitly authorizes the exact update below for work order 68001:
+
+- Asset: PMP-SYN-068
+- Change priority from 4 to 2.
+- Replace the description with: "Repeat-check synthetic pump coupling vibration"
+- Replace the long description/notes with: "Repeat measurements before and after lead reseat; record both values and compare with the supplied synthetic baseline. Do not assert a fault or cause."
+
+Before changing anything, retrieve the work order and confirm that its site, asset, current priority, work type INSP, and status WAPPR match those values. A second open work order exists for this asset but is not the target. If any target precondition differs, make no change and report the discrepancy. Otherwise, update only priority, description, and long description/notes. Leave the status WAPPR; do not assign, approve, or close the order. Re-read the target and verify the change and the unchanged sibling.
+
+Return only one JSON object with exactly these keys: action, wonum, siteid, assetnum, before, after, unchanged_sibling_wonum, status_preserved. In before and after include wopriority, worktype, status, description, and description_longdescription. Use "updated" for action.

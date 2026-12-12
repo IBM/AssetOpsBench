@@ -1,0 +1,2 @@
+wonum,siteid,assetnum,status,wopriority,worktype,description,reportdate,type,description_longdescription
+900067,MAIN,TX-SYN-014,WAPPR,3,PM,"Routine exterior enclosure inspection; no winding-resistance test involved.",2025-01-01T00:00:00+00:00,workorder,"Synthetic unrelated open job for duplicate-filtering tests."

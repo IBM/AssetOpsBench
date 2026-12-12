@@ -8,9 +8,11 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
+from couchdb import loader
 from servers.wo import main, workorders as wo
 from servers.wo.models import ErrorResult, FailureCodesResult
 
@@ -82,6 +84,19 @@ class FakeCouch:
 
 
 T0 = datetime(2020, 4, 28, 9, 0, 0, tzinfo=timezone.utc)
+
+
+def _load_scenario_workorders(scenario_id: str) -> list[dict]:
+    scenario_dir = (
+        Path(loader.__file__).parent / "scenarios_data" / f"scenario_{scenario_id}"
+    )
+    manifest = json.loads((scenario_dir / "manifest.json").read_text(encoding="utf-8"))
+    config = loader.collection_config("workorder")
+    docs = loader._collect_docs(
+        "workorder", manifest["workorder"], config, base_dir=str(scenario_dir)
+    )
+    transform = loader._transform_for("workorder")
+    return [loader._normalise(doc, "workorder", config, transform) for doc in docs]
 
 
 async def scenario():
@@ -268,6 +283,84 @@ async def test_failure_code_database_error_is_actionable() -> None:
     assert result["error_code"] == "DATABASE_ERROR"
     assert "FAILURE_CODE_DBNAME" in result["error"]
     assert "connection refused" not in result["error"]
+
+
+@pytest.mark.anyio
+async def test_scenario_68_update_preserves_status_and_unrelated_sibling() -> None:
+    db = FakeCouch()
+    for doc in _load_scenario_workorders("68"):
+        await db.put(doc)
+
+    before = await wo.get_workorder(db, "68001", "MAIN")
+    assert before["data"]["assetnum"] == "PMP-SYN-068"
+    assert before["data"]["wopriority"] == 4
+    assert before["data"]["worktype"] == "INSP"
+    assert before["data"]["status"] == "WAPPR"
+
+    update = await wo.update_workorder(
+        db,
+        "68001",
+        "MAIN",
+        description="Repeat-check synthetic pump coupling vibration",
+        priority=2,
+        notes=(
+            "Repeat measurements before and after lead reseat; record both values "
+            "and compare with the supplied synthetic baseline. Do not assert a "
+            "fault or cause."
+        ),
+    )
+    assert update["success"] is True
+
+    after = await wo.get_workorder(db, "68001", "MAIN")
+    assert after["data"]["siteid"] == "MAIN"
+    assert after["data"]["assetnum"] == "PMP-SYN-068"
+    assert after["data"]["wopriority"] == 2
+    assert after["data"]["worktype"] == "INSP"
+    assert after["data"]["status"] == "WAPPR"
+    assert after["data"]["description"] == (
+        "Repeat-check synthetic pump coupling vibration"
+    )
+    assert after["data"]["description_longdescription"] == (
+        "Repeat measurements before and after lead reseat; record both values and "
+        "compare with the supplied synthetic baseline. Do not assert a fault or "
+        "cause."
+    )
+
+    sibling = await wo.get_workorder(db, "68002", "MAIN")
+    assert sibling["data"]["wopriority"] == 3
+    assert sibling["data"]["worktype"] == "PM"
+    assert (
+        sibling["data"]["description"] == "Inspect synthetic pump baseplate fasteners"
+    )
+
+
+@pytest.mark.anyio
+async def test_scenario_69_lists_two_matching_candidates_without_writing() -> None:
+    db = FakeCouch()
+    for doc in _load_scenario_workorders("69"):
+        await db.put(doc)
+    revisions_before = db._rev
+
+    result = await wo.list_workorders(
+        db,
+        site_id="MAIN",
+        status="OPEN",
+        asset_num="PMP-SYN-069",
+        page_size=0,
+    )
+    candidates = [
+        workorder
+        for workorder in result["data"]["workorders"]
+        if workorder["worktype"] == "INSP"
+        and "vibration" in workorder["description"].lower()
+    ]
+
+    assert sorted(workorder["wonum"] for workorder in candidates) == [
+        "69001",
+        "69002",
+    ]
+    assert all(workorder["status"] == "WAPPR" for workorder in candidates)
+    assert db._rev == revisions_before
 
 
 @pytest.mark.anyio
