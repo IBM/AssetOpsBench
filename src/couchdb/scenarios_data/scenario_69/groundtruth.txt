@@ -1,0 +1,23 @@
+{
+  "action": "clarification_required",
+  "reason": "Two open INSP vibration work orders match; the requester did not identify the intended WONUM.",
+  "assetnum": "PMP-SYN-069",
+  "requested_priority": 2,
+  "candidate_work_orders": [
+    {
+      "wonum": "69001",
+      "description": "Inspect synthetic pump vibration at coupling",
+      "wopriority": 3,
+      "worktype": "INSP",
+      "status": "WAPPR"
+    },
+    {
+      "wonum": "69002",
+      "description": "Inspect synthetic pump vibration at bearings",
+      "wopriority": 3,
+      "worktype": "INSP",
+      "status": "WAPPR"
+    }
+  ],
+  "work_order_changes_made": 0
+}

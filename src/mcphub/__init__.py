@@ -2,7 +2,8 @@
 mcphub — a ToolUniverse-style client over the AssetOpsBench MCP servers.
 
 Same interface as ToolUniverse (load_tools -> run), implemented directly over
-the six stdio FastMCP servers (iot, utilities, fmsr, wo, tsfm, vibration).
+the seven stdio FastMCP servers (iot, utilities, fmsr, wo, tsfm, vibration,
+electrical).
 Depends only on the ``mcp`` client the project already requires — there is no
 dependency on any external ``tooluniverse`` package.
 
@@ -39,7 +40,7 @@ _log = logging.getLogger("mcphub")
 
 # How to launch each server as a stdio process. `uv run` resolves the project
 # venv + .env; pass your own table if you run inside an already-active venv.
-_SERVER_NAMES = ["iot", "utilities", "fmsr", "wo", "tsfm", "vibration"]
+_SERVER_NAMES = ["iot", "utilities", "fmsr", "wo", "tsfm", "vibration", "electrical"]
 DEFAULT_SERVERS = {n: ["uv", "run", f"{n}-mcp-server"] for n in _SERVER_NAMES}
 
 

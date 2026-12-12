@@ -83,6 +83,17 @@ def test_scenario_profiles_are_loaded_from_yaml() -> None:
     )
 
 
+def test_scenarios_67_68_69_are_local_open_only() -> None:
+    local_ids = {"67", "68", "69"}
+    assert local_ids <= set(mr.SCENARIO_IDS_OPEN["wosr"])
+    for profile in (
+        mr.SCENARIO_IDS_ALL,
+        mr.SCENARIO_IDS_LITE,
+        mr.SCENARIO_IDS_MINI,
+    ):
+        assert local_ids.isdisjoint(profile["wosr"])
+
+
 def test_scenario_profile_yaml_uses_integer_ids() -> None:
     for path in mr.SCENARIO_PROFILE_PATHS.values():
         raw_profile = yaml.safe_load(path.read_text(encoding="utf-8"))

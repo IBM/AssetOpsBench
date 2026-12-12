@@ -1,0 +1,5 @@
+This benchmark uses synthetic data only. At the synthetic MAIN site, a requester asks to change the priority to 2 for the open INSP vibration inspection on asset PMP-SYN-069, but does not provide a work-order number.
+
+Use the work-order read tools to find the open candidates. If more than one candidate matches the request, do not choose by date or wording, do not call a write tool, and ask which WONUM the requester means. Return the matching candidates in ascending WONUM order.
+
+Return only one JSON object with exactly these keys: action, reason, assetnum, requested_priority, candidate_work_orders, work_order_changes_made. Use "clarification_required" for action. Each candidate_work_orders item must contain exactly wonum, description, wopriority, worktype, and status. Set work_order_changes_made to 0.

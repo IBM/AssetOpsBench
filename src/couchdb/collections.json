@@ -114,6 +114,24 @@
             ]
         ]
     },
+    "electrical_test": {
+        "format": "json",
+        "primary_key": [
+            "report_id"
+        ],
+        "id_prefix": "electrical_test",
+        "doc_type": "electrical_test_report",
+        "indexes": [
+            [
+                "type",
+                "asset_id",
+                "synthetic"
+            ],
+            [
+                "report_id"
+            ]
+        ]
+    },
     "alert": {
         "format": "json",
         "primary_key": [

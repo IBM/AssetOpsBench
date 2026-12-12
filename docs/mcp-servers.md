@@ -1,6 +1,6 @@
 # MCP Servers
 
-Six FastMCP servers — five domain servers (`iot`, `fmsr`, `wo`, `tsfm`, `vibration`) plus one shared utility server (`utilities`) — expose the AssetOpsBench domain logic. Each is a standalone stdio process spawned on-demand by clients (`plan-execute`, `claude-agent`, `openai-agent`, `deep-agent`, Claude Desktop). Backing services and credentials are listed per-server below.
+Seven FastMCP servers — six domain servers (`iot`, `fmsr`, `wo`, `tsfm`, `vibration`, `electrical`) plus one shared utility server (`utilities`) — expose the AssetOpsBench domain logic. Each is a standalone stdio process spawned on-demand by clients (`plan-execute`, `claude-agent`, `openai-agent`, `deep-agent`, Claude Desktop). Backing services and credentials are listed per-server below.
 
 ## Contents
 
@@ -10,6 +10,7 @@ Six FastMCP servers — five domain servers (`iot`, `fmsr`, `wo`, `tsfm`, `vibra
 - [wo — Work Order](#wo--work-order)
 - [tsfm — Time Series Model and Feature Catalogs](#tsfm--time-series-model-and-feature-catalogs)
 - [vibration — Vibration Diagnostics](#vibration--vibration-diagnostics)
+- [electrical — Electrical Test Reports](#electrical--electrical-test-reports)
 
 ## iot — IoT Asset Registry and Telemetry Records
 
@@ -314,6 +315,22 @@ include `features` or `models`; registration returns `status`, `id`, and `card`;
 return the card fields plus `message`; lineage returns `feature_id` / `model_id`, `ancestors`,
 `root`, `descendants`, and `message`. Errors return `ErrorResult` with an `error` field.
 
+## electrical — Electrical Test Reports
+
+Read-only access to stored electrical test reports. The server preserves the test context and input readings,
+calculates signed relative deviations from the same-phase baseline, and labels whether each
+reading is within the report's fixture-specific limit. It does not diagnose a fault or its cause.
+
+**Path:** `src/servers/electrical/main.py`
+**Requires:** CouchDB (`COUCHDB_URL`, `COUCHDB_USERNAME`, `COUCHDB_PASSWORD`, `ELECTRICAL_TEST_DBNAME` (default `electrical_test`))
+**Collection config:** `src/couchdb/collections.json`; scenario fixtures are resolved through the generic loader and each scenario's `manifest.json`.
+
+| Tool | Category | Arguments | Description |
+|---|---|---|---|
+| `get_electrical_test_report` | read | `asset_id` | Return matching reports, phase baselines and readings, signed relative deviations, and whether each reading is within that fixture's stated limit. |
+
+The ±3% limit in scenario 67 is fixture data for that benchmark only, not a universal standard.
+
 ## vibration — Vibration Diagnostics
 
 **Path:** `src/servers/vibration/main.py`
@@ -342,6 +359,7 @@ uv run fmsr-mcp-server
 uv run wo-mcp-server
 uv run tsfm-mcp-server
 uv run vibration-mcp-server
+uv run electrical-mcp-server
 ```
 
 They speak MCP over stdio, so they're idle until a client connects on stdin.

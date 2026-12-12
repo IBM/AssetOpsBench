@@ -8,7 +8,7 @@
 #
 # Use it to prove the pipeline works -- credentials, CouchDB, the Docker
 # sandbox, trajectory capture, scoring -- before chasing the full corpus. It is
-# a smoke test, not a benchmark result: two work-order scenarios are not a
+# a smoke test, not a benchmark result: this small selected sample is not a
 # basis for comparing models.
 #
 # Every category key must be present even when empty; the profile as a whole
@@ -26,3 +26,6 @@ wosr:
   - 1
   - 2
   - 3
+  - 67
+  - 68
+  - 69

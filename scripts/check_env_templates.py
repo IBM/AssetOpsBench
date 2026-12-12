@@ -53,6 +53,7 @@ ALLOWED_DEFAULTS = {
     "IOT_DBNAME": re.compile(r"^[a-z0-9_-]{1,40}$"),
     "WO_DBNAME": re.compile(r"^[a-z0-9_-]{1,40}$"),
     "FAILURE_CODE_DBNAME": re.compile(r"^[a-z0-9_-]{1,40}$"),
+    "ELECTRICAL_TEST_DBNAME": re.compile(r"^[a-z0-9_-]{1,40}$"),
     "STIRRUP_CODE_IMAGE": re.compile(r"^[a-z0-9._/-]{1,60}(:[a-zA-Z0-9._-]{1,40})?$"),
 }
 

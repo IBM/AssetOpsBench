@@ -1,0 +1,4 @@
+{
+  "workorder": "work_order/workorders.csv",
+  "electrical_test": "electrical_test/reports.json"
+}
