@@ -13,8 +13,7 @@ from servers.electrical import main
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 REPORT_FIXTURE = (
-    REPO_ROOT
-    / "src/couchdb/scenarios_data/scenario_67/electrical_test/reports.json"
+    REPO_ROOT / "src/couchdb/scenarios_data/scenario_67/electrical_test/reports.json"
 )
 
 
@@ -44,7 +43,9 @@ def _fixture_document() -> dict[str, Any]:
     return json.loads(REPORT_FIXTURE.read_text(encoding="utf-8"))[0]
 
 
-def test_synthetic_report_returns_phase_comparisons(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_synthetic_report_returns_phase_comparisons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     doc = {
         **_fixture_document(),
         "_id": "electrical_test:ELT-SYN-014-001",
@@ -69,9 +70,7 @@ def test_synthetic_report_returns_phase_comparisons(monkeypatch: pytest.MonkeyPa
     assert report.baseline_temperature_c == 75.0
     assert report.fixture_relative_limit_pct == 3.0
     assert [phase.phase for phase in report.phases] == ["A", "B", "C"]
-    assert [reading.deviation_percent for reading in report.phases[0].readings] == [
-        0.1
-    ]
+    assert [reading.deviation_percent for reading in report.phases[0].readings] == [0.1]
     assert [reading.deviation_percent for reading in report.phases[1].readings] == [
         -0.1
     ]
@@ -127,7 +126,9 @@ def test_report_query_is_read_only_and_mcp_tool_is_annotated(
     asyncio.run(check_tool())
 
 
-def test_empty_asset_id_is_rejected_without_query(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_asset_id_is_rejected_without_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     fake_db = FakeReportsDB([])
     monkeypatch.setattr(main, "electrical_test_db", fake_db)
 
@@ -149,7 +150,9 @@ def test_missing_asset_returns_empty_result(monkeypatch: pytest.MonkeyPatch) -> 
     assert result.reports == []
 
 
-def test_non_synthetic_records_are_not_returned(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_non_synthetic_records_are_not_returned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     non_synthetic = _fixture_document() | {"synthetic": False}
     fake_db = FakeReportsDB([non_synthetic])
     monkeypatch.setattr(main, "electrical_test_db", fake_db)

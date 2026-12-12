@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import math
 import os
-from typing import Any, Union
+from typing import Any
 
 import couchdb3
 from dotenv import load_dotenv
@@ -54,7 +54,7 @@ try:
         user=COUCHDB_USERNAME,
         password=COUCHDB_PASSWORD,
     )
-except Exception as exc:  # pragma: no cover - construction normally stays lazy
+except Exception as exc:  # noqa: BLE001  # pragma: no cover - construction normally stays lazy
     logger.error("Could not initialize electrical-test database client: %s", exc)
     electrical_test_db = None
 
@@ -112,7 +112,7 @@ def _as_report(doc: dict[str, Any]) -> ElectricalTestReport:
         if doc["synthetic"] is not True:
             raise ValueError("electrical-test reports must be explicitly synthetic")
         if not isinstance(doc["same_tap"], bool):
-            raise ValueError("same_tap must be a boolean")
+            raise TypeError("same_tap must be a boolean")
 
         limit_pct = float(doc["fixture_relative_limit_pct"])
         if not math.isfinite(limit_pct) or limit_pct < 0:
@@ -120,7 +120,9 @@ def _as_report(doc: dict[str, Any]) -> ElectricalTestReport:
 
         baseline_temperature = float(doc["baseline_temperature_c"])
         test_temperature = float(doc["test_temperature_c"])
-        if not math.isfinite(baseline_temperature) or not math.isfinite(test_temperature):
+        if not math.isfinite(baseline_temperature) or not math.isfinite(
+            test_temperature
+        ):
             raise ValueError("test temperatures must be finite")
 
         phases: list[PhaseComparison] = []
@@ -166,7 +168,9 @@ def _as_report(doc: dict[str, Any]) -> ElectricalTestReport:
             synthetic=bool(doc["synthetic"]),
             test_name=str(doc["test_name"]),
             test_context=(
-                str(doc["test_context"]) if doc.get("test_context") is not None else None
+                str(doc["test_context"])
+                if doc.get("test_context") is not None
+                else None
             ),
             baseline_temperature_c=baseline_temperature,
             test_temperature_c=test_temperature,
@@ -191,7 +195,7 @@ def _as_report(doc: dict[str, Any]) -> ElectricalTestReport:
 )
 def get_electrical_test_report(
     asset_id: str,
-) -> Union[ElectricalTestReportsResult, ErrorResult]:
+) -> ElectricalTestReportsResult | ErrorResult:
     """Read up to 100 synthetic electrical-test reports for one exact asset ID.
 
     Each report preserves its stored readings and adds the relative deviation
@@ -215,7 +219,7 @@ def get_electrical_test_report(
             limit=REPORT_QUERY_LIMIT,
         )
         docs = response.get("docs", [])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - backend client exceptions vary by transport
         logger.error("Unable to query electrical-test reports: %s", exc)
         return ErrorResult(error=DATA_UNAVAILABLE)
 

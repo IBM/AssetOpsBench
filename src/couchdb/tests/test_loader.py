@@ -94,7 +94,9 @@ def test_scenarios_68_and_69_load_allowlisted_synthetic_workorders() -> None:
         assert {row["type"] for row in workorders} == {"workorder"}
 
 
-def test_scenario_67_manifest_loads_synthetic_electrical_and_workorder_fixtures() -> None:
+def test_scenario_67_manifest_loads_synthetic_electrical_and_workorder_fixtures() -> (
+    None
+):
     scenario_dir = Path(loader.__file__).parent / "scenarios_data" / "scenario_67"
     manifest = json.loads((scenario_dir / "manifest.json").read_text(encoding="utf-8"))
     allowlisted = set(

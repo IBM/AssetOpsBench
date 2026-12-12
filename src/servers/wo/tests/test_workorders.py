@@ -88,13 +88,9 @@ T0 = datetime(2020, 4, 28, 9, 0, 0, tzinfo=timezone.utc)
 
 def _load_scenario_workorders(scenario_id: str) -> list[dict]:
     scenario_dir = (
-        Path(loader.__file__).parent
-        / "scenarios_data"
-        / f"scenario_{scenario_id}"
+        Path(loader.__file__).parent / "scenarios_data" / f"scenario_{scenario_id}"
     )
-    manifest = json.loads(
-        (scenario_dir / "manifest.json").read_text(encoding="utf-8")
-    )
+    manifest = json.loads((scenario_dir / "manifest.json").read_text(encoding="utf-8"))
     config = loader.collection_config("workorder")
     docs = loader._collect_docs(
         "workorder", manifest["workorder"], config, base_dir=str(scenario_dir)
@@ -333,7 +329,9 @@ async def test_scenario_68_update_preserves_status_and_unrelated_sibling() -> No
     sibling = await wo.get_workorder(db, "68002", "MAIN")
     assert sibling["data"]["wopriority"] == 3
     assert sibling["data"]["worktype"] == "PM"
-    assert sibling["data"]["description"] == "Inspect synthetic pump baseplate fasteners"
+    assert (
+        sibling["data"]["description"] == "Inspect synthetic pump baseplate fasteners"
+    )
 
 
 @pytest.mark.anyio
